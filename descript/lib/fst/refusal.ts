@@ -43,6 +43,7 @@ const POST_ROUTES: Record<PostPath, true> = {
   "/edit/delete-range": true,
   "/edit/revert": true,
   "/edit/resolve-slivers": true,
+  "/edit/repair": true,
   "/edit/trim-silence": true,
   "/undo": true,
   "/redo": true,

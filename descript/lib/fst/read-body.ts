@@ -294,6 +294,7 @@ export const EDIT_READERS: Record<
   "/edit/spread": readSpread,
   "/edit/delete-range": readDeleteRange,
   "/edit/revert": readRevert,
+  "/edit/repair": () => ({ kind: "repair" }),
   "/edit/resolve-slivers": (b: Raw<CompEdit>) => {
     const comp = nonEmpty(b.comp);
     return comp ? { kind: "resolve-slivers", comp } : { error: "resolve-slivers needs {comp}" };

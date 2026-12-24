@@ -12,7 +12,7 @@ import { decideReturnGate } from "../lib/episode/return-gate.js";
 import { ourText } from "./our-files.js";
 import type { Missing } from "../lib/lint/inputs.js";
 import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
-import { checkExit, compositionLink, compositionRow, fixFor, fixSequence, fixStale, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, SEQUENCE_LINK, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
+import { checkExit, compositionLink, compositionRow, damageRow, fixFor, fixSequence, fixStale, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, SEQUENCE_LINK, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
 
 const AT: PairNamed = { episode: "ep", projectId: "0123456789", comp: "d1", draft: "/e/d1.md" };
 
@@ -25,6 +25,17 @@ it.each([
   ["alarm", "head", true, "fail", "head"],
 ] as const)("gate %s %j compared %s: %s", (action, message, compared, verdict, detail) => {
   expect(gateRow({ action, message }, compared)).toEqual(row(verdict, "return gate", detail, message.split("\n").slice(1)));
+});
+
+it("damage that stops every save fails, with the repair to run; damage that a repair mends is a warning", () => {
+  expect(damageRow(null, "p").verdict).toBe("ok");
+  const repairs = ["2 clips' texts set to their words"], command = "`descript lint 0123456789 --fix --save-gate`";
+  expect(damageRow({ stops: 1, head: "H", repairs, byHand: [] }, "0123456789")).toEqual(row("fail", "saves go through", "H", [], `${command} repairs it (${repairs[0]})`));
+  expect(damageRow({ stops: 1, head: "H", repairs, byHand: ["DO"] }, "0123456789")).toMatchObject({ lines: ["  by hand: DO"], fix: `${command} repairs what it can (${repairs[0]}); by hand: DO` });
+  expect(damageRow({ stops: 1, head: "H", repairs: [], byHand: ["DO"] }, "p")).toMatchObject({ verdict: "fail", fix: "by hand: DO" });
+  const warned = damageRow({ stops: 0, head: "H", repairs, byHand: ["DO"] }, "0123456789");
+  expect(warned).toMatchObject({ verdict: "warn", fix: `${command} repairs what it can (${repairs[0]})` });
+  expect(formatCheck([warned], []).join("\n")).toContain(`To do:\n  saves go through: ${command}`);
 });
 
 it("labels and the sequence", () => {

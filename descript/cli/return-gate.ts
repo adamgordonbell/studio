@@ -99,7 +99,8 @@ export async function returnGateBeforeEdit(
     return { reset: false };
   }
   const { project, steps } = r.reset;
-  await (opts.saving ?? NO_LIMIT.saving)(() => store.save(projectId, project, { force: opts.force, note: { ops: returnGateNoteOps(steps) } }));
+  // it names no clip by its id, and the repair of damage that stops every save comes after it
+  await (opts.saving ?? NO_LIMIT.saving)(() => store.save(projectId, project, { force: opts.force, oldFindingsOk: true, note: { ops: returnGateNoteOps(steps) } }));
   console.log(`   Return gate: reset saved (${steps.map((s) => s.op).join(", ")}).`);
   recordRows(projectId, returnGateRows(steps));
   await printChainAfterReset(projectId, project.doc);

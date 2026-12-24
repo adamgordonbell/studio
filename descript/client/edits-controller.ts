@@ -287,7 +287,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
           if("refused" in o){ refused(op+" refused: "+o.refused,d?.head); return; }
           const did="did" in o ? o.did : null;
           if(!out.delete(id)) return;   // given up meanwhile, and said
-          if(typeof okMsg==="function") showHint(okMsg(did)+alsoMended(did));
+          if(typeof okMsg==="function") showHint(okMsg(did)+(op==="repair"?"":alsoMended(did)));
           else if(okMsg!==undefined&&did?.mended) showHint(okMsg+alsoMended(did));
           dispatch({ev:"done",id,head:d?.head??null});
           void once(atRest).then(function(){ return drawn; }).then(function(){ resolve({refused:false,did}); });
@@ -536,6 +536,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
           showHint("trimming silences…");
           void roundTrip("trim-silence",{comp:V.comp,scope:"all"},function(did){ const v=did?.silence;
             return v?("silences: "+v.applied+" cut · "+v.saved.toFixed(1)+"s removed — one undo"):"silences trimmed"; }); } },
+      // The Repair of the notice at the top: every repair the project's own damage has, as one write.
+      { id:"edit.repair", run(){
+          showHint("repairing…");
+          void roundTrip("repair",{comp:V.comp},function(did){ return "repaired: "+(did?.mended??[]).join(", ")+" — one undo"; }); } },
       { id:"edit.ignore", run(arg){ doIgnore(arg); } },
       { id:"edit.undo", run(){ doUndo(); } },
       // edit.redo/edit.deleteSel/edit.silenceSel — no surface exec's them today (redo rides #redoBtn, delete/silence ride sel.deleteOrSilence), but

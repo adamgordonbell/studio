@@ -40,8 +40,9 @@ export type PageSync<D> = Common &
      *  makes. `asks` wait for them all. `again`: the document is to be asked for once they are answered. */
     | ({ at: "ahead"; base: Held<D>; writes: readonly [Local<D>, ...Local<D>[]]; asks: readonly Ask[]; again: boolean } & News)
     /** the head is another document. `base` null: it has shown none of this project yet. `fetch`: the document is
-     *  on its way, asked for before (`old`) or after the last news of the head; or it did not come. */
-    | ({ at: "behind"; base: Held<D> | null; asks: readonly Ask[]; fetch: "out" | "old" | "failed" } & News)
+     *  on its way, asked for before (`old`) or after the last news of the head; or it did not come. `over`: an edit of ours that the server has made more of, on the screen until its
+     *  document is here. */
+    | ({ at: "behind"; base: Held<D> | null; asks: readonly Ask[]; fetch: "out" | "old" | "failed"; over?: D } & News)
     /** Descript has commits the server does not: only loading the project again gets out of it */
     | { at: "forked"; changed?: string }
     /** the server has another project open */
@@ -90,6 +91,7 @@ export const start = <D>(project: string): PageSync<D> => ({ at: "opening", proj
 /** What is on the screen; null: nothing of this project, or no longer of any use. */
 export function shown<D>(s: PageSync<D>): D | null {
   if (s.at === "ahead") return s.writes[s.writes.length - 1].doc;
+  if (s.at === "behind" && s.over !== undefined) return s.over;
   return s.at === "level" || s.at === "behind" ? (s.base?.doc ?? null) : null;
 }
 
@@ -127,8 +129,8 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
     const ids = [...(s.at === "ahead" ? s.writes : []), ...("asks" in s ? s.asks : [])].map((w) => w.id);
     return ids.length ? [{ do: "dropped", ids, text, moved }] : [];
   };
-  const fetch = (b: { base: Held<D> | null; asks: readonly Ask[] } & News, first: Effect<D>[] = [], project = s.project): Step<D> => ({
-    state: { at: "behind", project, asked: s.asked + 1, fetch: "out", base: b.base, asks: b.asks, heard: b.heard, audio: b.audio },
+  const fetch = (b: { base: Held<D> | null; asks: readonly Ask[]; over?: D } & News, first: Effect<D>[] = [], project = s.project): Step<D> => ({
+    state: { at: "behind", project, asked: s.asked + 1, fetch: "out", base: b.base, asks: b.asks, heard: b.heard, audio: b.audio, ...(b.over === undefined ? {} : { over: b.over }) },
     effects: [...first, { do: "fetch", n: s.asked + 1 }],
   });
   const elsewhere = (): Step<D> => ({ state: { ...common, at: "elsewhere" }, effects: giveUp("the server has another project open") });
@@ -158,13 +160,12 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
       if (s.at !== "ahead" || s.writes[0].id !== e.id) return same;
       const [mine, ...rest] = s.writes;
       if (e.mended && e.ours !== e.hash) {
-        // As asked for, and a little more: the page has no such document, so back to the one it was made on until
-        // the server's is here. What came after was made on ours.
+        // As asked for, and a little more: ours stays on the screen until the server's is here, and is held
+        // under no number, for the server never had it. What came after was made on ours.
         const ids = rest.length ? [...rest, ...s.asks].map((w) => w.id) : [], asks = rest.length ? [] : s.asks;
-        return fetch({ base: s.base, asks, heard: Math.max(s.heard, e.seq), audio: true }, [
+        return fetch({ base: s.base, asks, over: mine.doc, heard: Math.max(s.heard, e.seq), audio: true }, [
           { do: "confirmed", write: mine },
-          ...(ids.length ? [{ do: "dropped", ids, text: "not made: the edit before it was mended, and the timeline with it. Make it again", moved: false } as const] : []),
-          { do: "draw", doc: s.base.doc, touched: null },
+          ...(ids.length ? [{ do: "dropped", ids, text: "not made: the edit before it was mended, and the timeline with it. Make it again", moved: false } as const, { do: "draw", doc: mine.doc, touched: null } as const] : []),
           ...asks.map((a): Effect<D> => ({ do: "send", id: a.id, base: null })),
         ]);
       }
@@ -204,7 +205,7 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
       if (e.project !== s.project) return s.fetch === "old" ? fetch(s) : elsewhere(); // heard of ours since: it may be back
       const draw: Effect<D> = { do: "draw", doc: e.held.doc, touched: s.audio ? "all" : null };
       // Moved again while it was on its way: shown all the same, or a run of writes from the command line would keep the page from ever drawing.
-      if (e.held.seq < s.heard) return fetch({ ...s, base: e.held }, [draw]);
+      if (e.held.seq < s.heard) return fetch({ ...s, base: e.held, over: undefined }, [draw]);
       return { state: { ...common, at: "level", base: e.held, asks: s.asks }, effects: [draw] };
     }
     case "no-doc":

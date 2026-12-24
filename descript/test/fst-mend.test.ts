@@ -9,12 +9,12 @@
 import { asTrackName, trackByName } from "../lib/id-types.js";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fstApp, type TestApp } from "./fst-app.js";
 import { CUT as COMP, clipsOf } from "./edit-table-fixtures.js";
 import { DAMAGE, whole } from "./gate-damage.js";
 import { writeGeneratedFixture } from "./ui-edit-bleed.js";
-import type { EditStateResponse } from "../lib/fst/routes.js";
+import type { BannerNote, EditStateResponse } from "../lib/fst/routes.js";
 import type { SwapPart } from "../lib/store/swap-parts.js";
 
 /** What is put into the next write, and the edits of that write. */
@@ -116,5 +116,58 @@ describe("damage that it does not", () => {
     damageNext("two clips of one id");
     const mute = acting(COMP, {}, async () => void (await make("redact", { track: trackByName(asTrackName("Host")), s0: 1, s1: 1.2, clock: "seq", comp: COMP }, "mute")));
     await expect(mute).rejects.toThrow(/^mute refused: ⚠ edit undone: Descript would refuse the project · .*two things have one id\n[^]*\nNothing was done\.$/);
+  });
+});
+
+describe("damage the project had when it was opened", () => {
+  const open = async (name: string) => {
+    const fixture = await fstApp(writeGeneratedFixture("damaged", DAMAGE[name].make()), COMP);
+    onTestFinished(() => fixture.close());
+    const json = async <T>(r: Promise<{ json(): Promise<unknown> }>) => (await (await r).json()) as T;
+    return {
+      ...fixture,
+      damage: async () => (await json<{ damage: BannerNote | null }>(fixture.get(`/doc?comp=${COMP}`))).damage,
+      last: async () => (await json<EditStateResponse>(fixture.get("/edit-state?settled=1"))).last,
+      bytes: () => JSON.stringify(fixture.app.pipeline.session.doc),
+      cut: () => fixture.post("/edit/trim", { data: { comp: COMP, tauId: clipsOf(whole())[2].id, edge: "end", toCompTime: 13.5 } }),
+    };
+  };
+  const repairable = Object.keys(DAMAGE).filter((n) => DAMAGE[n].mends || DAMAGE[n].repairs);
+
+  it.each(repairable)("%s: said on opening, repaired by one write, and brought back by its undo", async (name) => {
+    const a = await open(name), stops = DAMAGE[name].old === "refused";
+    const said = await a.damage();
+    expect(said).toMatchObject({ repair: true, why: expect.stringMatching(/^Repair: 1 .*\.\nIt is one write: undo takes it back\.$/) as string });
+    expect(said!.message).toMatch(stops ? /^\d problems? that stops? saving$/ : /saving works$/);
+    expect(await (await a.get("/")).text(), "in the page as it opens").toContain(said!.message);
+    if (stops && name !== "cards the wrong way round") { // an edit puts the cards of its composition in order itself
+      const before = a.bytes();
+      await a.cut();
+      const lost = await a.last();
+      expect(lost).toMatchObject({ ok: false, error: expect.stringMatching(/^⚠ edit undone: \d problems? the project already had stops? every save$/) as string });
+      expect(lost!.why).toMatch(/\nRepair it: press Repair in the notice at the top, or run descript lint \S+ --fix --save-gate/);
+      expect(a.bytes()).toBe(before);
+    }
+    const damaged = a.bytes();
+    await a.post("/edit/repair", { data: {} });
+    expect(await a.last()).toMatchObject({ ok: true, op: "repair", did: true, mended: [expect.any(String)] });
+    expect(await a.damage()).toBeNull();
+    const { avail } = (await (await a.get("/edit-state")).json()) as EditStateResponse;
+    expect(avail).toMatchObject({ undo: true });
+    expect(avail).not.toHaveProperty("undoPlan");
+    await a.post("/undo");
+    expect(await a.last()).toMatchObject({ ok: true });
+    expect(a.bytes()).toBe(damaged);
+    expect(await a.damage()).toEqual(said);
+    await a.post("/redo");
+    expect(await a.last()).toMatchObject({ ok: true });
+    await a.cut();
+    expect(await a.last(), "the next edit is saved").toMatchObject({ ok: true, did: true });
+  });
+
+  it("with nothing to repair, a repair is refused and there is no notice", async () => {
+    expect(((await (await app.get(`/doc?comp=${COMP}`)).json()) as { damage: unknown }).damage).toBeNull();
+    await app.post("/edit/repair", { data: {} });
+    expect((await settled()).last).toMatchObject({ ok: false, error: "repair: there is nothing here that a repair mends" });
   });
 });

@@ -10,6 +10,8 @@ import { LocalBackend } from "../fst-backend.js";
 import { CheckUnavailable, type SaveCheck } from "../fst-save-check.js";
 import { noCheckText } from "./health.js";
 import { deltaPlaces, refusalText, sortBatch } from "../../lib/fst/save-batch.js";
+import { unblockLines } from "../../lib/mend.js";
+import { resolveProject } from "../../lib/resolve-project.js";
 import { problemLine } from "../../lib/save-gate.js";
 import type { OpLabel } from "../../lib/fst/write-request.js";
 import { diff } from "../../lib/transport/fst-differ.js";
@@ -104,7 +106,7 @@ export function saver(backend: FstBackend, check: Pick<SaveCheck, "check">): Sav
         console.error(
           `[save-refused] ${op} (seq ${seq}): the save gate refuses the document; not sent\n   problems:\n${problems.map((p) => `     ${problemLine(p)}`).join("\n")}\n   changed since the last save:\n${deltaPlaces(diff(cursor.doc, doc)).map((x) => `     ${x}`).join("\n")}`,
         );
-        return { cursor, saved, refused: { edit, text: (undone) => refusalText(problems, doc, undone) } };
+        return { cursor, saved, refused: { edit, text: (undone) => refusalText(problems, doc, undone, problems.some((p) => p.old) ? unblockLines(resolveProject(structuredClone(cursor.doc)), projectId, { inEditor: true }) : []) } };
       } catch (err) {
         console.error(`[persist] ${last.op}:`, err);
         if (err instanceof CheckUnavailable) throw new SaveFailed({ error: "⚠ edit undone: the save check is not running", why: noCheckText(err.message) });

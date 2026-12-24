@@ -35,7 +35,9 @@ export type WriteRequest =
   /** every open sliver in one comp, each by its plan (absorb / delete / dismiss / leave) */
   | { kind: "resolve-slivers"; comp: string }
   /** one planned gap, named as its tau-silence row is, or every un-dismissed gap in the comp as one commit */
-  | { kind: "trim-silence"; comp: string; gaps: SilenceScope };
+  | { kind: "trim-silence"; comp: string; gaps: SilenceScope }
+  /** every repair the project's own damage has (lib/mend.ts), as one write */
+  | { kind: "repair" };
 
 /** Which write it is, without the details its label carries: an inline edit goes by its own op. */
 export type WriteName = Exclude<WriteRequest["kind"], "edit"> | FstEdit["op"];
@@ -66,6 +68,7 @@ export function opLabel(r: WriteRequest): OpLabel {
     case "revert":
     case "resolve-slivers":
     case "trim-silence":
+    case "repair":
       return r.kind;
   }
 }

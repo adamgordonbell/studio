@@ -22,6 +22,7 @@ export const WRITES = {
   "remove-pool": { path: "/edit/remove-pool", fail: "remove-pool failed" },
   "resolve-slivers": { path: "/edit/resolve-slivers", fail: "resolve slivers failed" },
   "trim-silence": { path: "/edit/trim-silence", fail: "trim silence failed" },
+  repair: { path: "/edit/repair", fail: "repair failed" },
   revert: { path: "/edit/revert", fail: "revert failed" },
   undo: { path: "/undo", fail: "undo failed" },
   redo: { path: "/redo", fail: "redo failed" },

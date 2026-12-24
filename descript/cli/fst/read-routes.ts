@@ -11,7 +11,7 @@ import { peaksFromPcmRemapped, readMixWindowRemapped, readSeqWindow, renderCompW
 import type { Labels } from "./labels.js";
 import { levelsOf } from "./levels.js";
 import type { LintPlane } from "./lint-plane.js";
-import { bannerNotices } from "./notices.js";
+import { bannerNotices, damageNotice } from "./notices.js";
 import type { Exchange, RouteTable } from "./router.js";
 import { pcmOf, type Place, type Session } from "./session.js";
 import path from "node:path";
@@ -92,6 +92,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
       projectId: s.projectId,
       ...(view.scope ? { scope: view.scope } : {}),
       ...(place.problem ? { scopeProblem: place.problem } : {}),
+      damage: damageNotice(view.project, s.projectId),
       ...(twins ? { notices: bannerNotices(labels, s, place), returnGate: view.gate.block } : {}),
     });
     if (current || !x.acceptsGzip()) return x.sendJson("/doc", reply(!current));

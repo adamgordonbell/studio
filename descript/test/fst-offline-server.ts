@@ -16,7 +16,7 @@
  * `test.use({ bleeds: true })` (a worker option) serves the fixture with two true bleeds added
  * instead (test/ui-edit-bleed.ts): the fixture as saved has no mute row (a tau-cut-sound row with a Redact button) to click.
  * `test.use({ twins: true })` serves it with a second sequence over the same recordings
- * (test/ui-edit-twins.ts).
+ * (test/ui-edit-twins.ts). `test.use({ damaged: true })`: with two clips of one id.
  *
  * Each server listens on a free port found when it starts, so runs in several worktrees at once do
  * not meet. `FST_TEST_BASE_PORT=<n>` pins them instead: worker i gets n + i.
@@ -29,7 +29,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { InjectBody } from "../lib/fst/routes.js";
 import { postBody } from "./fst-e2e-helpers.js";
-import { writeBleedFixture } from "./ui-edit-bleed.js";
+import { writeBleedFixture, writeDamagedFixture } from "./ui-edit-bleed.js";
 import { writeTwinFixture } from "./ui-edit-twins.js";
 
 // __dirname, not import.meta: Playwright loads specs as CommonJS (package "type": "commonjs").
@@ -70,11 +70,12 @@ async function waitUp(url: string, proc: ChildProcess, log: () => string, ms = 2
   throw new Error(`offline fst-serve did not come up in ${ms}ms:\n${log()}`);
 }
 
-export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }; bleeds: boolean; twins: boolean }>({
+export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }; bleeds: boolean; twins: boolean; damaged: boolean }>({
   bleeds: [false, { scope: "worker", option: true }],
   twins: [false, { scope: "worker", option: true }],
+  damaged: [false, { scope: "worker", option: true }],
   fstServer: [
-    async ({ bleeds, twins }, use, workerInfo) => {
+    async ({ bleeds, twins, damaged }, use, workerInfo) => {
       const env = { ...process.env };
       delete env.NODE_OPTIONS; // the harness preload breaks child node processes
       delete env.FST_STATE_DIR; // the server makes its own temp dir under --offline
@@ -83,7 +84,7 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
       // FST_TEST_AUDIO_CACHE names another directory for them (a run that must not touch the shared one).
       env.STUDIO_AUDIO_CACHE =
         process.env.FST_TEST_AUDIO_CACHE ?? path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
-      const fixture = twins ? writeTwinFixture() : bleeds ? writeBleedFixture() : FIXTURE;
+      const fixture = damaged ? writeDamagedFixture() : twins ? writeTwinFixture() : bleeds ? writeBleedFixture() : FIXTURE;
       let out = "";
       const start = async (): Promise<{ proc: ChildProcess; url: string }> => {
         const port = BASE_PORT != null ? BASE_PORT + workerInfo.workerIndex : await freePort();

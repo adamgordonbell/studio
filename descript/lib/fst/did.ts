@@ -226,7 +226,7 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
         }
         for (const id of inList("sequenceScenes")) silencedIn.add(id);
         for (const { at: [a, b, c] } of e.parts) if (a === "mediaLibrary" && b === "mediaRefs" && typeof c === "object" && c.id !== undefined && seqIn(pre, c.id)) rewritten(c.id);
-        also.push("everything it changed or mended is as it was recorded");
+        also.push("each part it names is as it was recorded");
         break;
       }
       // told of below, by its length

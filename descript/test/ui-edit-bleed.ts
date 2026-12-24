@@ -120,3 +120,11 @@ export function writeGeneratedFixture(name: string, doc: unknown): string {
 /** The fixture with the bleeds, on disk for the offline server. Returns the path. */
 export const writeBleedFixture = (): string =>
   writeGeneratedFixture("bleed", withBleeds(JSON.parse(gunzipSync(readFileSync(UI_EDIT_FIXTURE)).toString())));
+
+/** The fixture with two clips of its composition under one id, which stops every save. */
+export function writeDamagedFixture(): string {
+  const doc = JSON.parse(gunzipSync(readFileSync(UI_EDIT_FIXTURE)).toString()) as { compositions: { name: string; timeline: { superTau: { taus: { id: string }[] } } }[] };
+  const { taus } = doc.compositions.find((c) => c.name === "ui-edit-fixture")!.timeline.superTau;
+  taus[5].id = taus[2].id;
+  return writeGeneratedFixture("damaged-ui", doc);
+}

@@ -40,7 +40,7 @@ import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
 import { apiGet, apiPost, apiPostQuery, apiUrl, ApiError, listen, PAGE_ID, type SseHandlers } from "./api.js";
 import type { ResolvedProject, DescriptDocument, ResolvedComposition } from "../lib/types.js";
-import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
+import { DAMAGE_NOTE, type BannerNote, type RouteResponse } from "../lib/fst/routes.js";
 import { isSourced, type KeptSegment } from "../lib/fst/types.js";
 import { answered, atRest, type Held, type Origin, type SyncEvent, type Touched } from "../lib/fst/page-sync.js";
 import type { HeadRef } from "../lib/fst/routes.js";
@@ -88,6 +88,7 @@ function loadDoc(): Promise<{ project: string; held: Held<ResolvedProject> }> {
       const rp = resolveProject(dd.doc, dd.scope ? { scope: dd.scope } : undefined);
       bootMark("doc-resolved");
       const project = dd.projectId ?? pid;
+      if (dd.damage !== undefined && project === SY.page.project) renderWarnings(shownWarnings, [...(dd.damage ? [dd.damage] : []), ...shownNotices.filter((n) => n.id !== DAMAGE_NOTE)]);
       // over twins the banner's notices and the return gate are the open sequence's own
       if (dd.notices !== undefined && project === SY.page.project) { renderWarnings(shownWarnings, dd.notices); blockOnReturnGate(dd.returnGate ?? null); }
       // A downloaded doc goes into the cache once the tab is idle — only if it is STILL the
@@ -161,17 +162,20 @@ V.comp=DEFAULT; V.projName=PROJECT; V.srcNames=BOOT.srcNames;
 // `notices` share the banner but carry NO dismiss: a truncated labeling isn't something
 // the owner can verify away, it's stale data — the button would only hide a still-true
 // message. The dismiss renders whenever there are merge warnings, and acks only those.
-let shownWarnings: Pick<BannerNote,"message">[] = [];
+let shownWarnings: BannerWarning[] = [];
+type BannerWarning = Pick<BannerNote,"message">&Partial<BannerNote>;
 /** The notices of the project shown: a call that has none to give leaves them. */
 let shownNotices: BannerNote[] = [];
-function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, notes?: BannerNote[] | null){ const el=A("#mergewarn"); if(!el)return;
+function renderWarnings(list: BannerWarning[] | null | undefined, notes?: BannerNote[] | null){ const el=A("#mergewarn"); if(!el)return;
   const warns=list||[], notices=notes!==undefined?(notes||[]):shownNotices;
   shownWarnings=warns; shownNotices=notices;
   if(!warns.length && !notices.length){ el.classList.remove("on"); el.innerHTML=""; return; }
-  const row=(w: Pick<BannerNote,"message">)=>"<div><span class=\"wglyph\">\u26a0</span>"+escapeHtml(w.message)+"</div>";
+  const row=(w: BannerWarning)=>"<div"+(w.why?" title=\""+escapeHtml(w.why)+"\" style=\"cursor:help\"":"")+"><span class=\"wglyph\">\u26a0</span>"+escapeHtml(w.message)
+    +(w.repair&&ALLOWWRITE?"<button id=\"repairgate\" style=\"margin-left:8px\">Repair</button>":"")+"</div>";
   el.innerHTML=warns.map(row).join("")+notices.map(row).join("")
     +(warns.length?"<div><button id=\"ackmerges\">\u2713 verified \u2014 dismiss</button></div>":"");
   el.classList.add("on");
+  const rb=A("#repairgate"); if(rb) rb.onclick=()=>{ exec("edit.repair"); };
   const b=A("#ackmerges");
   if(b) b.onclick=()=>apiPost("/ack-merges",{projectId:SY.page.project}).then(()=>renderWarnings([],notices),(e: unknown)=>showHint("not dismissed: "+(e instanceof Error?e.message:String(e)),true));
 }

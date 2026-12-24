@@ -45,7 +45,7 @@ beforeEach(() => {
 keepSteps(); // as a load does
 /** Save `project` over `before`, and read the receipt as `--json` prints it. */
 async function saved(before: ResolvedProject, project: ResolvedProject, over: Partial<LiveEdit>): Promise<Receipt> {
-  const store = { gate: () => [], preexisting: () => [], discard: () => undefined, loaded: () => ({ doc: before.doc, name: "slice", headRef: "h0" }), save: () => Promise.resolve({ headRef: "h1", serverIndex: 1 }) };
+  const store = { gate: () => [], unblock: () => [], preexisting: () => [], discard: () => undefined, loaded: () => ({ doc: before.doc, name: "slice", headRef: "h0" }), save: () => Promise.resolve({ headRef: "h1", serverIndex: 1 }) };
   const out: string[] = [];
   const write = vi.spyOn(process.stdout, "write").mockImplementation((s) => (out.push(String(s)), true));
   programFlags({ booleans: GATE_FLAGS }, ["--json"]);

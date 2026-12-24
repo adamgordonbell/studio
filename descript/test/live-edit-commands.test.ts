@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), loaded: vi.fn(), discard: vi.fn(), commitLog: vi.fn() }));
+const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), unblock: vi.fn(), preexisting: vi.fn(), save: vi.fn(), loaded: vi.fn(), discard: vi.fn(), commitLog: vi.fn() }));
 const fetched = vi.hoisted(() => vi.fn());
 const returnGate = vi.hoisted(() => vi.fn());
 vi.mock("../lib/store/project-store.js", () => ({ ProjectStore: function ProjectStore() { return store; } }));
@@ -34,6 +34,8 @@ import { COMP } from "./fst-commit-fuzz-util.js";
 import { sliceEdit, WHOLE } from "./ui-edit-slice.js";
 import { uiEdit } from "./exact-fixtures.js";
 import { ourCommands } from "./our-files.js";
+import { DAMAGE } from "./gate-damage.js";
+import { problemLine, saveGate, type SaveGateOptions } from "../lib/save-gate.js";
 
 const argv = process.argv;
 const heading = fileURLToPath(new URL("./fixtures/one-heading.md", import.meta.url));
@@ -63,6 +65,7 @@ function onFixture(fixture: Project) {
     return Promise.resolve({ project, projectInfo: { name: "fixture" }, stored: fixture.doc });
   });
   store.preexisting.mockReturnValue([]);
+  store.unblock.mockReturnValue([]);
   fetched.mockResolvedValue({ doc: fixture.doc, project: { name: "fixture" } });
 }
 afterEach(() => {
@@ -238,4 +241,23 @@ it("lint --fix --rule of a document's own repair takes the whole project: the tw
   await run("lint-project", ["p", "--fix", "--rule", "doc-duplicate-id", "--dry-run"]);
   expect(out()).toContain("Re-check of the repaired document (doc-only rules): 0 issue(s)");
   expect(exits).toEqual([]);
+}, 90_000);
+
+// what the save refusal and `check` say to run, on a project whose every save is refused
+it("lint --fix --save-gate: repairs the whole project's damage in one save that the gate lets by", async () => {
+  const p = resolveProject(DAMAGE["two clips of one id"].make());
+  store.load.mockResolvedValue({ project: p, projectInfo: { name: "f" }, stored: p.doc });
+  store.loaded.mockReturnValue({ doc: p.doc, name: "f", headRef: "a" });
+  store.gate.mockImplementation((_: string, now: Project, opts?: SaveGateOptions) => saveGate(p.doc, now.doc, opts).map(problemLine));
+  store.save.mockResolvedValue({ headRef: "b" });
+  await run("lint-project", ["p", "--fix", "--save-gate", "--dry-run", "--no-sync"]);
+  expect(out()).toMatch(/2 problem\(s\) that the save gate finds, 2 of which stop[^]*Repair: 1 clip that shared an id given one of its own[^]*nothing saved; run with --fix to save/);
+  expect(store.save).not.toHaveBeenCalled();
+  await run("lint-project", ["p", "--fix", "--save-gate", "--no-sync"]);
+  expect(exits).toEqual([]);
+  const [, saved, opts] = store.save.mock.calls[0] as [string, Project, SaveGateOptions];
+  expect(opts).toMatchObject({ oldFindingsOk: true });
+  expect(saveGate(saved.doc, saved.doc)).toEqual([]);
+  await run("lint-project", ["p", "--save-gate"]);
+  expect(exits).toEqual([2]);
 }, 90_000);

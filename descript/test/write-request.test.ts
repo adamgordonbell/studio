@@ -34,6 +34,7 @@ const LABELS: [string, WriteRequest][] = [
   ["silence-range", { kind: "silence-range", range: { track: trackByName(asTrackName("don")), s0, s1 } }],
   ["silence-range", { kind: "silence-range", range: { track: trackById(asTrackRefId("R")), s0, s1 } }],
   ["revert", { kind: "revert", id: "e1" }],
+  ["repair", { kind: "repair" }],
   ["resolve-slivers", { kind: "resolve-slivers", comp }],
   ["trim-silence", { kind: "trim-silence", comp, gaps: { scope: "all" } }],
   ["trim-silence", { kind: "trim-silence", comp, gaps: { scope: "span", s0: 1, s1: 2, run: [3, 4] } }],
@@ -55,7 +56,7 @@ describe("isWriteOf", () => {
   // every name a write can go by; a new kind missing here is a compile error
   const NAMES = Object.keys({
     undo: 1, redo: 1, revert: 1, trim: 1, cut: 1, merge: 1, "remove-taus": 1, absorb: 1, redact: 1, restore: 1,
-    "remove-pool": 1, spread: 1, "delete-range": 1, "silence-range": 1, "resolve-slivers": 1, "trim-silence": 1,
+    "remove-pool": 1, spread: 1, "delete-range": 1, "silence-range": 1, "resolve-slivers": 1, repair: 1, "trim-silence": 1,
   } satisfies Record<WriteName, 1>) as WriteName[];
 
   it.each(LABELS)("%s is its own write and no other", (_, request) => {

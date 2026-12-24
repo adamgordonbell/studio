@@ -15,7 +15,7 @@ vi.mock("../cli/shared.js", async (orig) => ({
 }));
 vi.stubGlobal("fetch", async () => { throw new Error("no network in this test"); });
 
-import { remintDuplicateTauIds } from "../cli/fix-dup-tau-ids.js";
+import { remintDuplicateTauIds } from "../lib/duplicate-clip-ids.js";
 import { appWouldReject } from "../lib/app-validate.js";
 import { ALL_SCENES, documentScenes } from "../lib/doc-scenes.js";
 import { resolveProject } from "../lib/doc-helpers.js";

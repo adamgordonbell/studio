@@ -94,6 +94,7 @@ export interface CommandArgs {
   "edit.removeSliverAll": RemoveSliverAllArg;
   "edit.resolveSlivers": void;
   "edit.trimSilence": void;
+  "edit.repair": void;
   "edit.ignore": IgnoreArg;
   "edit.undo": void;
   "edit.redo": void;

@@ -12,6 +12,8 @@ import path from "node:path";
 import { LocalBackend, type FstBackend } from "../fst-backend.js";
 import { SaveCheck, startWorker } from "../fst-save-check.js";
 import { printChainAfterReset } from "../return-gate.js";
+import { repairCommand } from "../../lib/mend.js";
+import { damageNotice } from "./notices.js";
 import { activity, type Activity } from "./activity.js";
 import type { Load } from "./boot.js";
 import { bundles } from "./bundles.js";
@@ -130,6 +132,8 @@ export async function createApp(o: AppOptions): Promise<App> {
 
   const opened = async (s: Session): Promise<void> => {
     watch.opened();
+    const damage = damageNotice(s.shown.view.project, s.projectId);
+    if (damage) console.warn([`   ⚠ ${damage.message}`, ...(damage.repair ? [`press Repair in the editor, or run ${repairCommand(s.projectId)}`] : []), ...(damage.why?.split("\n") ?? [])].join("\n     "));
     if (allowWrite) void check.open(s.doc); // the first save waits for it, a load does not
     if (o.returnGate === false) return;
     await gateOnLoad(s, {

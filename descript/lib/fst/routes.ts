@@ -43,7 +43,14 @@ import type { Silence } from "./track-silences.js";
 export interface BannerNote {
   id: string;
   message: string;
+  /** all of it, for who asks (hover) */
+  why?: string;
+  /** a Repair mends it, or some of it */
+  repair?: true;
 }
+
+/** The id of the note about damage that stops saves or has a repair. */
+export const DAMAGE_NOTE = "save-gate";
 
 /** The JSON body of a refused request (4xx/5xx). Which extra fields ride along depends on
  *  the refusal: the edit routes' 409/422 carry the head, /marks/feedback says ok:false. */
@@ -659,7 +666,7 @@ export interface Routes {
    *  head's hash the reply leaves `doc` out — the caller's copy is current, byte for byte;
    *  otherwise, and whenever `have` is absent, `doc` is the head. `projectId`: whose doc this is.
    *  `look`: for somebody other than a page: what the server takes to be shown stays as it is. */
-  "/doc": { method: "GET"; query: { comp?: string; have?: string; look?: "1" }; response: { seq: number; hash: string; doc?: DescriptDocument; projectId?: string; scope?: SequenceScope; scopeProblem?: string; notices?: BannerNote[]; returnGate?: ReturnGateBlock | null } };
+  "/doc": { method: "GET"; query: { comp?: string; have?: string; look?: "1" }; response: { seq: number; hash: string; doc?: DescriptDocument; projectId?: string; scope?: SequenceScope; scopeProblem?: string; damage?: BannerNote | null; notices?: BannerNote[]; returnGate?: ReturnGateBlock | null } };
   "/load": { method: "POST"; query: { project: string; by?: string }; response: LoadResponse };
   "/last-comp": { method: "POST"; query: { comp: string }; response: { ok: true } };
   "/reload": { method: "POST"; query: { by?: string }; response: { project: string; comps: string[]; reloaded: true } };
@@ -714,6 +721,7 @@ export interface Routes {
   "/edit/delete-range": Write<DeleteRangeBody>;
   "/edit/revert": Write<RevertBody>;
   "/edit/resolve-slivers": Write<CompEdit>;
+  "/edit/repair": Write<EditCommon>;
   "/edit/trim-silence": Write<TrimSilenceBody>;
   "/undo": Write<UndoBody>;
   "/redo": Write<UndoBody>;

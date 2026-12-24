@@ -303,11 +303,14 @@ describe("an edit the server mended so that it could be saved", () => {
 
   it("is made, its kind stays with the page, and the server's document is fetched", () => {
     const { state, effects } = run(...level, edit(1, "p:1"), made);
-    expect(effects.map((e) => e.do)).toEqual(["confirmed", "draw", "fetch"]);
+    expect(effects.map((e) => e.do)).toEqual(["confirmed", "fetch"]);
+    expect(shown(state), "the edit stays on the screen").toBe("p:1");
+    const failed = step(state, { ev: "no-doc", n: 2, error: "" }).state;
+    expect(shown(step(failed, { ev: "refetch" }).state), "also when its document is slow to come").toBe("p:1");
     expect(state).toMatchObject({ at: "behind", base: held(1, "p:"), heard: 2 });
     expect(step(state, { ev: "doc", n: 2, project: "p", held: held(2, "p:1+") }).state).toMatchObject({ at: "level", base: held(2, "p:1+") });
   });
   it("takes with it the edits made on the page's version of it", () => {
-    expect(run(...level, edit(1, "p:1"), edit(2, "p:1.2"), made).effects).toMatchObject([{ do: "confirmed" }, { do: "dropped", ids: [2] }, { do: "draw", doc: "p:" }, { do: "fetch" }]);
+    expect(run(...level, edit(1, "p:1"), edit(2, "p:1.2"), made).effects).toMatchObject([{ do: "confirmed" }, { do: "dropped", ids: [2] }, { do: "draw", doc: "p:1" }, { do: "fetch" }]);
   });
 });

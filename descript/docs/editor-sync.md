@@ -42,7 +42,7 @@ Blank: nothing. "Drop" tells every unanswered write that it was not made.
 | an ask | send | wait for the edits | send | not made | not made |
 | our edit made, same hash | | confirm; send the next, or the asks → `level`, or `behind` if a higher number was heard | | | |
 | our edit made, other hash | | drop, back to the base, fetch → `behind`; that kind of edit goes through the server from now on | | | |
-| our edit made, and mended so that it could be saved | | confirm; drop the ones after it, back to the base, fetch → `behind` | | | |
+| our edit made, and mended so that it could be saved | | confirm; drop the ones after it, keep it on the screen, fetch → `behind` | | | |
 | our edit refused, or no answer | | drop, back to the base, fetch → `behind` | | | |
 | an ask answered | as "head at N" | | as "head at N" | | |
 | head at N, higher | fetch → `behind` | note N | note N; fetch if the last failed | | our project: fetch → `behind` |
@@ -70,6 +70,7 @@ events are lost, saves fail and projects are switched.
    the server's document, or says that it is `forked` or `elsewhere`.
 2. **The label is right.** The document held under number N is the one the server had at N.
 3. **The screen is the head the page holds, with its own unanswered edits on top**, and nothing else.
+   An edit that the server mended stays on top until the mended document arrives.
 4. **Every write is answered once**: made, or not made and why.
 5. **Writes reach the server in the order they were made.**
 6. **A refused edit takes with it everything after it.** The later ones were made on the sight of it. There is

@@ -218,13 +218,15 @@ function mapWords(dk: string[], ck: string[], line: readonly unknown[], lineStar
   // A tile runs on for as long as the words agree, which can be one word too far: two
   // passages that both open "So …" and the tile before them takes the wrong "So". Where a
   // word sits at the end of its run, and the composition has the same word free right in
-  // front of what follows it in the draft, at the start of a pulled line, it belongs there.
+  // front of what follows it in the draft, at the start of a pulled line, it belongs there. Only
+  // within a draft line: one that ends in a played "right?" keeps it, though the clip of the next
+  // line was dragged back onto another "right?".
   for (let changed = true; changed; ) {
     changed = false;
     for (let j = 0; j + 1 < dk.length; j++) {
       const next = m[j + 1];
       if (next <= 0 || usedC[next - 1] || ck[next - 1] !== dk[j] || !lineStart[next - 1]) continue;
-      if (m[j] >= 0 && m[j] + 1 === next) continue;
+      if (m[j] >= 0 && (m[j] + 1 === next || line[j] !== line[j + 1])) continue;
       if (m[j] >= 0) usedC[m[j]] = 0;
       m[j] = next - 1;
       usedC[next - 1] = 1;

@@ -25,12 +25,14 @@ import { silenceTilesByRef, type LabelsByRef } from "../lib/label-lift.js";
 import { labelsToDecide, readTrackLabelsByName } from "../lib/labels.js";
 import { LintReuse, liveRules, runLint } from "../lib/lint/index.js";
 import { REPAIRS } from "../lib/lint/repairs.js";
-import { must } from "../lib/maps.js";
+import { getOrMake, must } from "../lib/maps.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import type { ResolvedProject } from "../lib/types.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 import { energy, envelopes } from "./lint-energy.js";
 import { mulberry32 } from "./seeded-rng.js";
+import { sliceOf } from "./ui-edit-slice.js";
 
 export type Audio = { tracks: TrackEnergy[]; mix: EnergyMap };
 /** What a project is linted with, over all the edits of a test. */
@@ -57,9 +59,12 @@ export function madeUp(first: ResolvedProject, seed: number): Setup["audio"] {
 
 const compOf = (p: ResolvedProject, name: string) => must(p.compositions.find((c) => c.composition.name === name), name);
 
-/** Where each ref is silent, by the labels. */
-export const tilesOf = (project: ResolvedProject, { labelsDir }: Setup, tracks: TrackEnergy[]): LabelsByRef =>
-  silenceTilesByRef(project, tracks.map((track) => ({ track, tiling: labelsToDecide(readTrackLabelsByName(project, track.name, labelsDir)).tiling })));
+/** Where each ref is silent, by the labels: worked out once for a list of tracks, which `madeUp` gives again
+ *  until a track is edited. */
+export function tilesOf(project: ResolvedProject, { labelsDir }: Setup, tracks: TrackEnergy[]): LabelsByRef {
+  return getOrMake(tilesByTracks, tracks, () => silenceTilesByRef(project, tracks.map((track) => ({ track, tiling: labelsToDecide(readTrackLabelsByName(project, track.name, labelsDir)).tiling }))));
+}
+const tilesByTracks = new WeakMap<TrackEnergy[], LabelsByRef>();
 
 /** The Problems rows of the composition. */
 export async function linted(project: ResolvedProject, on: Setup): Promise<Linted> {
@@ -69,6 +74,14 @@ export async function linted(project: ResolvedProject, on: Setup): Promise<Linte
   const tiles = tilesOf(project, on, tracks);
   const { issues: rows } = lintRows({ project, comp: compOf(project, comp), compName: comp, issues, absorbTiles: tiles, ignores: [], log: [], questions: null, revertPlan: () => ({ ok: true, edits: [] }) });
   return { ...audio, on, project, rows, tiles };
+}
+
+/** The document with only the composition's clips that play inside [a, b] of its sequence, and only the words
+ *  there: an offer is linted again for each kind, and that costs by the word. */
+export function stretchOf(doc: DescriptDocument, comp: string, [a, b]: [number, number]): DescriptDocument {
+  const inside = (t: Tau) => { const s = t.audioSegment; return s?.mediaRefId !== undefined && s.offset >= a && s.offset + s.duration <= b; };
+  const p = resolveProject(sliceOf({ ...doc, compositions: doc.compositions.filter((c) => c.name === comp) }, [[a, b]]));
+  return applyEdits(p, compOf(p, comp).taus.flatMap((t): Edit[] => (inside(t) ? [] : [{ type: "replaceTau", tauId: t.id, newTaus: [] }]))).doc;
 }
 
 /** The composition with `n` stretches taken out at random. */

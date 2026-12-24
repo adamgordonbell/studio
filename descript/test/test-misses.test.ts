@@ -1,6 +1,7 @@
 /** Why kept passes did not hold (scripts/test-misses.ts), and which of the runner's options count (scripts/runner-options.ts). */
 import { describe, expect, it } from "vitest";
 import { vitestRunner, type VitestConfig } from "../scripts/runner-options.js";
+import { distinct } from "../scripts/test-history.js";
 import { reasons, said, wide, type Snapshot } from "../scripts/test-misses.js";
 
 /** Put together, or this test would seem to read the config itself (scripts/test-inputs.ts). */
@@ -63,4 +64,9 @@ describe("the runner's options for a file", () => {
     ["an option nobody has thought of here", { sequence: "x" }, {}],
     ["a plugin that changes code", {}, { plugins: [{ name: "t", transform: () => 1 }] }],
   ])("change with %s", (_, over, more) => expect(of(over, more)).not.toEqual(of()));
+});
+
+it("a run that a new worktree has a copy of is counted once, and stays the asking worktree's", () => {
+  const run = (at: string, here: boolean, wallMs = 5) => ({ at, head: "abc", wallMs, here });
+  expect(distinct([run("1", true), run("2", true), run("1", false), run("2", false), run("3", false), run("1", false, 6)])).toEqual([run("1", true), run("2", true), run("3", false), run("1", false, 6)]);
 });

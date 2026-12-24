@@ -164,7 +164,7 @@ descript check <episode>
 
 ## Walking it for real
 
-`test/episode-walk.test.ts` takes an episode through its life in memory. `descript live-walk` does the same against Descript, with the commands themselves:
+`test/episode-walk.test.ts` takes an episode through its life in memory, `test/episode-walk-random.test.ts` through edits drawn at random, and `test/episode-heard-laws.test.ts` builds legal drafts drawn at random. The last two are judged by what the clips are heard to say (`test/heard-oracle.ts`), which shares no code with `check`; each file says how to run it over more seeds. `descript live-walk` does the same against Descript, with the commands themselves:
 
 ```bash
 descript live-walk --source <project id> --draft <draft.md> \

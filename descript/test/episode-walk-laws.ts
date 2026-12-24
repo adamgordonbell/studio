@@ -9,7 +9,8 @@ import { markersByTau } from "../lib/comp-roundtrip/pull.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { needsPull } from "../lib/episode/three-way.js";
 import { alignDraft } from "../lib/episode/comp-to-draft.js";
-import type { Pull } from "../lib/episode/comp-plays.js";
+import { inStep, type Pull } from "../lib/episode/comp-plays.js";
+import { countWords } from "../lib/episode/step-words.js";
 import { isApart, playsOf, tapePlayed } from "../lib/episode/plays.js";
 import { draftReader, unlabelledSource } from "../lib/episode/sources.js";
 import { placeDraft } from "../lib/episode/sync-text.js";
@@ -18,6 +19,7 @@ import { HESITATIONS } from "../lib/filler-detect.js";
 import { getOrMake } from "../lib/maps.js";
 import { wordKeys } from "../lib/word-key.js";
 import { addLine, heardClips, pick, recut, wordsOf, type Rand } from "./episode-walk-edits.js";
+import { differences, type Difference } from "./heard-oracle.js";
 import { build, COMP, expectCleanCut, expectInStep, expectOthersSame, pull, since, speech, tausOf, tryApply, type Applied, type Episode } from "./episode-walk-harness.js";
 
 async function law(name: string, holds: () => void | Promise<void>): Promise<void> {
@@ -33,14 +35,34 @@ function same(got: string, want: string, what = ""): void {
   if (got !== want) throw new Error(`${what}\n   got:  ${got}\n   want: ${want}`);
 }
 
+/** What is heard against what the draft says, by the test's own reckoning (heard-oracle.ts). Not counted: two
+ *  people over each other, and bare paragraphs no sequence is cut into. */
+export const heardOtherwise = (ep: Episode): Difference[] =>
+  differences(ep.doc, COMP, ep.draft, { silent: !unlabelledSource(ep.sources) }).filter((d) => d.what !== "over each other");
+
+/** `check` is sound: it holds of words only when nothing else is heard than the draft says, and counts words only when something is. */
+export const checkIsSound = (ep: Episode, p: Pull): Promise<void> =>
+  law("check holds only when the draft's words are what is heard, and fails on words only when they are not", () => {
+    const heard = heardOtherwise(ep);
+    if (inStep(p)) same(said(heard), "", "check holds");
+    else if (p.places.length) expect(heard, `check fails on ${countWords(p.places)}`).not.toEqual([]);
+    else same(said(heard.filter((d) => !waitsFor(p, d))), "", "check names no word");
+  });
+/** Is it a line the commands say is still text? */
+const waitsFor = (p: Pull, d: Difference): boolean => d.what === "still text" && p.asText.some((l) => l <= d.line);
+
 /** `descript pull`, held to its laws. `waits`: lines are left that only an apply can put in. */
 export async function pullHeld(ep: Episode): Promise<Episode & { waits: boolean }> {
   const p = await pull(ep), after = { ...ep, draft: p.draft };
+  await checkIsSound(ep, p);
   await law("a pulled draft is a clean cut of its sources", () => expectCleanCut(after, p.saidInDraft));
-  await law("a second pull changes nothing", async () => same((await pull(after)).draft, after.draft));
-  await law("after a pull the two are in step, but for lines that wait for an apply", async () => {
-    const { changes, unpinned, headings } = await pull(after);
-    same(said([...changes, ...unpinned, ...headings]), "");
+  const again = await pull(after);
+  await law("a second pull changes nothing", () => same(again.draft, after.draft));
+  await law("after a pull the two are in step, but for lines that wait for an apply", () => {
+    same(said([...again.changes, ...again.unpinned, ...again.headings]), "");
+  });
+  await law("after a pull the draft says what is heard, and a line that is still text is named", () => {
+    same(said(heardOtherwise(after).filter((d) => !waitsFor(again, d))), "");
   });
   return { ...after, waits: p.asText.length > 0 };
 }
@@ -86,7 +108,10 @@ export async function applyHeld(ep: Episode, recorded?: string): Promise<{ after
 }
 
 /** Every reader agrees, and `check` passes. */
-export const everyReader = (ep: Episode): Promise<void> => law("check passes, and every reader gives what is heard", () => expectInStep(ep));
+export const everyReader = async (ep: Episode): Promise<void> => {
+  await law("check passes, and every reader gives what is heard", () => expectInStep(ep));
+  await checkIsSound(ep, await pull(ep));
+};
 
 /** A build of a draft that is in step plays each word from where the composition does, or the pull said it would not. */
 export const buildPlaysTheSame = (ep: Episode): Promise<void> =>

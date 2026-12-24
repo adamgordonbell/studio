@@ -9,7 +9,8 @@ import { between, plus, type RefT } from "../lib/clock-types.js";
 import { isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { draftModel } from "../lib/build/draft-model.js";
-import { isAudioTau, type AudioTau, type FormattedWord, type Tau } from "../lib/types.js";
+import { isAudioTau, type AudioTau, type DescriptDocument, type FormattedWord, type ResolvedProject, type Tau } from "../lib/types.js";
+import { getOrMake } from "../lib/maps.js";
 import { tokenKey, wordKeys } from "../lib/word-key.js";
 import { editClips, editMarkers, openSeam, pushTranscript, sync, tausOf, type Episode } from "./episode-walk-harness.js";
 
@@ -109,7 +110,10 @@ export const DRAFT: Record<string, Step> = {
 // ─── the composition ─────────────────────────────────────────────────────────
 
 export const heardClips = (ep: Episode): AudioTau[] => tausOf(ep.doc).filter(isAudioTau).filter(isActiveAudioTau) as AudioTau[];
-const tapeOf = (ep: Episode, t: AudioTau): FormattedWord<RefT>[] => resolveProject(structuredClone(ep.doc)).sequences.find((s) => s.mediaRef.id === t.audioSegment.mediaRefId)?.formattedWords ?? [];
+const resolved = new WeakMap<DescriptDocument, ResolvedProject>();
+/** The project of a document no step writes to: each makes its own. */
+const projectOf = (ep: Episode): ResolvedProject => getOrMake(resolved, ep.doc, () => resolveProject(structuredClone(ep.doc)));
+const tapeOf = (ep: Episode, t: AudioTau): FormattedWord<RefT>[] => projectOf(ep).sequences.find((s) => s.mediaRef.id === t.audioSegment.mediaRefId)?.formattedWords ?? [];
 const endOf = ({ audioSegment: a }: AudioTau): RefT => plus(a.offset, a.duration);
 const middle = (w: FormattedWord<RefT>): RefT => between(w.startTime, w.endTime);
 export const wordsOf = (ep: Episode, t: AudioTau) => tapeOf(ep, t).filter((w) => middle(w) >= t.audioSegment.offset && middle(w) < endOf(t));
@@ -157,6 +161,17 @@ export const COMPOSITION: Record<string, Step> = {
   "drag the start out": onClip(1, (ep, t, _, r) => {
     const before = tapeOf(ep, t).filter((w) => w.endTime <= t.audioSegment.offset + 0.05 && w.startTime >= t.audioSegment.offset - 5).reverse();
     return before.length ? recut(ep, t, [[plus(before[upTo(r, Math.min(4, before.length))].startTime, -0.02), endOf(t)]]) : ep;
+  }),
+  "drag an edge by one word": onClip(2, (ep, t, ws, r) => {
+    const tape = tapeOf(ep, t), start = r() < 0.5, out = r() < 0.5;
+    if (!out) return recut(ep, t, [start ? [cutAt(t, ws, 1), endOf(t)] : [t.audioSegment.offset, cutAt(t, ws, ws.length - 1)]]);
+    const at = tape.indexOf(start ? ws[0] : ws[ws.length - 1]) + (start ? -1 : 1), next = tape[at] as FormattedWord<RefT> | undefined;
+    if (!next) return ep;
+    return recut(ep, t, [start ? [plus(next.startTime, -0.02), endOf(t)] : [t.audioSegment.offset, plus(next.endTime, 0.02)]]);
+  }),
+  "put in a stretch of the tape, whoever says it": onClip(0, (ep, { id, audioSegment: a }, _, r) => {
+    const seq = pick(r, projectOf(ep).sequences), n = 2 + upTo(r, 12), words = seq.formattedWords, k = upTo(r, words.length - n);
+    return editClips(ep, () => [{ type: "insertTaus", afterTauId: id, newTaus: [{ ...pieceOf(a, plus(words[k].startTime, -0.02), words[k + n - 1].endTime - words[k].startTime + 0.04), mediaRefId: seq.mediaRef.id }] }]);
   }),
   "cut inside a clip": onClip(14, (ep, t, ws, r) => {
     const a = 3 + upTo(r, ws.length - 9), b = a + 1 + upTo(r, 3);
@@ -219,7 +234,7 @@ export const SEQUENCE: Record<string, Step> = {
     }
   },
   "spread a crosstalk": onClip(1, (ep, t) => {
-    const interview = resolveProject(structuredClone(ep.doc)).sequences.find((s) => s.mediaRef.id === t.audioSegment.mediaRefId);
+    const interview = projectOf(ep).sequences.find((s) => s.mediaRef.id === t.audioSegment.mediaRefId);
     return interview && interview.tracks.length > 1 ? sync(openSeam(ep, t.audioSegment.offset)) : ep;
   }),
 };

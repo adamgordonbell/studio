@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { mergeFaults } from "../lib/lint/rules/seq-stored-vs-rebuilt.js";
-import { spliceRebuild, trackWordsInSeqTime } from "../lib/store/partial-rebuild.js";
+import { onTodaysClock, spliceRebuild, trackWordsInSeqTime } from "../lib/store/partial-rebuild.js";
 import { storedWordKey } from "../lib/store/stored-word.js";
 import { asSeqWords, type SeqWord } from "../lib/text-layer.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
@@ -21,8 +21,11 @@ const CONVERSATIONS = 18;
 
 const reads = (speakers: Speaker[]): TrackReads[] => tracksOf(speakers).map((t, i) => ({ ...t, sceneId: `track-${i}` }));
 /** The rebuild after an edit, on a sequence whose stored words are `stored`. */
-const rebuilt = (before: Speaker[], after: Speaker[], stored: SeqWord[] = rolled(before)): SeqWord[] =>
-  spliceRebuild({ stored, tracks: trackWordsInSeqTime(reads(before)), rollUp: () => rolled(before) }, rolled(after), trackWordsInSeqTime(reads(after)));
+function rebuilt(before: Speaker[], after: Speaker[], stored: SeqWord[] = rolled(before)): SeqWord[] {
+  const fresh = rolled(after);
+  const { base, spans } = onTodaysClock({ stored, tracks: trackWordsInSeqTime(reads(before)), taus: before.map((s) => s.taus), rollUp: () => rolled(before) }, after.map((s) => s.taus), fresh);
+  return spliceRebuild(base, fresh, trackWordsInSeqTime(reads(after)), spans);
+}
 /** Words, spelling, separators and places: all the document keeps. */
 const written = (words: SeqWord[]) => words.map((w) => `${w.speaker?.speakerId} ${storedWordKey(w)} ${w.formatted}${JSON.stringify(w.trailing)}`);
 

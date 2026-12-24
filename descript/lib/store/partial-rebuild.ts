@@ -4,7 +4,8 @@
  *
  *   in      the sequence's words and its tracks before the batch (`partialRebuildBase`), the
  *           words a whole merge gives now, the tracks' words now
- *   out     the sequence's words: stored outside the changed spans, merged inside
+ *   out     the sequence's words: stored outside the changed spans, merged inside. Where the batch
+ *           put time in or took it out, the stored words move with what they stand for (retimed.ts)
  *   owns    how far a change reaches, and the separators where the two kinds of word meet
  *   not     the document: nothing here is written; how the merge picks (lib/text/app-rollup.ts)
  *
@@ -15,10 +16,12 @@
  * The laws (docs/text-and-rollup-laws.md, test/rollup-laws.test.ts): a stored text that is our
  * merge is our merge again after any edit; any other stored text changes only in the spans.
  */
-import type { SeqT } from "../clock-types.js";
+import { micros, plus, type SeqT } from "../clock-types.js";
+import { AT_EDGE, SAME } from "../coordinate-clock.js";
 import { formattedWordsForTrack, ourSeparator, remapToSequenceTime, rollUpTracks } from "../resolve-formatted-words.js";
 import type { SeqWord, TrackWord } from "../text-layer.js";
 import type { FormattedWord, ResolvedSequence, TrackTau } from "../types.js";
+import { retimingOf } from "./retimed.js";
 import { trackReads, type TrackReads } from "./track-reads.js";
 import { sameWordAt, storedWordKey, WordMap, wordSet } from "./stored-word.js";
 import type { StoredTrailing } from "./types.js";
@@ -30,6 +33,8 @@ export interface PartialRebuildBase {
   stored: SeqWord[];
   /** Each track's active words, remapped to sequence time. */
   tracks: TrackWord<SeqT>[][];
+  /** Each track's clips. */
+  taus: TrackTau[][];
   /** What our merge made of the tracks as they were. A whole merge: asked for only when the stored
    *  words differ from the fresh ones away from the edit. */
   rollUp: () => SeqWord[];
@@ -56,7 +61,7 @@ export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | 
   const reads = trackReads(seq);
   // the batch may change the clips in place; a recording's word list it only ever replaces
   const before = reads.map((t) => ({ ...t, taus: structuredClone(t.taus) }));
-  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(reads), rollUp: () => rollUpTracks(before) };
+  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(reads), taus: before.map((t) => t.taus), rollUp: () => rollUpTracks(before) };
 }
 
 /**
@@ -172,7 +177,7 @@ export function growSplicedSpans(spans: [number, number][], all: readonly { star
 type Same = (x: FormattedWord, y: FormattedWord) => boolean;
 /** The same speaker's same word at the same place: stored times can differ from a merge's in the last decimals. */
 const sameWord: Same = (x, y) => sameWordAt(x, y) && x.speaker?.speakerId === y.speaker?.speakerId;
-const sameText: Same = (x, y) => x.startTime === y.startTime && x.endTime === y.endTime && x.bare === y.bare && x.formatted === y.formatted && x.trailing === y.trailing;
+const sameText: Same = (x, y) => sameWordAt(x, y) && x.formatted === y.formatted && x.trailing === y.trailing;
 
 /** Two lists of words in time order, walked side by side: the words of each that have no equal
  *  beside them in the other. Every word left out has one, so only these need a look at the whole
@@ -240,6 +245,55 @@ function changedPicks(base: PartialRebuildBase, fresh: SeqWord[], spans: [number
     const stored = base.stored.filter(here), was = ours.filter(here);
     return stored.length === was.length && stored.every((w, i) => sameWord(w, was[i]));
   });
+}
+
+/** The merge writes times to the microsecond (rollupInputs): two roundings apart is one time. */
+const ROUNDED = 2 * SAME;
+
+/** `words` where the batch has put them, `by` seconds on. A word that is also in `like` gets the times
+ *  it has there, so what is one word is the same to the last digit. */
+function moved<W extends FormattedWord<SeqT>>(words: readonly W[], by: (w: W) => number, like: readonly FormattedWord<SeqT>[] = []): W[] {
+  let from = 0;
+  return words.map((w) => {
+    const d = by(w);
+    if (Math.abs(d) <= AT_EDGE) return w;
+    const at = micros(plus(w.startTime, d)), end = micros(plus(w.endTime, d));
+    const now = { ...w, startTime: at, endTime: end };
+    while (from < like.length && like[from].startTime < now.startTime - 1) from++;
+    for (let i = from; i < like.length && like[i].startTime < now.startTime + 1; i++) {
+      // a rounding apart, no more: in a packed run the same word can be said a millisecond later
+      const x = like[i];
+      if (Math.abs(x.startTime - at) <= ROUNDED && Math.abs(x.endTime - end) <= ROUNDED && sameWord(x, now)) return { ...now, startTime: x.startTime, endTime: x.endTime };
+    }
+    return now;
+  });
+}
+
+/**
+ * The base on the clock the sequence has now, and the spans where the tracks moved against each other.
+ * Compared at their old times, every word after a silence put into all the tracks would be a changed
+ * word, and the rest of a text another rule wrote would be merged again.
+ */
+export function onTodaysClock(base: PartialRebuildBase, now: readonly TrackTau[][], fresh: SeqWord[]): { base: PartialRebuildBase; spans: [number, number][] } {
+  const by = retimingOf(base.taus, now);
+  if (!by) return { base, spans: [] };
+  const middle = (w: FormattedWord) => (w.startTime + w.endTime) / 2;
+  // where the tracks moved by different amounts, a word of the text goes with the track that says it
+  let said: WordMap<FormattedWord>[] | undefined;
+  const trackOf = (w: FormattedWord): number => {
+    said ??= base.tracks.map((ws) => new WordMap(ws.map((x) => [x, x] as const)));
+    return Math.max(0, said.findIndex((ws) => ws.get(w)?.speaker?.speakerId === w.speaker?.speakerId));
+  };
+  const ofWord = (w: FormattedWord): number => by.ofAll(middle(w)) ?? by.ofTrack(trackOf(w), middle(w));
+  return {
+    base: {
+      ...base,
+      stored: moved(base.stored, ofWord, fresh),
+      tracks: base.tracks.map((ws, i) => moved(ws, (w) => by.ofTrack(i, middle(w)))),
+      rollUp: () => moved(base.rollUp(), ofWord, fresh),
+    },
+    spans: by.disputed.map(([a, b]) => [a - SPLICE_PAD, b + SPLICE_PAD]),
+  };
 }
 
 /**

@@ -27,7 +27,7 @@ export function sequenceWordsPrint(words: readonly AlignmentWord[], from: SeqT, 
     const m = (w.startTime + w.endTime) / 2;
     if (m < from || m >= to) continue;
     n++;
-    const str = `${w.word}|${w.startTime}|${w.endTime}|${w.speaker?.speakerId ?? ""}|${w.attrs ?? ""}|${w.tag ?? ""}|${JSON.stringify(w.extra) ?? ""};`;
+    const str = `${w.word}|${w.startTime}|${w.endTime}|${w.speaker?.speakerId ?? ""}|${w.attrs ?? ""}|${w.tag ? JSON.stringify(w.tag) : ""}|${JSON.stringify(w.extra) ?? ""};`;
     for (let i = 0; i < str.length; i++) {
       const c = str.charCodeAt(i);
       h1 = Math.imul(h1 ^ c, 2654435761);

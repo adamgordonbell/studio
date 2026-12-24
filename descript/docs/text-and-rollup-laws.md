@@ -102,8 +102,21 @@ rules of ours choose differently in crosstalk. So a stored text is judged by `me
 (`seq-stored-vs-rebuilt`): every word is on a track, and none is missing without a reason. A rebuild
 after an edit (`spliceRebuild`, `lib/store/partial-rebuild.ts`) must leave another rule's choices alone.
 
+**How far an edit changes a stored text.** A word of it is new, gone, spelt or spaced otherwise only
+
+- within 1 s of the edit (0.5 s merged again on each side, `SPLICE_PAD`, and as much for what a pause is
+  worth), or in a run of overlapping words that starts there; or
+- where our own merge of the tracks now picks otherwise than it did. That is the reach above, and has no
+  bound; in 150 edits of five fixtures the furthest was 31 s (words put into 112).
+
+An edit that puts time in or takes it out moves everything after it. The rebuild first moves the stored
+words by as much (`lib/store/retimed.ts`), then compares. Where two tracks moved by different amounts
+(between the two silences of a spread, or after a cut in one track alone) the words stand differently to
+each other, so all of that is merged again.
+
 | Rule | Test |
 |---|---|
+| A spread, words put in, and a word replaced change a stored text only so far | `local-edit-laws` |
 | The same tracks give the same text; its words merged again as one track all come back | `rollup-laws` |
 | Each word of the text is one track word, used once | `rollup-laws` |
 | A silenced word never comes up | `rollup-laws` |

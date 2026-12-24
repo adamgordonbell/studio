@@ -6,23 +6,17 @@
  * would come to mean another finding. In: that finding, and the rows as they are now. Out: an index or
  * a row. It must not know the DOM, the keys, or the store.
  */
-import { probeOfRow, sameFinding, type FindingProbe } from "./finding-id.js";
+import { knownRow, sameKnown } from "./delta.js";
 import type { LintRow } from "./routes.js";
 import { placeOf, probKey, type ListFilter } from "./row-list.js";
 
-const probe = (i: LintRow): FindingProbe | null => (i.mark ? null : probeOfRow({ ...i, raw: i.raw }));
-
-/** The row that is this finding now, matched as a dismissal is (`sameFinding`), so an edit upstream does
+/** The row that is this finding now, the same one as delta.ts says it, so an edit upstream does
  *  not lose it. A stretch that plays twice is two rows, so among those the one nearest where it was. */
 export function rowNow(rows: readonly LintRow[], was: LintRow): LintRow | null {
   if (rows.includes(was)) return was;
-  const me = probe(was), key = probKey(was), far = (i: LintRow): number => Math.abs((i.compTime ?? Infinity) - (was.compTime ?? 0));
-  const isIt = (i: LintRow): boolean => {
-    const p = me && probe(i);
-    return p ? sameFinding(p, me) : probKey(i) === key;
-  };
+  const me = knownRow(was), far = (i: LintRow): number => Math.abs((i.compTime ?? Infinity) - (was.compTime ?? 0));
   let best: LintRow | null = null;
-  for (const i of rows) if (isIt(i) && (!best || far(i) < far(best))) best = i;
+  for (const i of rows) if (sameKnown(knownRow(i), me) && (!best || far(i) < far(best))) best = i;
   return best;
 }
 

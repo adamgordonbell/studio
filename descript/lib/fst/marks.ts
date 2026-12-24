@@ -17,7 +17,7 @@
  *   - `finding`: a lint finding's durable identity (finding-id.ts — rule + speaker + span on the
  *     rule's clock, optional run/raw), matched like an ignore (`sameFinding`), so the question
  *     rides ON that finding's Problems row — its play/audition/actions included — and follows
- *     it through relints and edits. `tauId`/`cutEdge` are recorded for people, not matching.
+ *     it through relints and edits. `tauId` is recorded for people, not matching.
  *   - `track` + `start` (+ `end`): a point/range on a track's RAW clock (the label clock, which
  *     no edit moves). The item gets a row of its own (rule `mark-<set>`), and is drawn on the
  *     label lanes as kind `mark:<set>`. A finding item that also carries a track point falls
@@ -51,9 +51,9 @@ export interface MarkFinding {
   s1: number;
   run?: [number, number];
   raw?: Place;
+  cutEdge?: "start" | "end";
   /** for people reading the file — not part of the match */
   tauId?: string;
-  cutEdge?: string;
 }
 
 export interface Mark {

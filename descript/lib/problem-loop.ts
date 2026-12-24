@@ -6,10 +6,12 @@
  *   planFix      which open rows `problems fix` applies (a one-step, mechanical option) and why
  *                the rest are left for a reader
  *   rowEdge      the clip edge a row is about (what `resolve --edge-to` moves)
- *   recheck      after a change: is the row still there, and what rows sit near the spot now
+ *   rowsAfter    after a write: which rows are gone, which are the same problem moved, which are new
+ *   recheck      later, from what was remembered: is the row still there, and what rows sit near the spot now
  */
 
 import type { CompT } from "./clock-types.js";
+import { delta, knownRow } from "./fst/delta.js";
 import { defaultSpread } from "./fst/row-offer.js";
 import type { FindingRow } from "./fst/routes.js";
 import type { CutFix, RowPolicy } from "./fst/row-policy.js";
@@ -197,15 +199,30 @@ export function stillThere(rule: string, at: CompT | null, all: readonly IdRow[]
 /** s — rows this close (composition time) to a rechecked spot are listed with it. */
 export const NEAR_S = 3;
 
-/** What became of a row's problem after a change. `at` is where its spot plays now; `key` its `probKey`,
- *  which finds a row that has no place in the composition. */
-export function stateOf(id: string, at: CompT | null, all: readonly IdRow[], rule?: string, key?: string): { state: "fixed" | "not fixed" | "ignored"; now?: IdRow } {
-  const me = all.find((r) => r.id === id);
-  if (me?.ignored) return { state: "ignored" };
-  if (me && !me.resolved) return { state: "not fixed", now: me };
-  const was = me?.rule ?? rule;
-  const same = (key === undefined ? undefined : all.find((r) => r.id !== id && !r.resolved && !r.ignored && probKey(r) === key)) ?? (was ? stillThere(was, at, all, id) : undefined);
-  return same ? { state: "not fixed", now: same } : { state: "fixed" };
+const isOpen = (r: IdRow): boolean => !r.resolved && !r.ignored;
+
+/** What a write did to a composition's rows. `spotNow`: where a row's spot plays after it. A row that is gone
+ *  while the write made one of its rule at the same spot is not fixed: its problem moved there. */
+export async function rowsAfter(before: readonly IdRow[], after: readonly IdRow[], asked: readonly IdRow[], spotNow: (r: IdRow) => Promise<CompT | null>): Promise<{
+  /** the rows asked for, and any other whose problem only moved */
+  asked: { row: IdRow; state: "fixed" | "not fixed" | "ignored" | "open again"; now?: IdRow }[];
+  made: IdRow[];
+  cleared: IdRow[];
+  open: number;
+}> {
+  const open = after.filter(isOpen), meant = new Set(asked.map((r) => r.id));
+  const { gone, made } = delta(before.filter(isOpen), open, knownRow);
+  const here = new Map(delta(asked, [...open, ...after.filter((r) => !isOpen(r))], knownRow).still.map((s) => [s.was, s.now]));
+  const out: Awaited<ReturnType<typeof rowsAfter>>["asked"] = [];
+  for (const row of [...asked, ...gone.filter((r) => r.tier !== "info" && !meant.has(r.id))]) {
+    const me = here.get(row);
+    const now = me && isOpen(me) ? me : stillThere(row.rule, await spotNow(row), made);
+    if (me?.ignored) out.push({ row, state: "ignored" });
+    else if (now) out.push({ row, state: row.ignored && now === me ? "open again" : "not fixed", now });
+    else if (meant.has(row.id)) out.push({ row, state: "fixed" });
+  }
+  const told = new Set(out.flatMap((s) => [s.row.id, ...(s.now ? [s.now.id] : [])]));
+  return { asked: out, made: made.filter((r) => !told.has(r.id)), cleared: gone.filter((r) => !told.has(r.id)), open: open.length };
 }
 
 /** After a change: the row's state and the open rows around its spot (`known` = ids seen before,
@@ -213,8 +230,8 @@ export function stateOf(id: string, at: CompT | null, all: readonly IdRow[], rul
 export function recheck(id: string, at: CompT | null, all: readonly IdRow[], known: ReadonlySet<string>, rule?: string): string[] {
   const me = all.find((r) => r.id === id);
   const out: string[] = [];
-  const { now } = stateOf(id, at, all, rule);
-  const same = now && now !== me && isPlaced(now) ? now : undefined;
+  const was = me?.rule ?? rule;
+  const same = (!me || me.resolved) && was ? stillThere(was, at, all, id) : undefined;
   const moved = (r: PlacedRow, digits: number) => { const d = r.compTime - (at ?? 0); return (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(digits); };
   if (same) out.push(`NOT fixed: ${same.id} is the same problem at this spot now (the change moved it ${moved(same, 2)} s): ${saidOf(same)}`);
   else if (!me) out.push(`fixed: no row at this edge now (${id} is gone from the lint)`);

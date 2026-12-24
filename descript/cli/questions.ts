@@ -45,6 +45,7 @@ import {
   writeMarkSet,
   type Mark,
   type MarkSet,
+  type MarkFinding,
 } from "../lib/fst/marks.js";
 import { asTrack } from "../lib/clock-types.js";
 import { asTrackName } from "../lib/id-types.js";
@@ -91,7 +92,7 @@ export function itemFrom(e: Loose, defaults: { choices?: string[]; multi?: boole
   if (rule && s0 != null && s1 != null) {
     const r0 = num(e.runStart), r1 = num(e.runEnd);
     const speaker = str(e.speaker);
-    const finding = {
+    const finding: MarkFinding = {
       rule,
       ...(speaker ? { speaker } : {}),
       s0,
@@ -99,7 +100,7 @@ export function itemFrom(e: Loose, defaults: { choices?: string[]; multi?: boole
       ...(r0 != null && r1 != null ? { run: [r0, r1] as [number, number] } : {}),
       ...(e.raw && typeof e.raw === "object" ? { raw: e.raw as Place } : {}),
       ...(str(e.tauId) ? { tauId: str(e.tauId) } : {}),
-      ...(str(e.cutEdge) ? { cutEdge: str(e.cutEdge) } : {}),
+      ...(e.cutEdge === "start" || e.cutEdge === "end" ? { cutEdge: e.cutEdge } : {}),
     };
     // a track-clock finding's span is a place on its speaker's track: keep it as the fallback
     // row for when the finding is no longer in the comp

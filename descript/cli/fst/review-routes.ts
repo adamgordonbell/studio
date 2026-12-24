@@ -36,10 +36,10 @@ export function reviewRoutes(o: { session: () => Session }): Pick<RouteTable, Re
     const row = readIgnore(body);
     if (refused(row)) return x.sendError(400, row);
     // The row says which finding it is by its place on the recordings, so one listed before an edit is still its own.
-    const { rule, speaker, s0, s1, run, raw, text, comp } = row;
+    const { rule, speaker, s0, s1, run, cutEdge, raw, text, comp } = row;
     const list =
       route === "/ignore"
-        ? addIgnore(projectId, { rule, speaker, s0: asRef(s0), s1: asRef(s1), run: run && [asRef(run[0]), asRef(run[1])], raw, text, comp })
+        ? addIgnore(projectId, { rule, speaker, s0: asRef(s0), s1: asRef(s1), run: run && [asRef(run[0]), asRef(run[1])], cutEdge, raw, text, comp })
         : removeIgnore(projectId, row);
     x.sendJson(route, { ok: true, ignored: list.length });
   });

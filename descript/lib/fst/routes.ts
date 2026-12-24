@@ -285,6 +285,7 @@ export interface RecordedFinding {
   s0: number;
   s1: number;
   run?: [number, number];
+  cutEdge?: "start" | "end";
   /** its place, as recorded */
   raw?: Place;
 }
@@ -528,6 +529,8 @@ export interface IgnoreBody {
   speaker?: string;
   /** raw word-run span (tau-filler) */
   run?: [number, number];
+  /** which edge of its clip (tau-cut-sound) */
+  cutEdge?: "start" | "end";
   /** the row's place on the recordings: the finding it is, wherever an edit since has moved the times above */
   raw?: Place;
   text?: string;

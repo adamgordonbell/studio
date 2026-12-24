@@ -308,14 +308,14 @@ export const readOnProject = (b: Raw<OnProject>): OnProject | Refusal => {
 };
 
 /** /ignore, /unignore. `rule` must be a lint rule (a review mark's `mark-<set>` is refused). */
-export const readIgnore = (b: Raw<IgnoreBody>): { rule: RuleName; s0: number; s1: number; speaker?: string; run?: [number, number]; raw?: Place; text?: string; comp?: string } | Refusal => {
+export const readIgnore = (b: Raw<IgnoreBody>): { rule: RuleName; s0: number; s1: number; speaker?: string; run?: [number, number]; cutEdge?: "start" | "end"; raw?: Place; text?: string; comp?: string } | Refusal => {
   const rule = isRuleName(b.rule) ? b.rule : undefined;
   const [s0, s1] = [finite(b.s0), finite(b.s1)];
   if (!rule || s0 === undefined || s1 === undefined) return { error: "ignore needs {rule, s0, s1}" };
   // Stable word-run span (tau-filler) — the drift-proof veto identity, in the
   // same raw label frame as s0/s1. Recorded so a later two-signal seam upgrade
   // can't slip the veto (see lib/fst/finding-id.ts).
-  return { rule, s0, s1, speaker: str(b.speaker), run: numPair(b.run), raw: placeIn(b.raw), text: str(b.text), comp: str(b.comp) };
+  return { rule, s0, s1, speaker: str(b.speaker), run: numPair(b.run), cutEdge: b.cutEdge === "start" || b.cutEdge === "end" ? b.cutEdge : undefined, raw: placeIn(b.raw), text: str(b.text), comp: str(b.comp) };
 };
 
 export const readMarkFeedback = (b: Raw<MarkFeedbackBody>): MarkFeedbackBody => ({

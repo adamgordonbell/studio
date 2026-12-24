@@ -15,7 +15,10 @@
  * existing ones.
  */
 
+import type { Delta } from "../lib/fst/delta.js";
+import { stamped } from "../lib/fst/finding-id.js";
 import type { ViewSegment } from "../lib/fst/types.js";
+import type { Issue } from "../lib/lint/types.js";
 
 export interface Check {
   ok: boolean;
@@ -139,33 +142,23 @@ export function allKeptSourceIdentical(before: ViewSegment[], after: ViewSegment
 
 // ─── lint-oracle invariants (the lint IS the oracle) ──────────────────────────
 
-/** Identity of a lint row: rule + category + speaker + redact + SOURCE-time bucket (0.5s).
- *  Keyed on source time, not comp time, so a length-changing edit (trim/cut shifts every
- *  downstream comp-time) doesn't make untouched problems look new — their source anchor is
- *  unchanged. Falls back to comp-time only when a row carries no source anchor (doc-global
- *  issues). Two rows with the same identity are "the same problem". */
-export function rowIdentity(r: LintRow): string {
-  const anchor = r.srcStart != null ? r.srcStart : r.compTime;
-  const t = anchor == null ? "·" : (Math.round(anchor * 2) / 2).toFixed(1);
-  return [r.rule, r.category ?? "", r.speaker ?? "", r.redact ? "redact" : "", t].join("|");
+/** s — a new finding of the rule this close, on its recording, is the clicked problem again. */
+const SAME_PLACE_S = 0.5;
+const spot = (i: Issue): string => `${i.rule} @${stamped(i).srcStart?.toFixed(2) ?? "?"}`;
+
+/** The specific problem the user clicked is GONE after the edit + re-lint (lib/fst/delta.ts), and the edit
+ *  did not put another of its rule in its place. */
+export function issueCleared({ gone, made }: Delta<Issue>, target: Issue): Check {
+  if (!gone.includes(target)) return fail(`issue still present: ${spot(target)}`);
+  const at = stamped(target).srcStart ?? Infinity;
+  const again = made.find((i) => i.rule === target.rule && stamped(i).speaker === stamped(target).speaker && Math.abs((stamped(i).srcStart ?? -Infinity) - at) < SAME_PLACE_S);
+  return again ? fail(`issue moved: ${spot(target)} → ${spot(again)}`) : pass(`cleared: ${spot(target)}`);
 }
 
-/** The specific problem the user clicked is GONE after the edit + re-lint. */
-export function issueCleared(afterRows: LintRow[], target: LintRow): Check {
-  const id = rowIdentity(target);
-  const still = afterRows.some((r) => rowIdentity(r) === id);
-  return still ? fail(`issue still present: ${id}`) : pass(`cleared: ${id}`);
-}
-
-/** The edit introduced NO new problem (every after-row identity existed before). A
- *  resolved seam/filler may reveal nothing new; a regression shows up here. */
-export function noNewIssues(beforeRows: LintRow[], afterRows: LintRow[]): Check {
-  const had = new Set(beforeRows.map(rowIdentity));
-  const fresh = afterRows.filter((r) => !had.has(rowIdentity(r)));
-  return fresh.length === 0
-    ? pass(`no new issues (${afterRows.length} rows, all pre-existing)`)
-    : fail(`${fresh.length} new issue(s): ${fresh.map(rowIdentity).slice(0, 4).join(" ; ")}`);
-}
+/** The edit introduced NO new problem. A resolved seam/filler may reveal nothing new; a regression shows
+ *  up here. */
+export const noNewIssues = ({ still, made }: Delta<Issue>): Check =>
+  made.length === 0 ? pass(`no new issues (${still.length}, all pre-existing)`) : fail(`${made.length} new issue(s): ${made.map(spot).slice(0, 4).join(" ; ")}`);
 
 /** No `tau-text-drift` row exists (a redact that botched the rebuild would create one). */
 export function noTextDrift(afterRows: LintRow[]): Check {

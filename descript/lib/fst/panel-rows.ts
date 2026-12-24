@@ -285,6 +285,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         scope: "comp",
         ...spanAs(e.rule, e.s0, e.s1), // as recorded — a place in the comp is compTime's job
         raw: spanClockOfRule(e.rule) === "seq" ? e.raw : undefined,
+        cutEdge: e.cutEdge,
         speaker: e.speaker,
         resolved: true,
         resolvedOp: e.op,
@@ -420,7 +421,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     if (ig.comp && ig.comp !== compName) continue;
     const compTime = whereNow(ig)?.start ?? null;
     if (!ig.comp && compTime == null) continue;
-    rows.push({ at: ig.at ?? "", op: "ignore", kind: "ignore", rule: ig.rule, speaker: ig.speaker, message: "ignored: " + (ig.text ?? ig.rule), compTime, s0: ig.s0, s1: ig.s1, run: ig.run, raw: ig.raw });
+    rows.push({ at: ig.at ?? "", op: "ignore", kind: "ignore", rule: ig.rule, speaker: ig.speaker, message: "ignored: " + (ig.text ?? ig.rule), compTime, s0: ig.s0, s1: ig.s1, run: ig.run, cutEdge: ig.cutEdge, raw: ig.raw });
   }
   rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)); // newest first
   return rows;

@@ -47,6 +47,13 @@ All twelve pass on small documents made to break each rule. A rule with a repair
 
 **Every fix says what is known about undoing it** (`lib/fst/fix-ops.ts`), and a test holds that table to the code.
 
+**What an edit did to the findings is one question** (`delta`, `lib/fst/delta.ts`): which are gone, which are still there, which it made. History, the receipt of a command, the panel's cursor and the tests all ask it there. Two findings are the same (`sameKnown`) when they are of one rule, in one composition, and
+
+- with a span: at one place on the recordings, of one speaker, at the same edge of the clip (`sameFinding`, `lib/fst/finding-id.ts`, which dismissals, the resolved log and questions use as well);
+- without one: about the same thing (`aboutOf`).
+
+Two callers ask something else. The save gate wants an exact id and counts doubles (`lib/no-new.ts`): a tolerance there would let a new error through. `fix-run` compares numbers of findings, not findings: its fixes replace clips, so an old error can come back under a new clip's id.
+
 ## Tried, and does not hold
 
 **A fix level for each rule**, from "just do it" to "ask". The rows of one rule can need different things: one cut through a sound has a single edge move, the next a choice between two speakers. Nor does a single possible edit make a row automatic: whether to make it can still be a matter of listening. Tier (how urgent), `fixable` (whether a repair covers it) and the fix table (what is known of its undo, and whether it may run alone) answer different questions and stay apart.
@@ -68,14 +75,4 @@ The track silences (`remove-continuers`, `silence-fillers`, `redact-bleeds`) hav
 
 **Undo is shown for two of the twelve repairs.** The law test takes back `track-speaker-change-break` and `tau-contiguous-split`. The fix table calls only the first `proven`; the second is still `unproven` there. `tau-text-drift` records its clip changes but not its text, so its undo cannot be whole. The other nine record nothing. For most of those nobody would want the old value back (a doubled id, unsorted components), but `seq-stored-vs-rebuilt` replaces stored words, and an earlier fix cannot be undone exactly after it.
 
-**Several notions of "the same finding" remain**, each for a caller:
-
-| Notion | Rests on | Used for |
-|---|---|---|
-| `sameFinding` (`lib/fst/finding-id.ts`) | rule, speaker, place with a tolerance | dismissals, the resolved log, questions, finding a panel row again |
-| `probKey` (`lib/fst/row-list.ts`) | rule, speaker, rounded place; with no span, the rule and what it is about (`aboutOf`) | the panel's rows, and which rows `descript problems` calls new |
-| `rowKey` (`lib/lint/finding-time.ts`) | rule, time, **the sentence** | review marks, and rows recorded before a row said what it is about |
-| `rowId` (`cli/problems.ts`) | a hash of rule, speaker and rounded place; with no span, the clip and the stretch's length, or the time | the short id typed on the command line |
-| `gateId` (`lib/lint/index.ts`), and the app check's keys | rule and subject | "no new problems" at save |
-
-`sameFinding`, `probKey` and `rowId` are one idea with different rounding, and `rowId` does not use the subject yet. A row with no span still cannot be dismissed: a dismissal is stored by its span.
+**One text key and one id round where the definition does not.** `probKey` (the panel's hidden rows) and `rowId` (`cli/problems.ts`, the short id typed on the command line) are `sameKnown` with the place rounded, for callers that need a string; `rowId` does not use the subject yet. A row with no span still cannot be dismissed: a dismissal is stored by its span.

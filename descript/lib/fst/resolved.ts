@@ -118,6 +118,7 @@ export interface ResolvedEntry extends ActionCommon {
   s0: RefT;
   s1: RefT;
   run?: [RefT, RefT]; // stable word-run span (see finding-id.ts)
+  cutEdge?: "start" | "end"; // see finding-id.ts
   raw?: Place; // shift-stable identity (see finding-id.ts)
   message: string; // the finding as one line, verbatim — the reviewable record
   /** `message` without its time, so a list can show the finding's time as it is now. Absent on

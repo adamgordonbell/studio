@@ -10,7 +10,7 @@ import type { ResolvedProject } from "../lib/types.js";
 
 const project = { tracks: [], sequences: [], compositions: [], doc: {} } as unknown as ResolvedProject;
 const row = { op: "x", runStamp: { id: "r" } } as unknown as ActionEntry;
-const store = { gate: vi.fn(), preexisting: vi.fn(), loaded: vi.fn(), save: vi.fn(), discard: vi.fn() };
+const store = { gate: vi.fn(), unblock: vi.fn(() => []), preexisting: vi.fn(), loaded: vi.fn(), save: vi.fn(), discard: vi.fn() };
 let printed: string[];
 
 beforeEach(() => {

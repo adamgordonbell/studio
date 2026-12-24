@@ -12,8 +12,10 @@ export interface Damaged {
   make: () => DescriptDocument;
   /** what a save does about it when the project had it already */
   old: "refused" | "let by";
-  /** can the rule's repair mend it */
+  /** can the rule's repair mend it, when an edit made it */
   mends: boolean;
+  /** can a Repair of the project; left out, as `mends` */
+  repairs?: true;
 }
 
 const but = (damage: (doc: DescriptDocument) => void) => (): DescriptDocument => {
@@ -49,7 +51,7 @@ export const DAMAGE: Readonly<Record<string, Damaged>> = {
     make: but((d) => { const [, b, c] = compOf(d).timeline.cards!.components as { layers: { id: string }[]; layoutInfo: object }[]; c.layers[0].id = b.layers[0].id; c.layoutInfo = structuredClone(b.layoutInfo); }),
   },
   "two clips of one id": {
-    rule: "doc-duplicate-id", old: "refused", mends: false,
+    rule: "doc-duplicate-id", old: "refused", mends: false, repairs: true,
     make: but((d) => { clipsOf(d)[3].id = clipsOf(d)[1].id; }),
   },
   "cards the wrong way round": {

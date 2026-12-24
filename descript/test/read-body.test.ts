@@ -24,6 +24,7 @@ const GOOD: Record<EditBodyPath, [body: Record<string, unknown>, request: object
   "/edit/spread": [{ first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 }, { kind: "spread", spread: { first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 } }],
   "/edit/delete-range": [{ kind: "comp", comp: "c", t0: 0, t1: 3 }, { kind: "delete-range", range: { comp: "c", t0: 0, t1: 3 } }],
   "/edit/revert": [{ id: "row" }, { kind: "revert", id: "row" }],
+  "/edit/repair": [{ comp: "c" }, { kind: "repair" }],
   "/edit/resolve-slivers": [{ comp: "c" }, { kind: "resolve-slivers", comp: "c" }],
   "/edit/trim-silence": [{ comp: "c", scope: "span", s0: 1, s1: 2, raw: { adam: [1, 2], don: "x" } }, { kind: "trim-silence", comp: "c", gaps: { scope: "span", s0: 1, s1: 2, raw: { adam: [1, 2] } } }],
 };
@@ -39,6 +40,7 @@ describe("reading a write's body", () => {
 
   it("a body that names nothing to edit is refused with what the route needs", () => {
     for (const path of Object.keys(GOOD) as EditBodyPath[]) {
+      if (path === "/edit/repair") continue; // it is of the whole project
       expect(read(path, {}), path).toEqual({ error: expect.stringMatching(/ needs /) });
     }
   });

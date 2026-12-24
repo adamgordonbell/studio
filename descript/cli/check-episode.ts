@@ -23,6 +23,8 @@
  *                               named sequence is on no transcript, and is listed instead of failed
  *   3. draft as transcribed     a warning: pieces with those words, written otherwise than the
  *                               transcript (a comma, a capital). The build takes them all the same
+ *   0a. saves go through        no damage in the project stops every save (lib/save-gate.ts), and none that a
+ *                               repair mends is left (lib/mend.ts)
  *   0b. labels current         each track's labels exist and were made from its current words
  *   0. return gate              the stored sequence text is our roll-up of the tracks, or
  *                               the log says why not (lib/episode/return-gate.ts; --full
@@ -66,6 +68,7 @@ import { namedSequence, sequenceTranscriptDrift } from "../lib/episode/sequence-
 import { allRules, runLint } from "../lib/lint/index.js";
 import { draftWarnings } from "../lib/build/validate-draft.js";
 import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
+import { wayOut } from "../lib/mend.js";
 import { openEpisode } from "./open-episode.js";
 import { legalCut, type LegalVerdict } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
@@ -80,7 +83,7 @@ import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
-import { checkExit, compositionLink, compositionRow, fixFor, fixSequence, fixStale, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
+import { checkExit, compositionLink, compositionRow, damageRow, fixFor, fixSequence, fixStale, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 import { mustGet } from "../lib/maps.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -121,7 +124,7 @@ export async function main() {
   }
 
   // ── on Descript: the sequence and the compositions ──
-  let gate: CheckRow | undefined;
+  let gate: CheckRow | undefined, damage: CheckRow | undefined;
   let labels = row("skip", "labels current", "--offline");
   const texts = sourceTexts(ptr);
   const named = ptr.sources;
@@ -143,6 +146,7 @@ export async function main() {
     // sequence twins (lib/sequence-twins.ts) with no name, "the multi-track sequence" is two:
     // that refuses rather than take the first.
     const whole = resolveProject(doc);
+    damage = damageRow(wayOut(whole, projectId), projectId);
     const moved: string[] = [];
     const found = named.map((s, i) => {
       try {
@@ -258,7 +262,7 @@ export async function main() {
     texts && cutFromSources(ptr, c)
       ? { sources: texts, names: named.map((s) => rel(s.transcript ?? "")).join(" + ") }
       : { sources: oneSource(fs.readFileSync(c.transcript, "utf8")), names: rel(c.transcript) };
-  const rows = [...(gate ? [gate] : []), labels, ...sequences, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, against(c), said.get(c.name) ?? [], rel), ...(repeats.get(c.name) ?? []), mustGet(comps, c.name, "row of the composition")])];
+  const rows = [...(damage ? [damage] : []), ...(gate ? [gate] : []), labels, ...sequences, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, against(c), said.get(c.name) ?? [], rel), ...(repeats.get(c.name) ?? []), mustGet(comps, c.name, "row of the composition")])];
   if (ptr.compositions.length === 0) console.log("\n(no [[descript.composition]] in data.toml: nothing to hold a draft to)");
   const exit = checkExit(rows, offline);
   if (asJson()) return void process.stdout.write(`${JSON.stringify({ episode: ptr.dataToml, project: ptr.projectId, exit, rows, stages })}\n`, () => process.exit(exit));

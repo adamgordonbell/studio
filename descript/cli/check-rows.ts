@@ -13,6 +13,7 @@ import type { RepeatPin } from "../lib/episode/pin-repeats.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
 import { byHand, onlyPins, wordsChanged, type Change, type Conflict, type Moved, type ThreeWay } from "../lib/episode/three-way.js";
 import { adviceFrom } from "../lib/command-line.js";
+import type { WayOut } from "../lib/mend.js";
 import type { PairNamed } from "../lib/episode/pointers.js";
 import { RECORDS } from "../lib/episode/step-record.js";
 import { countWords } from "../lib/episode/step-words.js";
@@ -55,6 +56,17 @@ export const labelsRow = (notes: string[], tracks: number, projectId: string): C
   notes.length
     ? row("warn", "labels current", `${notes.join(", ")}. A build makes them again; so does ${say("label", projectId)}`, [], `${say("label", projectId)} makes them again; so does a build`)
     : row("ok", "labels current", `${tracks} track(s)`);
+
+/** Damage the project has that stops every save, or that a repair mends (lib/mend.ts). */
+export const damageRow = (way: WayOut | null, projectId: string): CheckRow => {
+  if (!way) return row("ok", "saves go through", "nothing in the project stops a save");
+  const { stops, head, repairs, byHand } = way;
+  const todo = [
+    ...(repairs.length ? [`${say("lint", projectId, { flags: { fix: true, "save-gate": true } })} repairs ${byHand.length ? "what it can" : "it"} (${repairs.join(", ")})`] : []),
+    ...(stops ? byHand.map((h) => `by hand: ${h}`) : []),
+  ];
+  return row(stops ? "fail" : "warn", "saves go through", head, byHand.map((h) => `  by hand: ${h}`), todo.join("; "));
+};
 
 /** `name`: the pair as shown. `notRun`: what the comparison lacked, when it could not run. `fix`: `fixSequence`. */
 export const sequenceRow = (name: string, differences: string[], notRun: Missing[] | undefined, link: string, fix: string): CheckRow =>

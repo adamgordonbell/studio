@@ -27,7 +27,7 @@ import { episodeOf } from "./open-episode.js";
 import { sayReceipt } from "./say-receipt.js";
 
 /** The part of the store an ending uses. */
-export type LiveStore = Pick<ProjectStore, "gate" | "preexisting" | "loaded" | "save" | "discard">;
+export type LiveStore = Pick<ProjectStore, "gate" | "unblock" | "preexisting" | "loaded" | "save" | "discard">;
 
 /** One step of an edit, as History is to hold it: its rows are worked out from its edits after the save,
  *  or are given ready made. */
@@ -132,6 +132,7 @@ export function gateLiveEdit(e: LiveEdit): boolean {
   const findings = e.apply && e.forcePastGate ? null : store.gate(projectId, e.project, ...(e.oldFindingsOk ? [{ oldFindingsOk: true }] : []));
   const v = liveEditVerdict(e, findings, findings ? store.preexisting(projectId).length : 0);
   for (const l of v.lines) console.log(l);
+  if (findings?.length && !e.forcePastGate && !e.oldFindingsOk) for (const l of store.unblock(projectId)) console.log(`   ${l}`);
   e.onVerdict?.(v.refused);
   if (v.ending === undefined) return true;
   sayPlan(e, v.refused ? [...(e.forcePastGate ? [] : (findings ?? [])), ...(e.refusals ?? [])] : []);

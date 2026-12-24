@@ -73,6 +73,8 @@ interface Revision {
   rows: string[];
   /** findings it was decided to leave as they are: put on record once it is saved */
   dismissed: IgnoreEntry[];
+  /** as `ToSave` */
+  oldFindingsOk: boolean;
   lost: boolean;
 }
 
@@ -244,7 +246,7 @@ export class WritePipeline {
   /** The server's own edits, when it has the line to itself: at boot, or within `swap`. */
   writeNow = (view: View, op: OpLabel, steps: Edit[][], rows: ActionEntry[]): void => {
     for (const edits of steps) this.apply(view, applyEdits(view.project, edits, { share: true }));
-    const rev = this.queueSave(view, op, "");
+    const rev = this.queueSave(view, op, "", true); // the gate's reset names no clip by its id
     try {
       addResolved(view.session.projectId, rows);
       rev.rows = rows.flatMap((r) => r.id ?? []);
@@ -331,13 +333,13 @@ export class WritePipeline {
       if (!("snapshot" in plan)) {
         if (did) {
           const after = applyEdits(pre, plan.edits, { share: true });
-          const mend = this.mend(pre, after);
+          const mend = plan.mends ? null : this.mend(pre, after);
           this.apply(view, mend?.project ?? after);
-          mended = mend?.mended;
+          mended = mend?.mended ?? plan.stats.mended;
           made = { before, write: { ...recorded(plan, { pre, after: view.project, comp: w.comp }), ...(mended ? { mended } : {}) }, edits: [...plan.edits, ...(mend?.edits ?? [])] };
         }
       }
-      if (did) made.rev = this.queueSave(view, op, at.ticket);
+      if (did) made.rev = this.queueSave(view, op, at.ticket, "mends" in plan);
       if (!("snapshot" in plan)) this.dismiss(s.projectId, plan.dismiss);
       last = { ok: true, op, did, seq: s.seq, ...("snapshot" in plan ? {} : plan.stats), ...(mended ? { mended } : {}), undo: this.undoDepth };
     } catch (err) {
@@ -463,9 +465,9 @@ export class WritePipeline {
 
   // ── saves ──
 
-  private queueSave(view: View, op: OpLabel, ticket: string): Revision {
+  private queueSave(view: View, op: OpLabel, ticket: string, oldFindingsOk = false): Revision {
     const { doc, seq } = view.session;
-    const rev: Revision = { op, seq, doc: this.o.saver.prepare(doc), view, ticket, rows: [], dismissed: [], lost: false };
+    const rev: Revision = { op, seq, doc: this.o.saver.prepare(doc), view, ticket, rows: [], dismissed: [], oldFindingsOk, lost: false };
     this.unsaved.push(rev);
     this.saving ??= this.saveAll().finally(() => {
       this.saving = null;

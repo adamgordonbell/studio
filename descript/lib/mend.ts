@@ -9,11 +9,14 @@
  *   not     the repairs (lib/lint/repairs.ts), and when to offer them: nothing here runs on its own
  */
 import { commandLine } from "./command-line.js";
+import { remintDuplicateTauIds } from "./duplicate-clip-ids.js";
 import { runRule, saveGateNoNewRules, saveGateRules, type GateRule, type Issue, type Rule } from "./lint/index.js";
 import { repairEdits } from "./lint/repairs.js";
 import { notBefore } from "./no-new.js";
 import { problemOf, refusedOf, saveProblems, type SaveProblem } from "./save-gate.js";
+import { resolveProject } from "./resolve-project.js";
 import { applyEdits } from "./store/apply-edits.js";
+import { partsBetween } from "./store/swap-parts.js";
 import type { Edit } from "./store/types.js";
 import type { DescriptDocument, ResolvedProject } from "./types.js";
 
@@ -88,21 +91,85 @@ export const damageOf = perDocument((doc): Damage => {
   return { stops: all.filter((p) => p.policy === "always"), other: all.filter((p) => p.policy === "new") };
 });
 
-/** Every repair the project's own damage has, each kept only when it makes nothing else wrong. Null: there is none. */
-export function repairProject(project: ResolvedProject): (Mended & { left: SaveProblem[] }) | null {
-  let out: Mended = { project, edits: [], mended: [] };
-  let had = problems(project.doc);
-  for (const rule of RULES) {
-    const next = repaired(rule, out.project, findings(out.project.doc));
-    if (!next) continue;
-    const now = saveProblems(next.project.doc);
-    if (refusedOf(now, had, { oldFindingsOk: true }).length > 0) continue;
-    [out, had] = [and(out, next), now];
-  }
-  if (out.edits.length === 0) return null;
-  const { stops, other } = damageOf(out.project.doc);
-  return { ...out, left: [...stops, ...other] };
+export interface Repair {
+  project: ResolvedProject;
+  /** the whole of it, as one edit that its inverse takes back to the byte */
+  edits: Edit[];
+  mended: string[];
+  /** what no repair clears */
+  left: SaveProblem[];
 }
+
+/** Clips that share an id, each given one of its own. For a project that has them: in an edit's result
+ *  nothing says which of the two the edit meant. */
+function ownIds(project: ResolvedProject): { project: ResolvedProject; mended: string } | null {
+  const doc = structuredClone(project.doc);
+  const renamed = remintDuplicateTauIds(doc);
+  return renamed.length === 0 ? null : { project: resolveProject(doc, project.scope && { scope: project.scope }), mended: s(renamed.length, "clip that shared an id given one of its own", "clips that shared an id given their own") };
+}
+
+/** Every repair the project's own damage has, each kept only when it makes nothing else wrong. Null: there is none.
+ *  Worked out once for a document, so that a notice can say beforehand what a Repair will do. */
+export const repairProject = ((kept: WeakMap<DescriptDocument, Repair | null>) => (project: ResolvedProject): Repair | null => {
+  if (!kept.has(project.doc)) kept.set(project.doc, everyRepair(project));
+  return kept.get(project.doc) ?? null;
+})(new WeakMap());
+
+function everyRepair(project: ResolvedProject): Repair | null {
+  if (findings(project.doc).length === 0) return null;
+  let now = project, had = problems(project.doc);
+  const mended: string[] = [];
+  const keep = (next: ResolvedProject, said: string[]): void => {
+    const after = saveProblems(next.doc);
+    if (refusedOf(after, had, { oldFindingsOk: true }).length > 0) return;
+    [now, had] = [next, after];
+    mended.push(...said);
+  };
+  const own = ownIds(project);
+  if (own) keep(own.project, [own.mended]);
+  for (const rule of RULES) {
+    const next = repaired(rule, now, findings(now.doc));
+    if (next) keep(next.project, next.mended);
+  }
+  if (mended.length === 0) return null;
+  const edits: Edit[] = [{ type: "swapParts", parts: partsBetween(project.doc, now.doc) }];
+  const { stops, other } = damageOf(now.doc);
+  return { project: applyEdits(project, edits, { share: true }), edits, mended, left: [...stops, ...other] };
+}
+
+/** The command that repairs a project's damage. */
+export const repairCommand = (projectId: string): string => commandLine("lint", projectId, { flags: { fix: true, "save-gate": true } });
+
+/** What the damage is and the way out of it. `head`: in one line; `repairs`: what a Repair would mend; `byHand`:
+ *  what it leaves, with what to do. Null when nothing stops a save and nothing has a repair. */
+export interface WayOut {
+  stops: number;
+  head: string;
+  repairs: string[];
+  byHand: string[];
+}
+export function wayOut(project: ResolvedProject, projectId: string): WayOut | null {
+  const { stops, other } = damageOf(project.doc), repair = repairProject(project);
+  if (stops.length === 0 && !repair) return null;
+  const left = repair ? repair.left : [...stops, ...other];
+  const head = stops.length
+    ? `${s(stops.length, "problem that stops", "problems that stop")} saving`
+    : `${s(other.length, "problem", "problems")} in the project that Descript may trip over; saving works`;
+  return { stops: stops.length, head, repairs: repair?.mended ?? [], byHand: [...new Set(left.map((p) => byHand(p, project.doc, projectId)))] };
+}
+
+/** `wayOut` for a save that was refused: how to get every save going again, a line each; none when old
+ *  damage is not why. */
+export function unblockLines(project: ResolvedProject, projectId: string, { inEditor = false } = {}): string[] {
+  const way = wayOut(project, projectId);
+  if (!way || way.stops === 0) return [];
+  return [
+    `The project already had ${s(way.stops, "problem that stops", "problems that stop")} every save, whatever the edit.`,
+    ...(way.repairs.length ? [`Repair it: ${inEditor ? "press Repair in the notice at the top, or run " : ""}${repairCommand(projectId)}`, `  (${way.repairs.join(", ")})`] : []),
+    ...way.byHand.map((h) => `By hand: ${h}`),
+  ];
+}
+
 /** What a person does about a problem that no repair clears. */
 export function byHand({ by, subject, id }: SaveProblem, doc: DescriptDocument, projectId: string): string {
   switch (by) {

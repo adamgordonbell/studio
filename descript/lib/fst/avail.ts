@@ -22,6 +22,7 @@ const PLAN_MAX_BYTES = 256 * 1024;
 export function availOf(project: ResolvedProject, log: ActionEntry[], seq: number): EditAvail {
   const planFor = (target: ActionEntry | undefined): Edit[] | undefined => {
     if (!target) return undefined;
+    if (/^(?:revert:)*repair$/.test(target.op)) return undefined; // the page asks for the document after it, and with it the notice of what stops a save
     try {
       const p = editorRevertPlanOf(project, target, log);
       return p.ok && JSON.stringify(p.edits).length <= PLAN_MAX_BYTES ? p.edits : undefined; // refused: the key asks, and is told why

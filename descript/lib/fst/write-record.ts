@@ -29,7 +29,7 @@ export interface RecordedWrite extends AppliedWrite {
   /** the row this write reversed, and by which key */
   reversed?: ActionEntry;
   via?: "undo" | "redo";
-  /** what was mended with it; it is then taken back by its parts (lib/store/swap-parts.ts) */
+  /** what was mended with it; it is then taken back by its parts (lib/store/swap-parts.ts), as a repair is */
   mended?: string[];
 }
 

@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { editProjectInPlace, listProjects } from "../transport/projects.js";
 import { validateDocumentDeep } from "../transport/validate-project-lib.js";
 import { textProblems } from "../checked-clips.js";
+import { unblockLines } from "../mend.js";
 import { problemLine, saveGate, type SaveGateOptions } from "../save-gate.js";
 import { leftOutLines, resolveProject } from "../doc-helpers.js";
 import { keepSteps } from "./steps.js";
@@ -112,6 +113,12 @@ export class ProjectStore {
     return validateDocumentDeep(snapshot.originalDoc).errors;
   }
 
+  /** What gets the project's saves going again, when damage it had before stops them all; else nothing. */
+  unblock(projectId: string): string[] {
+    const snapshot = this.snapshots.get(projectId);
+    return snapshot ? unblockLines(resolveProject(structuredClone(snapshot.originalDoc)), projectId) : [];
+  }
+
   /** Save a modified project. Diffs against snapshot, validates, commits.
    *  Pass `force: true` to downgrade validation errors to warnings. */
   async save(projectId: string, project: ResolvedProject, opts?: SaveGateOptions & { force?: boolean; backup?: boolean; note?: CommitNote }): Promise<{ headRef: string; serverIndex: number }> {
@@ -130,8 +137,9 @@ export class ProjectStore {
         console.warn(`Validation warnings (--force): ${errors.length} errors skipped`);
         for (const e of errors) console.warn(`   ${e}`);
       } else {
+        const wayOut = opts?.oldFindingsOk ? [] : this.unblock(projectId);
         this.snapshots.delete(projectId);
-        throw new Refused(`Validation failed: ${errors.join("; ")}`);
+        throw new Refused([`Validation failed: ${errors.join("; ")}`, ...wayOut].join("\n"));
       }
     }
 

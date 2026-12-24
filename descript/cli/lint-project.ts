@@ -8,6 +8,8 @@
  *                                                #   only with --rule <it>: track-speaker-change-break)
  *   descript lint <project-id-or-url> --comp <name> --fix --dry-run   # plan the fix: print the edits and
  *                                                       # the re-check of the repaired doc, save nothing
+ *   descript lint <project-id-or-url> --fix --save-gate [--dry-run]  # repair the damage the save gate finds in the
+ *                                                #   whole project (lib/mend.ts), as one save: also damage that stops every save
  *   descript lint <project-id-or-url> --rule <name>[,<name>…]  # run only these rules (the save gate
  *                                                   checks the whole doc, so co-occurring errors are fixed together)
  *   descript lint <project-id-or-url> --composition <name>  # one composition only
@@ -69,6 +71,9 @@ import { dataTomlOfProject } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
+import { byHand, damageOf, repairProject } from "../lib/mend.js";
+import { problemLine } from "../lib/save-gate.js";
+import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { openLive } from "./open-live.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -114,7 +119,7 @@ export const lintExit = (issuesByRule: LintResult["issuesByRule"]): 0 | 1 =>
   [...issuesByRule.values()].some((issues) => issues.some((i) => i.severity === "error")) ? 1 : 0;
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags("lint", { values: ["rule", "composition", "sequence"], reads: ["draft", "transcript"], readLists: ["sources"], booleans: ["fix", "dry-run", "force", "no-sync", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("lint", { values: ["rule", "composition", "sequence"], reads: ["draft", "transcript"], readLists: ["sources"], booleans: ["fix", "dry-run", "force", "no-sync", "save-gate", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const fix = "fix" in options || dryRun;
   const force = "force" in options;
@@ -135,9 +140,16 @@ export async function main(): Promise<void> {
   }
   const { rules, named, typed } = selected;
 
+  if ("save-gate" in options && (!fix || options.rule || options.composition)) {
+    console.error("--save-gate goes with --fix or --dry-run, and takes the whole project: no --rule and no --composition");
+    process.exit(EXIT.error);
+  }
+
   const { jwt, projectId } = await resolveProjectId(positional[0]);
   // the episode whose files follow a fix, asked before anything is written
   const episodeToml = fix && !("no-sync" in options) ? dataTomlOfProject(projectId) : null;
+
+  if ("save-gate" in options) return repairDamage(jwt, projectId, { apply: !dryRun, force, episodeToml });
 
   // The one composition this run is about, if any; its id and its own name.
   const onlyComp = (of: DescriptDocument, projectName: string) =>
@@ -302,6 +314,31 @@ export async function main(): Promise<void> {
   if (!saved) return;
 
   console.log(`\nDone. Re-run lint to confirm.`);
+}
+
+/** `--fix --save-gate`: every repair the project's damage has, as one save and one History row. */
+async function repairDamage(jwt: string, projectId: string, o: { apply: boolean; force: boolean; episodeToml: string | null }): Promise<void> {
+  const { store, project } = await openLive(jwt, projectId, { apply: o.apply, force: o.force, resolve: () => undefined });
+  const found = damageOf(project.doc), repair = repairProject(project);
+  const list = [...found.stops, ...found.other];
+  console.log(`\n${list.length} problem(s) that the save gate finds, ${found.stops.length} of which stop(s) every save:`);
+  for (const p of list) console.log(`   ${problemLine(p)}`);
+  const left = repair ? repair.left : list;
+  if (repair) console.log(`\nRepair: ${repair.mended.join(", ")}`);
+  for (const p of left) console.log(`   by hand: ${byHand(p, project.doc, projectId)}`);
+  if (!repair) {
+    store.discard(projectId);
+    if (list.length === 0) return console.log("Nothing to repair.");
+    console.error("\nNothing was done: no repair clears any of it.");
+    process.exit(EXIT.refused);
+  }
+  const inStep = o.episodeToml && o.apply ? await compositionsInStep(o.episodeToml, project.doc) : [];
+  const updated = applyEdits(project, repair.edits);
+  await finishLiveEdit({
+    store, projectId, project: updated, apply: o.apply, toSave: "run with --fix to save", oldFindingsOk: true, note: { ops: ["lint-fix"] },
+    history: [{ op: "repair", pre: project, rows: () => manualEntriesForEdits(project, repair.edits, { op: "repair" }).map((r) => ({ ...r, mended: repair.mended })) }],
+    ...(o.episodeToml ? { follow: { dataToml: o.episodeToml, inStep } } : {}),
+  });
 }
 
 /** One line per planned edit, naming compositions rather than ids where it can. */

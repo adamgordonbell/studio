@@ -55,15 +55,16 @@ export const BRIEFLY: Readonly<Record<Refusal["by"], string>> = {
 
 const SHOWN = 5;
 
-/** The refusal in one line, and in full. `undone`: how many edits go with it. */
-export function refusalText(problems: readonly Refusal[], doc: DescriptDocument, undone: number): { error: string; why: string } {
+/** The refusal in one line, and in full. `undone`: how many edits go with it. `wayOut`: what mends the damage the
+ *  project had (`unblockLines`, lib/mend.ts). */
+export function refusalText(problems: readonly Refusal[], doc: DescriptDocument, undone: number, wayOut: readonly string[] = []): { error: string; why: string } {
   const undoing = `⚠ ${undone === 1 ? "edit" : `${undone} edits`} undone: `;
   const more = problems.length - SHOWN;
   const list = [...problems.slice(0, SHOWN).map((p) => p.message), ...(more > 0 ? [`and ${more} more`] : [])];
   if (problems.length > 0 && problems.every((p) => p.old))
     return {
       error: `${undoing}${problems.length} problem${problems.length === 1 ? "" : "s"} the project already had stop${problems.length === 1 ? "s" : ""} every save`,
-      why: ["Your edit is not at fault. Nothing can be saved until this is mended. The timeline is back at the last saved state.", ...list].join("\n"),
+      why: ["Your edit is not at fault. Nothing can be saved until this is mended. The timeline is back at the last saved state.", ...list, ...wayOut].join("\n"),
     };
   const placed = problems.filter((p) => !p.old).map((p) => ({ p, place: placeOf(doc, p) }));
   const first = placed.find((x) => x.place !== undefined) ?? placed.at(0);

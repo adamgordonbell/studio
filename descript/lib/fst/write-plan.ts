@@ -11,6 +11,7 @@ import { planSilence, buildWordTimingMap } from "../audio/silence-plan.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackName } from "../id-types.js";
 import type { Labeling } from "../labels.js";
+import { repairProject } from "../mend.js";
 import { pickCompByName } from "../pick-comp.js";
 import { computeRemoveFillerEdits } from "../remove-fillers-edits.js";
 import { computeResolveSliverEdits } from "../resolve-slivers-edits.js";
@@ -47,7 +48,7 @@ export interface PlanInputs extends SlowInputs {
 }
 
 /** What the write did, in numbers, for the reader (`LastWrite`). */
-export type WriteStats = Pick<LastWrite, "removed" | "seconds" | "spread" | "slivers" | "silence">;
+export type WriteStats = Pick<LastWrite, "removed" | "seconds" | "spread" | "slivers" | "silence" | "mended">;
 
 export interface WritePlan {
   op: OpLabel;
@@ -61,6 +62,9 @@ export interface WritePlan {
   reversed?: ActionEntry;
   via?: "undo" | "redo";
   spread?: SpreadPlan;
+  /** it mends what the project had, or takes such a mend back: the project's own damage does not stop it, and
+   *  nothing is mended with it */
+  mends?: true;
   /** harmless silences to dismiss, as the panel's Ignore does */
   dismiss: IgnoreEntry[];
 }
@@ -161,6 +165,11 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
       const one = plannedGapOf(project, all.items, r.gaps);
       return sweep(one.edits, { silence: { applied: 1, saved: one.saved } });
     }
+    case "repair": {
+      const r = repairProject(project);
+      if (!r) throw new NotPlanned("repair: there is nothing here that a repair mends", op);
+      return plan(r.edits, { mended: r.mended }, { mends: true });
+    }
     case "edit":
       return plan(buildFstEdits(project, r.edit));
   }
@@ -172,5 +181,5 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
 function reversal(kind: "undo" | "redo" | "revert", target: ActionEntry, log: ActionEntry[], project: ResolvedProject, refusedAs: OpLabel): WritePlan {
   const p = editorRevertPlanOf(project, target, log);
   if (!p.ok) throw new NotPlanned(reversalRefusal(kind, target, p.reason), refusedAs);
-  return { op: `revert:${target.op}`, did: true, edits: p.edits, rowEdits: p.laneEdits, stats: {}, reversed: target, ...(kind === "revert" ? {} : { via: kind }), dismiss: [] };
+  return { op: `revert:${target.op}`, did: true, edits: p.edits, rowEdits: p.laneEdits, stats: {}, reversed: target, ...(/^(?:revert:)*repair$/.test(target.op) ? { mends: true as const } : {}), ...(kind === "revert" ? {} : { via: kind }), dismiss: [] };
 }

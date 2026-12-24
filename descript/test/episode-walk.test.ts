@@ -140,15 +140,16 @@ describe("an episode, from its first build to its last", () => {
     await byEar(cutClip(ep, "I don't always ask for help"));
   });
 
-  it("5c. a seam spread: the sequence's time moves; sync carries the word its roll-up finds into the draft", async () => {
+  it("5c. a seam spread: the sequence's time moves, and no word of the draft", async () => {
     const at = clip(ep, "When lunchtime came")!.offset;
     const tape = narration(ep).mediaRef.id;
     const narrated = (e: Episode) => JSON.stringify(tausOf(e.doc).filter((t) => t.audioSegment?.mediaRefId === tape));
     const spread = sync(openSeam(ep, at));
     expect(narrated(spread)).toBe(narrated(ep));
     expect(clip(spread, "When lunchtime came")!.offset).toBeCloseTo(at + 1, 3);
-    // the app's own text of the sequence lacked an "And" that the tracks have: sync put it in the draft
-    expect([ep.draft, spread.draft].map((d) => d.includes("talk to me. And the whole goal"))).toEqual([false, true]);
+    // the app's own text of the sequence lacks an "And" that the tracks have 20 s on: a spread here leaves it so
+    expect(spread.draft).toBe(ep.draft);
+    expect(spread.draft).toMatch(/talk to me\. the whole goal/i);
     await byEar(spread, false);
   });
 

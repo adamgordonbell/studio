@@ -35,7 +35,7 @@ import {
   type PeakMode,
 } from "../audio/wav-peaks.js";
 import { spectroFromArray, SPECTRO_MAX_TIME_BINS, SPECTRO_MAX_BANDS } from "../audio/spectro.js";
-import { readTrackLabelsByName, labelsDirFor, type TileLabel } from "../labels.js";
+import { asCurrent, readTrackLabelsByName, labelsDirFor, type TileLabel } from "../labels.js";
 import { resolveProject } from "../doc-helpers.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import { asTrackName } from "../id-types.js";
@@ -283,7 +283,7 @@ export async function handleChain(url: URL, send: Send, getDoc?: DocProvider, mo
   }
 
   // ── per-track words, drawn INTO each lane ─────────────────────────────────
-  // From the producer's labeling file (`.labels/<projectId>/`) rather than the combined
+  // From the producer's labeling file (`labelsDirFor`) rather than the combined
   // alignment: these are per-track anchors on the source clock, so a lane shows
   // the words of its own mic — which is the whole point when the question is
   // whether a word survived on the track that owns it.
@@ -291,12 +291,14 @@ export async function handleChain(url: URL, send: Send, getDoc?: DocProvider, mo
     const speaker = asTrackName(url.searchParams.get("speaker") ?? "");
     const s0 = parseFloat(url.searchParams.get("s0") ?? "0");
     const s1 = parseFloat(url.searchParams.get("s1") ?? "0");
-    let labels: readonly TileLabel[] | null | undefined = null;
+    let labels: readonly TileLabel[] | null | undefined = null, note: string | undefined;
     try {
       // which file is this speaker's is a question about the project's tracks (lib/labels.ts
       // trackLabelFile), so it needs the open document; without it there is no word strip
       const doc = chain.projectId && getDoc ? getDoc(chain.projectId) : null;
-      labels = chain.projectId && doc ? readTrackLabelsByName(projectOf(doc), speaker, labelsDirFor(chain.projectId))?.tiling?.words : null;
+      const read = chain.projectId && doc ? readTrackLabelsByName(projectOf(doc), speaker, labelsDirFor(chain.projectId)) : null;
+      labels = read?.tiling?.words;
+      note = asCurrent(read).why;
     } catch {
       labels = null;
     }
@@ -305,6 +307,7 @@ export async function handleChain(url: URL, send: Send, getDoc?: DocProvider, mo
       return true;
     }
     send("application/json", JSON.stringify({
+      ...(note ? { note } : {}),
       words: labels
         .filter((l) => l.end > s0 && l.start < s1)
         .map((l) => ({ w: l.w, start: l.start, end: l.end })),

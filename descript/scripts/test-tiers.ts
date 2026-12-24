@@ -87,8 +87,10 @@ export const SLICED_TESTS = [
   "test/fix-run.test.ts",
   "test/fst-removed-spans.test.ts",
   "test/insert-words-gate.test.ts",
+  "test/rollup-laws.test.ts", // whole: the merge's own laws on ui-edit; the rest is made up
   "test/label-files.test.ts",
   "test/live-edit-commands.test.ts",
+  "test/local-edit-laws.test.ts", // whole: ui-edit and episodes 112 and 116, and more edits
   "test/sequence-scope.test.ts",
   "test/sequence-twins-check.test.ts",
   "test/struck-clip-text.test.ts",

@@ -5,6 +5,7 @@
 
 import {
   type FormattedWord,
+  type WordTag,
   pairTextWithAlignment,
 } from "./formatted-word.js";
 import { wordsInSpan, type TimeOf } from "../word-slice.js";
@@ -43,7 +44,7 @@ export function sliceFormattedWords<W extends FormattedWord>(
  *  words re-paired against new text. */
 export function wordsToAlignment<C extends number>(
   words: readonly FormattedWord<C>[],
-): { word: string; startTime: C; endTime: C; speaker?: { speakerId: string }; attrs?: number; tag?: string; extra?: unknown }[] {
+): { word: string; startTime: C; endTime: C; speaker?: { speakerId: string }; attrs?: number; tag?: WordTag; extra?: unknown }[] {
   // The word's own flags (attrs, tag, extra) follow the speaker, the order the app writes them:
   // a word restored by an undo must come back with the filler mark it had.
   return words.map((w) => ({

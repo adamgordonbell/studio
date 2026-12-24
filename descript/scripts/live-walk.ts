@@ -200,12 +200,12 @@ function projectOf(w: Walk): string {
   return w.project;
 }
 
-/** `descript check`, but for the labels. */
+/** `descript check`. */
 async function check(w: Walk): Promise<string> {
   const ran = await run(w, "check-episode.ts", w.dir);
   const c = checkHolds(ran);
   expect(ran, c.holds, `every link of check to hold${c.broken.length ? `, not: ${c.broken.join(", ")}` : ""}`);
-  return c.labels ? "check holds but for the labels" : "check holds";
+  return c.labels ? "check holds" : "check holds; the labels are not today's";
 }
 
 /** The draft, for a stage that edits it. A stage that is gone on with starts from where it started before:

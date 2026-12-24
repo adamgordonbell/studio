@@ -19,7 +19,7 @@ it.each([
 
 it("labels and the sequence", () => {
   expect(labelsRow([], 2, "p")).toMatchObject({ verdict: "ok", detail: "2 track(s)" });
-  expect(labelsRow(["Don"], 2, "0123456789")).toMatchObject({ verdict: "fail", detail: '"Don": no labels, or labels made from older words. `descript label 01234567` makes them' });
+  expect(labelsRow(['"Don": no labels'], 2, "0123456789")).toMatchObject({ verdict: "warn", detail: '"Don": no labels. A build makes them again; so does `descript label 01234567`' });
   expect(sequenceRow("n", []).verdict).toBe("ok");
   expect(sequenceRow("n", ["a", "b"])).toMatchObject({ verdict: "fail", detail: "n: 2 difference(s)", lines: ["  a", "  b"] });
   expect(sequenceRow("n", [], [{ layer: "transcripts", all: true, of: [] }])).toMatchObject({ verdict: "skip", detail: "n: not compared, no recorded transcript" });

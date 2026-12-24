@@ -78,14 +78,13 @@ export function createdProject(out: string): { id?: string; sequence?: string } 
   return { ...(id ? { id } : {}), ...(sequence ? { sequence } : {}) };
 }
 
-/** Does `descript check` hold? `labels`: it does, but for the tracks' labels, which say nothing of
- *  whether the files and the project agree. A link that was not checked does not hold. */
+/** Does `descript check` hold? `labels`: the tracks' labels are all today's (a note of the check, which holds
+ *  without them). A link that was not checked does not hold. */
 export function checkHolds({ code, out }: { code: number | null; out: string }): { holds: boolean; labels: boolean; broken: string[] } {
   const rows = [...out.matchAll(/^(ok {2}|FAIL|warn|skip) {2}(\S.*?) {2}/gm)].map(([, verdict, link]) => ({ verdict, link }));
   const broken = rows.filter((r) => r.verdict === "FAIL" || r.verdict === "skip").map((r) => r.link);
-  if (code === 0) return { holds: true, labels: false, broken: [] };
-  const labels = code === 1 && broken.length === 1 && broken[0] === "labels current";
-  return { holds: labels, labels, broken };
+  const labels = rows.some((r) => r.link === "labels current" && r.verdict.trim() === "ok");
+  return { holds: code === 0, labels, broken: code === 0 ? [] : broken };
 }
 
 /** How many words a composition plays otherwise than its draft, as `build` says when it is done and `check`

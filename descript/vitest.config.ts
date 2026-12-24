@@ -47,7 +47,8 @@ export default defineConfig({
     // 30s ends the noise; a test that is genuinely slow still fails. docs/fst-offline-plan.md.
     testTimeout: 30_000,
     // a command under test never finds the editor someone has open: its default is a port nothing listens on
-    env: { FST_URL: "http://127.0.0.1:9", FST_PORT: "9" },
+    // and reads the labels of this checkout, not the ones the user has
+    env: { FST_URL: "http://127.0.0.1:9", FST_PORT: "9", STUDIO_LABELS_DIR: path.join(__dirname, ".labels") },
     // a turn of the event loop between tests, so vitest's progress RPC is answered
     // (test/setup/yield-between-tests.ts)
     // and in the exact tier, a check that the app would accept what every edit made

@@ -47,16 +47,20 @@ describe("what create says", () => {
 });
 
 describe("does check hold", () => {
-  const ok = row("ok", "sequence = transcript", "x"), stale = labelsRow(["Adam"], 3, ID);
+  const ok = row("ok", "sequence = transcript", "x"), stale = labelsRow(['"Adam": no labels'], 3, ID);
   const said = (rows: CheckRow[]) => checkHolds({ code: checkExit(rows, false), out: formatCheck(rows, ['"draft1": draft-led.']).join("\n") });
   it.each<[string, CheckRow[], boolean, string[]]>([
     ["every link", [ok, labelsRow([], 3, ID)], true, []],
-    ["all but the labels", [ok, stale], true, ["labels current"]],
-    ["the labels and a link", [stale, row("fail", "composition = draft (draft1)", "x")], false, ["labels current", "composition = draft (draft1)"]],
+    ["every link, with labels not today's", [ok, stale], true, []],
+    ["not a link, with labels not today's", [stale, row("fail", "composition = draft (draft1)", "x")], false, ["composition = draft (draft1)"]],
     ["another link alone", [row("fail", "draft legal", "x", ["  FAIL  labels current"])], false, ["draft legal"]],
-    ["the labels, with a link not checked", [stale, row("skip", "draft legal", "x")], false, ["labels current", "draft legal"]],
+    ["a link not checked, with labels not today's", [stale, row("skip", "draft legal", "x")], false, ["draft legal"]],
     ["a link not checked", [ok, row("skip", "draft legal", "x")], false, ["draft legal"]],
   ])("%s", (_, rows, holds, broken) => expect(said(rows)).toMatchObject({ holds, broken }));
+
+  it("says whether the labels are today's", () => {
+    expect([said([ok, labelsRow([], 3, ID)]).labels, said([ok, stale]).labels]).toEqual([true, false]);
+  });
 
   it("a check that could not look, or was stopped, does not", () => {
     expect(checkHolds({ code: 2, out: "No data.toml" }).holds).toBe(false);

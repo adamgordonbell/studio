@@ -501,10 +501,12 @@ import bisect
 import json
 import hashlib
 import re
+import time
 import soundfile as sf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CACHE = os.path.join(HERE, ".cache", "tile")
+CACHE = os.environ.get("STUDIO_TILE_CACHE") or os.path.join(HERE, ".cache", "tile")
+CACHE_DAYS = 30                       # an entry nothing has read for this long goes
 # Shared constants from labels-contract.json — same file the TS consumers read.
 _CONTRACT = json.load(open(os.path.join(HERE, "..", "labels-contract.json")))
 CONF_MIN_WORD_DUR = float(_CONTRACT["conf"]["minWordDur"])
@@ -556,12 +558,94 @@ def _stitch(tiles, dur):
     return merged
 
 
-def tile_file(wav, words, chunk_s=600, gap=0.8, margin=0.4, progress=False):
+def _touched(p):
+    """is there an entry at `p`; if so it was used now (see _sweep)"""
+    try:
+        os.utime(p)
+        return True
+    except OSError:
+        return False
+
+
+def _keep(p, write):
+    """write a cache entry whole or not at all: another run may be reading"""
+    os.makedirs(CACHE, exist_ok=True)
+    tmp = f"{p}.{os.getpid()}.tmp"
+    with open(tmp, "wb") as fh:
+        write(fh)
+    os.replace(tmp, p)
+
+
+def _sweep():
+    """drop the entries nothing has read for CACHE_DAYS"""
+    old = time.time() - CACHE_DAYS * 86400
+    for n in os.listdir(CACHE) if os.path.isdir(CACHE) else ():
+        p = os.path.join(CACHE, n)
+        try:
+            if os.stat(p).st_mtime < old:
+                os.remove(p)
+        except OSError:
+            pass
+
+
+def _span_key(wav, lo, hi, *more):
+    """names what is worked out from samples lo..hi of a file by this version of the tiler"""
+    st = os.stat(wav)
+    h = hashlib.sha256(f"{ALGO_VERSION}|{PAUSE_BELOW_SPEECH_DB}|{os.path.abspath(wav)}|{st.st_size}|{st.st_mtime_ns}|{lo}|{hi}".encode())
+    h.update(json.dumps(more).encode())
+    return h.hexdigest()[:24]
+
+
+def _features_of(x, sr, wav, lo, hi, use_cache):
+    """features(x, sr), kept: they are most of a tiling's time and do not depend on the words"""
+    p = os.path.join(CACHE, "sound-" + _span_key(wav, lo, hi) + ".npz")
+    if use_cache and _touched(p):
+        try:
+            with np.load(p) as z:
+                return z["rms"], z["vad"], z["flat"]
+        except Exception:
+            pass                                          # not whole: made again
+    f = features(x, sr)
+    if use_cache:
+        _keep(p, lambda fh: np.savez(fh, rms=f[0], vad=f[1], flat=f[2]))
+    return f
+
+
+def _tile_chunk(wav, sr, grp, a, b, use_cache):
+    """the tiles of one chunk: words `grp`, the file's seconds a..b. A chunk whose words and span are as
+    they were comes from the cache, so an edit costs the chunk it is in and no other."""
+    lo, hi = int(a * sr), int(b * sr)
+    p = os.path.join(CACHE, "chunk-" + _span_key(wav, lo, hi, a, grp) + ".json")
+    if use_cache and _touched(p):
+        try:
+            return json.load(open(p)), True
+        except ValueError:
+            pass
+    x, _ = sf.read(wav, start=lo, stop=hi, dtype="float64")
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    local = [(w, t - a, e - a) for (w, t, e) in grp]
+    fr, floor, dt = _fine(x, sr)                                          # for edge-freedom depth
+    f = _features_of(x, sr, wav, lo, hi, use_cache)
+    tiles = []
+    for t in mark_noise(refine_edges(tile_full(local, *f), x, sr), *f):    # soft attack/release → floor, then noise islands
+        e = {"kind": t["kind"], "w": t["w"], "start": float(t["start"] + a), "end": float(t["end"] + a)}
+        if t["kind"] == "word":                                           # floor-margin at each boundary
+            e["startDb"] = _edge_db(fr, floor, t["start"], dt)
+            e["endDb"] = _edge_db(fr, floor, t["end"], dt)
+        tiles.append(e)
+    if use_cache:
+        _keep(p, lambda fh: fh.write(json.dumps(tiles).encode()))
+    return tiles, False
+
+
+def tile_file(wav, words, chunk_s=600, gap=0.8, margin=0.4, progress=False, use_cache=False):
     """Tile a LONG file (an hour, three hours) without loading it whole. The word list is
     split at big transcript gaps (≥`gap`s, i.e. clear silence) into chunks of ≳`chunk_s`;
     each chunk reads ONLY its own audio span (+`margin` of context) via a partial decode,
     is framed and tiled, then offset back to absolute time. Because every cut lands in
-    silence (no word straddles a boundary), the stitched result equals whole-file tiling."""
+    silence, no word straddles one. Each chunk has its own noise floor, so where the cuts are has a
+    say in the tiles. With `use_cache`, a chunk that has not changed is not tiled again."""
     nw = _norm(words)
     if not nw:
         return []
@@ -578,20 +662,10 @@ def tile_file(wav, words, chunk_s=600, gap=0.8, margin=0.4, progress=False):
     for gi, grp in enumerate(groups):
         a = max(0.0, nw[grp[0]][1] - margin)
         b = min(dur, nw[grp[-1]][2] + margin)
-        x, _ = sf.read(wav, start=int(a * sr), stop=int(b * sr), dtype="float64")
-        if x.ndim > 1:
-            x = x.mean(axis=1)
-        local = [(w, t - a, e - a) for (w, t, e) in (nw[k] for k in grp)]
-        fr, floor, dt = _fine(x, sr)                                          # for edge-freedom depth
-        f = features(x, sr)
-        for t in mark_noise(refine_edges(tile_full(local, *f), x, sr), *f):    # soft attack/release → floor, then noise islands
-            e = {"kind": t["kind"], "w": t["w"], "start": t["start"] + a, "end": t["end"] + a}
-            if t["kind"] == "word":                                           # floor-margin at each boundary
-                e["startDb"] = _edge_db(fr, floor, t["start"], dt)
-                e["endDb"] = _edge_db(fr, floor, t["end"], dt)
-            tiles.append(e)
+        found, kept = _tile_chunk(wav, sr, [nw[k] for k in grp], a, b, use_cache)
+        tiles += found
         if progress:
-            print(f"  chunk {gi + 1}/{len(groups)}  [{a:7.1f}-{b:7.1f}s]  {len(grp)} words", flush=True)
+            print(f"  chunk {gi + 1}/{len(groups)}  [{a:7.1f}-{b:7.1f}s]  {len(grp)} words{'  (kept)' if kept else ''}", flush=True)
     return _stitch(tiles, dur)
 
 
@@ -636,10 +710,10 @@ def enrich(wav, transcript, use_cache=True, progress=False):
     on unchanged inputs is instant."""
     words = transcript["words"]
     cp = os.path.join(CACHE, _cache_key(wav, words) + ".json")
-    if use_cache and os.path.isfile(cp):
+    if use_cache and _touched(cp):
         out = json.load(open(cp)); out["_cached"] = True
         return out
-    tiles = tile_file(wav, words, progress=progress)
+    tiles = tile_file(wav, words, progress=progress, use_cache=use_cache)
     # EDGE FREEDOM (structural): each word's start/end kind is its neighbour tile's kind —
     # silence/noise/clip ⇒ that side is FREE (a real pause); `word` ⇒ EMBEDDED (abuts the
     # neighbour with no pause). Pairs with startDb/endDb (the depth of the dip) from tile_file.
@@ -675,8 +749,9 @@ def enrich(wav, transcript, use_cache=True, progress=False):
         "noise": [[rnd(t["start"]), rnd(t["end"])] for t in tiles if t["kind"] == "noise"],
         "labels": [label(t) for t in tiles],
     }
-    os.makedirs(CACHE, exist_ok=True)
-    json.dump(out, open(cp, "w"), indent=2)
+    if use_cache:
+        _keep(cp, lambda fh: fh.write(json.dumps(out).encode()))
+        _sweep()
     return out
 
 

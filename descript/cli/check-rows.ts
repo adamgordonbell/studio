@@ -37,10 +37,10 @@ export function gateRow(verdict: { action: GateAction; message: string }, compar
   return row(GATE_VERDICT[verdict.action], "return gate", detail, lines);
 }
 
-/** The tracks whose labels are missing or older than their words, of `tracks` in all. */
-export const labelsRow = (stale: string[], tracks: number, projectId: string): CheckRow =>
-  stale.length
-    ? row("fail", "labels current", `${stale.map((n) => `"${n}"`).join(", ")}: no labels, or labels made from older words. \`descript label ${projectId.slice(0, 8)}\` makes them`)
+/** The tracks whose labels are not today's (`labelNotes`), of `tracks` in all. A note: nothing compared here reads them. */
+export const labelsRow = (notes: string[], tracks: number, projectId: string): CheckRow =>
+  notes.length
+    ? row("warn", "labels current", `${notes.join(", ")}. A build makes them again; so does \`descript label ${projectId.slice(0, 8)}\``)
     : row("ok", "labels current", `${tracks} track(s)`);
 
 /** `name`: the pair as shown. `notRun`: what the comparison lacked, when it could not run. */

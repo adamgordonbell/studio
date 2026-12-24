@@ -19,6 +19,13 @@ import os from "node:os";
 import path from "node:path";
 
 const tiled: { out: string; words: number }[] = [];
+/** a store and a checkout's old folder of this file's own */
+const stores = vi.hoisted(() => {
+  const root = `${process.env.TMPDIR ?? "/tmp"}/label-stores-${process.pid}`;
+  process.env.STUDIO_LABELS_DIR = `${root}/store`;
+  process.env.STUDIO_CHECKOUT_LABELS_DIR = `${root}/checkout`;
+  return root;
+});
 /** the version the stubbed tiler writes into its file; undefined: it says nothing, as before 2026-12-23 */
 let tiler: string | undefined;
 vi.mock("node:child_process", async (orig) => {
@@ -45,8 +52,8 @@ const { EPISODES } = await import("./ui-edit-slice.js");
 const { withTwin, TWIN } = await import("./ui-edit-twins.js");
 const { resolveProject, sequenceLabel } = await import("../lib/doc-helpers.js");
 const { trackMeta } = await import("../lib/audio/resolve-energy.js");
-const { ensureLabels, labelsNeedPython, adoptLegacyLabels } = await import("../cli/ensure-labels.js");
-const { trackLabelFile, readTrackLabels, readTrackLabelsByName, labelWordList } = await import("../lib/labels.js");
+const { ensureLabels, labelsNeedPython, adoptLegacyLabels, pruneLabels } = await import("../cli/ensure-labels.js");
+const { currentLabels, labelNotes, labelsDirFor, LABELS_ROOT, CHECKOUT_LABELS, trackLabelFile, readTrackLabels, readTrackLabelsByName, labelWordList } = await import("../lib/labels.js");
 type DescriptDocument = import("../lib/types.js").DescriptDocument;
 type ResolvedProject = import("../lib/types.js").ResolvedProject;
 
@@ -77,7 +84,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
     audioDir = tmp();
   }, 60_000);
   afterAll(() => {
-    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+    for (const d of [...dirs, stores]) fs.rmSync(d, { recursive: true, force: true });
   });
   beforeEach(() => {
     tiled.length = 0;
@@ -143,7 +150,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(readTrackLabelsByName(resolveProject(structuredClone(twins)), "adam", dir)).toBeNull();
     });
 
-    on.sliceOnly("an edit to one twin's words stales only that twin; its re-tile replaces only its own file", async () => {
+    on.sliceOnly("an edit to one twin's words stales only that twin; its re-tile leaves the others, and an undo finds the old one", async () => {
       const dir = tmp();
       await ensureLabels(scoped(twins, origRef), { fetcher, labelsDir: dir, quiet: true });
       await ensureLabels(scoped(twins, twinRef), { fetcher, labelsDir: dir, quiet: true });
@@ -161,13 +168,17 @@ describe.each(EPISODES)("on %s", (_, on) => {
       await ensureLabels(twin, { fetcher, labelsDir: dir, quiet: true });
       expect(tiled.map((x) => path.basename(x.out).split(".")[0])).toEqual(["adam"]);
       expect(fileOf(twin, "adam", dir).state).toBe("current");
-      // the superseded file is pruned; the original twin's are untouched
+      // the superseded file stays for an undo; the original twin's are untouched
       const after = keyedFiles(dir);
-      expect(after).toHaveLength(4);
-      expect(after).not.toContain(path.basename(stale.file!));
+      expect(after).toHaveLength(5);
       expect(after).toContain(path.basename(fileOf(scoped(edited, origRef), "adam", dir).file!));
       expect(fileOf(scoped(edited, origRef), "adam", dir).state).toBe("current");
-      expect(before.filter((f) => !after.includes(f))).toEqual([path.basename(stale.file!)]);
+      expect(before.filter((f) => !after.includes(f))).toEqual([]);
+      tiled.length = 0;
+      await ensureLabels(scoped(twins, twinRef), { fetcher, labelsDir: dir, quiet: true }); // the edit undone
+      expect(tiled).toEqual([]);
+      // a month later nothing has gone back to it
+      expect(pruneLabels(resolveProject(structuredClone(edited)), dir, undefined, Date.now() + 31 * 86_400_000)).toEqual([path.basename(stale.file!)]);
     });
 
     on.sliceOnly("a file another version of the tiler made is used, and named", async () => {
@@ -202,6 +213,53 @@ describe.each(EPISODES)("on %s", (_, on) => {
       await ensureLabels(scoped(d, twinRef), { fetcher, labelsDir: dir, quiet: true });
       expect(tiled.map((x) => path.basename(x.out).split(".")[0]).sort()).toEqual(["adam", "don", "don"]);
       expect(fileOf(scoped(d, origRef), "adam", dir).file).toBe(fileOf(scoped(d, twinRef), "adam", dir).file);
+    });
+  });
+
+  describe("a track's labels to work something out from", () => {
+    const labelsOf = (p: ResolvedProject, dir: string) => {
+      const { t, meta } = track(p, "adam");
+      return currentLabels(p, t, meta, dir);
+    };
+
+    on.sliceOnly("are today's, or the reason why not: none, older words, no use", async () => {
+      const dir = tmp(), p = scoped(plain, origRef);
+      expect(labelsOf(p, dir)).toEqual({ is: "missing", why: "no labels" });
+      expect(labelNotes(p, dir)).toEqual(['"adam": no labels', '"don": no labels']);
+      await ensureLabels(p, { fetcher, labelsDir: dir, quiet: true });
+      expect(labelsOf(p, dir)).toMatchObject({ is: "current" });
+      expect(labelNotes(p, dir)).toEqual([]);
+
+      const { t } = track(p, "adam");
+      const { applyEdits } = await import("../lib/store/apply-edits.js");
+      const { patchRecordingEdit, recordedWordKey } = await import("../lib/recording-words.js");
+      const w = t.formattedWords[10];
+      const respelt = applyEdits(p, [patchRecordingEdit(t, new Map([[recordedWordKey(w), [{ ...w, bare: "zebra", formatted: "zebra" }]]]))]);
+      const older = labelsOf(respelt, dir);
+      expect(older).toMatchObject({ is: "older", why: "labels made from older words" });
+      expect(older.tiling).toBeUndefined(); // nobody has them without asking for the older ones
+      expect(labelNotes(respelt, dir)).toEqual(['"adam": labels made from older words']);
+
+      const { file } = fileOf(p, "adam", dir);
+      fs.writeFileSync(file!, JSON.stringify({ labels: [{ kind: "word", w: "x", start: 0, end: 5 }] }));
+      expect(labelsOf(p, dir)).toMatchObject({ is: "unusable", why: expect.stringMatching(/^labels cover 0–0:05 of/) });
+    });
+
+    on.sliceOnly("made in a checkout before there was one store are read, and copied to it", async () => {
+      const p = scoped(plain, origRef), dir = labelsDirFor("p-1"), old = path.join(CHECKOUT_LABELS, "p-1");
+      expect(dir).toBe(path.join(LABELS_ROOT, "p-1"));
+      await ensureLabels(p, { fetcher, labelsDir: old, quiet: true });
+      fs.writeFileSync(path.join(old, "trim-candidates-x.json"), "{}");
+      const had = fs.readdirSync(old).filter((f) => !f.startsWith("."));
+      expect(labelsOf(p, dir)).toMatchObject({ is: "current" });
+      expect(fileOf(p, "adam", dir).file!.startsWith(old)).toBe(true);
+
+      tiled.length = 0;
+      await ensureLabels(p, { fetcher, projectId: "p-1", quiet: true, preferExisting: true });
+      expect(tiled).toEqual([]);
+      expect(fileOf(p, "adam", dir).file!.startsWith(dir)).toBe(true);
+      expect(fs.readdirSync(dir).filter((f) => !f.startsWith(".")).sort()).toEqual([...had].sort());
+      expect(fs.readdirSync(old).filter((f) => !f.startsWith("."))).toEqual(had); // nothing is taken away
     });
   });
 
@@ -272,7 +330,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(adoptLegacyLabels(p, dir)).toEqual([]);
     });
 
-    on.sliceOnly("a stale one is adopted under the words it was made from, then replaced and pruned by the re-tile", async () => {
+    on.sliceOnly("a stale one is adopted under the words it was made from, then replaced by the re-tile", async () => {
       const dir = tmp();
       const p = resolveProject(structuredClone(plain));
       writeLegacy(dir, p, "adam");
@@ -289,8 +347,8 @@ describe.each(EPISODES)("on %s", (_, on) => {
       await ensureLabels(q, { fetcher, labelsDir: dir, quiet: true, preferExisting: true });
       expect(tiled.map((x) => path.basename(x.out).split(".")[0])).toEqual(["adam"]);
       expect(fileOf(q, "adam", dir)).toMatchObject({ state: "current", legacy: false });
-      // left: one current file per track; the adopted stale one is gone
-      expect(keyedFiles(dir)).toEqual([`${fileOf(q, "adam", dir).key.stem}.labels.json`, `${fileOf(q, "don", dir).key.stem}.labels.json`].sort());
+      const current = [`${fileOf(q, "adam", dir).key.stem}.labels.json`, `${fileOf(q, "don", dir).key.stem}.labels.json`];
+      expect(keyedFiles(dir)).toEqual([...current, `${fileOf(p, "adam", dir).key.stem}.labels.json`].sort());
     });
   });
 });

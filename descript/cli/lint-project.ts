@@ -54,6 +54,7 @@ import { leftOutLines, resolveProject, sequenceLabel } from "../lib/doc-helpers.
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
+import { labelNotes, labelsDirFor, RELABEL_HINT } from "../lib/labels.js";
 import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type LintSupplied, type Rule } from "../lib/lint/index.js";
 import { notRunText } from "../lib/lint/inputs.js";
 import { currentRule } from "../lib/lint/rule-names.js";
@@ -224,6 +225,12 @@ export async function main(): Promise<void> {
           : `   [audio] per-track rules skipped — no per-track audio available`,
       );
     }
+  }
+
+  // the rules on tracks go by the labels, whatever words those were made from
+  if (anyRuleReads("labels", rules) || anyRuleReads("tracks", rules)) {
+    const notes = labelNotes(resolveProject(doc), labelsDirFor(projectId));
+    if (notes.length) console.log(`   [label] ⚠ ${notes.join(", ")}: findings that go by them can be wrong at the words that changed, or missing. ${RELABEL_HINT}`);
   }
 
   console.log(`\n3. Running ${rules.length} rule(s)...`);

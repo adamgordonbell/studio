@@ -8,11 +8,11 @@ model is the optional Claude phrase-grouping pass, which is off unless you pass 
 flowchart TD
     A["Track audio uploaded to Descript<br/>(gated + enhanced WAV per speaker)"] --> B["<b>Descript transcription</b><br/>Descript's own speech-to-text + aligner<br/>→ words + start/end per word"]
     B -->|"word list + rough timings<br/>(can sit well off the speech)"| T
-    A -->|"audio: local file via --source,<br/>else downloaded + decoded<br/>(.labels/.audio-cache, shared)"| T
+    A -->|"audio: local file via --source,<br/>else downloaded + decoded<br/>(.audio-cache in the store)"| T
 
-    subgraph L["just descript label  ·  cli/ensure-labels.ts  →  .labels/&lt;projectId&gt;/"]
+    subgraph L["just descript label  ·  cli/ensure-labels.ts  →  ~/.cache/studio/descript/labels/&lt;projectId&gt;/"]
         T["<b>tile.py</b> — find the word edges<br/>100 frames/s: loudness (RMS) · Silero VAD (small local neural model)<br/>· spectral flatness → speech / silence / noise per frame<br/>Each word snapped onto the actual speech;<br/>gaps split into silence vs 'noise' (breath, bleed, uncaptured word)<br/>Also: does Descript's mark agree with the snapped word? (sttOk)"]
-        T --> C[("python/.cache/tile<br/>keyed by audio + words + algo version")]
+        T --> C[(".tile in the store<br/>per chunk: the sound, and the tiles by words")]
         T --> I["<b>imprint_fill.py</b> — filler check (default on, local)<br/>for um/uh/like…: compare each instance's sound (log-mel, DTW)<br/>to this episode's own clear examples → imprintOk"]
         I --> S{"--segments?"}
         S -->|yes| G["<b>segment_fill.py</b> — phrase grouping<br/><b>Claude Sonnet</b> via claude -p<br/>marks thought-group boundaries → logicalSegments<br/>(nothing reads these yet)"]
@@ -41,19 +41,19 @@ flowchart TD
 - **Not in the pipeline:** `python/groq_transcribe.py` (Whisper via Groq) and
   `python/align.py` (forced alignment) are experiment and eval tools. Nothing in the label
   step calls them.
-- **Caching:** the decoded audio is cached by Descript file ID, and the `tile.py` result by
-  audio + words + algorithm version. The filler and phrase passes rerun only when the words
+- **Caching:** the decoded audio is cached by Descript file ID, and `tile.py` keeps its
+  work under the store's `.tile/`: for a recording over ten minutes, which it tiles in chunks of about ten
+  minutes, each chunk's sound features by audio + span, and each chunk's tiles by those + its words +
+  algorithm version. After an edit only the chunks whose words changed are tiled again, with the same result as
+  a whole run (`test/tile-kept.test.ts`). An edit that moves where the chunks are cut makes the chunks it
+  moves anew. What has not been used for 30 days goes. The filler and phrase passes rerun only when the words
   moved or their version changed. Each project has its own folder.
 - **One file per recording + word list**: the name carries the recording's
   asset guid and a hash of the track's words, so two sequences over the same recordings keep
   separate labelings once their words differ, and share one while they don't. Older
   `<speaker>.labels.json` files are renamed on the next `label` run without re-tiling, and
-  files no track can use any more are pruned. Details: [labels-format.md](labels-format.md#the-file-name-which-file-is-a-tracks).
-- **What a twin with other words pays:** the whole tiling. `tile.py`'s per-frame features
-  (RMS, Silero VAD, spectral flatness, fine RMS) depend only on the audio, but they are computed
-  per chunk, and the chunks are cut at gaps in the word list, so today they can't be reused
-  across word lists. Computing them once per recording and caching them by recording would let
-  a twin (or any re-tile after an edit) skip the VAD pass, but changes VAD context at chunk
-  edges, so it needs an `ALGO_VERSION` bump and a golden re-check. The tiler's
-  own cache (`python/.cache/tile`) is keyed by audio path + words, so an identical re-tile is
-  already free.
+  files no track is likely to use again are pruned. Details: [labels-format.md](labels-format.md#the-file-name-which-file-is-a-tracks).
+- **What a re-tile costs:** measured on a 2.6-hour track of episode 122: about 6 minutes the first time, nearly all of
+  it sound features; 2 s after an edit of the words in three of its 16 chunks; 0.2 s with nothing changed. The filler check
+  (`--imprint`) is over the whole track each time, about a minute. A twin with other words shares the chunks
+  whose words and cuts are the same.

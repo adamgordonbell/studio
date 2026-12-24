@@ -9,8 +9,8 @@ const T = (ws: FormattedWord[]) => asTrackWords<SeqT>(ws);
 const S = (ws: FormattedWord[]) => asSeqWords(ws);
 
 /** The picks these lists are about are made next to the edit: our merge changed nothing further off. */
-const spliceRebuild = (base: Omit<PartialRebuildBase, "rollUp">, fresh: SeqWord[], ...rest: [TrackWord<SeqT>[][], ([number, number][])?]) =>
-  splice({ ...base, rollUp: () => fresh }, fresh, ...rest);
+const spliceRebuild = (base: Omit<PartialRebuildBase, "rollUp" | "taus">, fresh: SeqWord[], ...rest: [TrackWord<SeqT>[][], ([number, number][])?]) =>
+  splice({ ...base, taus: [], rollUp: () => fresh }, fresh, ...rest);
 
 const w = (bare: string, s: number, e: number, sp: string, trailing = " "): FormattedWord =>
   ({ bare, formatted: bare, startTime: s, endTime: e, speaker: { speakerId: sp }, trailing });

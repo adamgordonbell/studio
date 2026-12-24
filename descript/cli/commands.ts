@@ -73,7 +73,7 @@ export const COMMANDS: Command[] = [
 
   // Transcript round-trip
   { name: "replace-sequence-transcript", group: "Transcript round-trip", file: "cli/replace-sequence-transcript.ts", summary: "Write a cleaned combined transcript back to the track level (the clean-into-Descript round-trip)" },
-  { name: "insert-words", group: "Transcript round-trip", file: "cli/insert-words.ts", summary: "Add words the transcription missed to a track at their times in the file (plan.json), keep each sequence's own paragraph breaks, roll every sequence up again — dry run + save gate; --apply saves" },
+  { name: "insert-words", group: "Transcript round-trip", file: "cli/insert-words.ts", summary: "Add words the transcription missed to a track at their times in the file (plan.json), each decided by itself: likely mic bleed and words that push a louder one out of the sequence text are held; keep each sequence's own paragraph breaks, roll every sequence up again — dry run + save gate; --apply saves" },
   { name: "carry-transcript", group: "Transcript round-trip", file: "cli/carry-transcript.ts", summary: "Copy another project's track transcripts onto this project's tracks (same audio, started over)" },
   { name: "repair-timings", group: "Transcript round-trip", file: "cli/repair-timings.ts", summary: "Re-spread degenerate PACKED word runs across neighbor windows, per track" },
 
@@ -100,7 +100,7 @@ export const COMMANDS: Command[] = [
   { name: "delete-sequence", group: "Compositions", file: "cli/delete-sequence.ts", summary: "Retire a sequence (exact name): its combined ref, combined transcript and track scenes; the shared recordings stay; refused while a composition plays it — dry run + save gate; --apply saves" },
 
   // Labeling & view
-  { name: "label", group: "Labeling & view", file: "cli/label-project.ts", summary: "Produce per-track labeling files (.labels/) that FST, lints, and build read" },
+  { name: "label", group: "Labeling & view", file: "cli/label-project.ts", summary: "Produce per-track labeling files that FST, lints, and build read" },
   { name: "tile", group: "Labeling & view", file: "python/tile.py", summary: "Anchor-correct a transcript + add silence/noise ranges (energy+VAD tiler)" },
   { name: "view", group: "Labeling & view", file: "cli/view-waveform.ts", summary: "Interactive waveform viewer with continuer regions" },
   { name: "fst", aliases: ["fst-ts"], group: "Labeling & view", file: "cli/fst-serve.ts", summary: "Folded Source Timeline cutting UI for a live composition (served from lib/fst)" },

@@ -21,7 +21,7 @@ import { asTrackWords } from "../lib/text-layer.js";
 const uid = () => crypto.randomUUID();
 const REF = "trk";
 const ALIGN: AlignmentWord[] = [
-  { word: "one", startTime: 0.1, endTime: 0.4, attrs: 4, tag: "t1", extra: { k: 1 } },
+  { word: "one", startTime: 0.1, endTime: 0.4, attrs: 4, tag: { category: "sound" as const, label: "t1" }, extra: { k: 1 } },
   { word: "two", startTime: 0.5, endTime: 0.9, attrs: 2 },
   { word: "three", startTime: 2.6, endTime: 2.9 },
 ];
@@ -47,7 +47,7 @@ describe("setTrackWords keeps what it does not change", () => {
     ));
     const r = applyEdits(p, [setTrackWordsEdit(p.tracks[0], words)]);
     const al = r.mediaRefById.get(REF)!.voiceover!.metadata!.alignment!;
-    expect(al[0]).toMatchObject({ word: "one", attrs: 4, tag: "t1", extra: { k: 1 } });
+    expect(al[0]).toMatchObject({ word: "one", attrs: 4, tag: { category: "sound" as const, label: "t1" }, extra: { k: 1 } });
     expect(al[1].startTime).toBe(0.55);
     expect(al[1].attrs).toBeUndefined(); // re-timed: not the stored word any more
     expect(al[2].attrs).toBeUndefined();
@@ -59,7 +59,7 @@ describe("setTrackWords keeps what it does not change", () => {
   it("a word in other capitals, in the same place, keeps them too", () => {
     const p = resolveProject(doc());
     const r = applyEdits(p, [setTrackWordsEdit(p.tracks[0], asTrackWords(p.tracks[0].formattedWords.map((w) => (w.bare === "one" ? { ...w, bare: "One", formatted: "One" } : w))))]);
-    expect(r.mediaRefById.get(REF)!.voiceover!.metadata!.alignment![0]).toMatchObject({ word: "One", attrs: 4, tag: "t1", extra: { k: 1 } });
+    expect(r.mediaRefById.get(REF)!.voiceover!.metadata!.alignment![0]).toMatchObject({ word: "One", attrs: 4, tag: { category: "sound" as const, label: "t1" }, extra: { k: 1 } });
   });
 
   it.each([

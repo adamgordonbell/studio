@@ -11,6 +11,7 @@ export const SLOW: Record<string, string> = {
   "test/transcript-commands-gate.test.ts": "four commands through the real store and save gate, four cases each. Cheap: one refused save per command here, --force and the dry run on the shared save function",
   "test/pinned-layers-owned.test.ts": "loads whole commands again for each case (vi.resetModules). Cheap: load only the command's own file, as live-edit-commands does",
   "test/media-into-project.test.ts": "one whole create-project run into a project. Cheap: a small built document in place of the fixture",
+  "test/tile-kept.test.ts": "tiles a ten-second recording ten times in python. Cheap: a shorter clip",
   // whole episodes: these belong in the exactness tier, or on the slice
   "test/build-composition/golden-build.test.ts": "one whole-episode build against a stored result, the shortest of three (the others are in the exactness tier). Cheap: a made draft of a few lines",
   "test/build-composition/verbatim.test.ts": "places a whole episode's draft. Cheap: a few lines of it here, the episode in the exactness tier",
@@ -58,5 +59,6 @@ export const SLOW_EXACT: Record<string, string> = {
 export const ALWAYS_RUN: Record<string, string> = {
   "test/test-inputs.test.ts": "works out the inputs of this repository's own tests, so any file counts",
   "test/cli-sh.test.ts": "starts cli.sh, which may start any command",
+  "test/tile-kept.test.ts": "runs python from python/.venv, whose packages are not hashed",
   "test/tile-word-order.test.ts": "runs python from python/.venv, whose packages are not hashed",
 };

@@ -24,7 +24,7 @@
  * structural validation; it does NOT force the save. The return gate runs before the edit, as for every
  * command that applies changes (--no-return-gate skips it).
  *
- * Not touched: local state keyed by the project (.labels/, .fst-resolved/) — labels are per
+ * Not touched: local state keyed by the project (the label store, .fst-resolved/) — labels are per
  * recording, so the survivor's tracks keep theirs.
  */
 

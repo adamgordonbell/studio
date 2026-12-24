@@ -2,7 +2,7 @@
  * remove-fillers-edits.ts — batch auto-apply for FREE-tier filler findings.
  *
  * The apply half of the tau-filler lint (lib/lint/rules/tau-filler.ts): the same
- * detector (`detectFillers` over the per-track labeling files in `.labels/`),
+ * detector (`detectFillers` over the per-track labeling files),
  * narrowed to the hits that are safe to remove WITHOUT an editorial audit:
  *
  *   - category === "free" only — both edges dip to the noise floor and the other
@@ -27,7 +27,7 @@ import { findComposition } from "./audio/audio-energy.js";
 import { isHeard, type HeardTau } from "./heard.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock } from "./audio/track-clock.js";
-import { readTrackLabels, labelsToDecide, labelsDirFor, RELABEL_HINT } from "./labels.js";
+import { currentLabels, labelsDirFor, RELABEL_HINT } from "./labels.js";
 import { localProjectId } from "./project-local-id.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "./filler-detect.js";
 import { holdsSpan } from "./coordinate-clock.js";
@@ -179,10 +179,10 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
     if (!meta) return;
-    const { tiling, why } = labelsToDecide(readTrackLabels(project, t, meta, options.labelsDir ?? labelsDirFor(localProjectId(project.doc))));
-    if (why) unusable.push(`${meta.name} (${why})`);
-    if (!tiling) return;
-    labelings.push({ speakerId: meta.speakerId, name: meta.name, tiling });
+    const labels = currentLabels(project, t, meta, options.labelsDir ?? labelsDirFor(localProjectId(project.doc)));
+    if (labels.is === "missing") return; // a track nobody has labelled has no fillers found on it; none at all stops below
+    if (labels.is !== "current") return void unusable.push(`${meta.name} (${labels.why})`);
+    labelings.push({ speakerId: meta.speakerId, name: meta.name, tiling: labels.tiling });
     stt.set(meta.name, t.formattedWords.map((w) => ({ text: w.bare, start: w.startTime, end: w.endTime })));
   });
   // Cutting from a truncated labeling silently limits the pass to the covered head and
@@ -192,7 +192,7 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
     throw new Error(`No use of the labels of ${unusable.join(", ")} — ${RELABEL_HINT} before removing fillers`);
   }
   if (labelings.length === 0) {
-    throw new Error(`No track labelings found — run \`just descript label <project>\` first (.labels/)`);
+    throw new Error(`No track labelings found — run \`just descript label <project>\` first`);
   }
 
   const pool: FillerPool = options.pool ?? "auto";

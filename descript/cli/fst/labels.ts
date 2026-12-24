@@ -2,21 +2,21 @@
  * labels.ts — the word, silence and noise labels of a project's tracks, as the editor reads them.
  *
  * In: a view of the project and a track's name. Out: its labels (lib/labels.ts reads and keeps the files,
- * by their stamp), and the notices for one that is not good for much. Owns which files it has told the log about.
+ * by their stamp), and the notices for the ones that are not today's. Owns which files it has told the log about.
  * Must not know the lint or the routes.
  */
 import path from "node:path";
 import { trackMeta } from "../../lib/audio/resolve-energy.js";
 import type { BannerNote } from "../../lib/fst/routes.js";
 import type { TrackName } from "../../lib/id-types.js";
-import { labelsToDecide, labelsDirFor, labelsFileStamp, labelSlug, readTrackLabels, RELABEL_HINT, STALE_LABELS, trackNamed, type Labeling } from "../../lib/labels.js";
+import { asCurrent, labelsDirFor, labelsFileStamp, labelSlug, readTrackLabels, RELABEL_HINT, STALE_LABELS, trackNamed, type Labeling } from "../../lib/labels.js";
 import type { ResolvedProject } from "../../lib/types.js";
 
 export interface Labels {
   /** The folder a project's labels are in. */
   dir(projectId: string): string;
   of(project: ResolvedProject, projectId: string, track: TrackName): Labeling | null;
-  /** One for each track whose labels nothing is worked out from (`labelsToDecide`), saying why. */
+  /** One for each track whose labels are not today's (`asCurrent`): none, older words, or no use. */
   notices(project: ResolvedProject, projectId: string): BannerNote[];
 }
 
@@ -46,7 +46,7 @@ export function labels(pinned?: string): Labels {
     notices: (project, projectId) =>
       project.tracks.flatMap((t, i) => {
         const meta = trackMeta(project, t, i);
-        const why = meta && labelsToDecide(of(project, projectId, meta.name)).why;
+        const why = meta && asCurrent(of(project, projectId, meta.name)).why;
         return why ? [{ id: `labels:${labelSlug(meta.name)}`, message: `${meta.name}: ${why} — ${RELABEL_HINT}` }] : [];
       }),
   };

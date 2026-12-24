@@ -1,7 +1,8 @@
 /** `descript swap` (cli/swap.ts): its History row, and the labels its plan is worked out from. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const labels = vi.hoisted(() => ({ ensure: vi.fn(), stale: vi.fn() }));
-vi.mock("../cli/ensure-labels.js", () => ({ ensureLabels: labels.ensure, labelsNeedPython: labels.stale }));
+vi.mock("../cli/ensure-labels.js", () => ({ ensureLabels: labels.ensure }));
+vi.mock("../lib/labels.js", async (orig) => ({ ...(await orig<typeof import("../lib/labels.js")>()), labelNotes: labels.stale }));
 
 import { labelsBeforePlan, swapRow } from "../cli/swap.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
@@ -12,7 +13,7 @@ beforeEach(() => {
   said = [];
   vi.spyOn(console, "log").mockImplementation((x) => void said.push(x));
   labels.ensure.mockReset().mockResolvedValue({ written: [1, 2], retiled: ["Don"], segmented: [], skipped: [] });
-  labels.stale.mockReset().mockReturnValue(["Don"]);
+  labels.stale.mockReset().mockReturnValue(['"Don": no labels']);
 });
 afterEach(() => void vi.restoreAllMocks());
 
@@ -38,6 +39,6 @@ it("--apply makes the labels before the plan, and stops when it cannot", async (
 it("a dry run makes none, and says when the plan lacks them; --no-label asks for neither", async () => {
   await labelsBeforePlan(project, { apply: false, noLabel: false, projectId: "p", fetcher })!();
   expect(labels.ensure).not.toHaveBeenCalled();
-  expect(said[0]).toContain("Don: no labels, or older than the words. --apply makes them first");
+  expect(said[0]).toContain('"Don": no labels. --apply makes them first');
   expect(labelsBeforePlan(project, { apply: true, noLabel: true, projectId: "p", fetcher })).toBeUndefined();
 });

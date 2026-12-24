@@ -51,7 +51,7 @@ import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock, seqSpanToTrack } from "./audio/track-clock.js";
 import { TRACK_GRID } from "./track-grid.js";
 import { buildTrackInsertSilenceEdit, buildTrackRemoveSilenceEdit, MIN_TRIM_DUR } from "./fst/edits.js";
-import { readTrackLabels, labelsToDecide, labelsDirFor, RELABEL_HINT } from "./labels.js";
+import { currentLabels, labelsDirFor, RELABEL_HINT, type CurrentLabels } from "./labels.js";
 import { localProjectId } from "./project-local-id.js";
 import type { ResolvedProject, ResolvedSequence, ResolvedTrack, TrackTau } from "./types.js";
 import { clipAt, resolveTrack, type Refusal } from "./address.js";
@@ -61,6 +61,7 @@ import { asTrackName, trackById, trackByName, type SeqRefId, type TrackName, typ
 import { asTrackTau, trackTauStarts, type TrackSeg } from "./coordinate-clock.js";
 import { isSpacer, spacerSpec } from "./spacer.js";
 import { candidates, maxEndTo, startsBefore } from "./span-index.js";
+import { getOrMake } from "./maps.js";
 
 /** Inter-word silence at/above this is a phrase edge — a legal insert point. */
 export const PHRASE_GAP = 0.15;
@@ -89,6 +90,8 @@ export interface SpreadSpec {
    *  into a full de-overlap. Clamped to [0, s1−s0]. */
   overlap?: number;
   labelsDir?: string;
+  /** a batch's own, so each track's labels are looked up once (`labelsOnce`) */
+  labelsOf?: LabelsOf;
 }
 
 export interface SpreadPlan {
@@ -118,6 +121,8 @@ interface SpeakerCtx {
   /** the speaker's scene clock — always present (see requireClock in speakerCtx). */
   segs: TrackSeg[];
   trackRefId: TrackRefId;
+  /** what a reader is told of the labels, when they are not today's */
+  note?: string;
 }
 
 /** The planner declining ONE spread at ONE spot: no word anchor there (label hole), the anchor
@@ -129,20 +134,32 @@ export class SpreadRefusal extends Error {
   override name = "SpreadRefusal";
 }
 
-function speakerCtx(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>, name: string, labelsDir?: string): SpeakerCtx {
+/** A track's labels, as a spread asks for them. */
+export type LabelsOf = (project: ResolvedProject, t: ResolvedTrack, meta: NonNullable<ReturnType<typeof trackMeta>>) => CurrentLabels;
+
+/** The labels in a folder, each track's looked up once: for a batch, whose own edits move no word of a recording. */
+export function labelsOnce(labelsDir?: string): LabelsOf {
+  const had = new Map<string, CurrentLabels>();
+  return (project, t, meta) => getOrMake(had, `${t.mediaRef.id} ${t.scene.id}`, () => currentLabels(project, t, meta, labelsDir ?? labelsDirFor(localProjectId(project.doc))));
+}
+
+function speakerCtx(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>, name: string, labelsOf: LabelsOf): SpeakerCtx {
   for (const [idx, t] of project.tracks.entries()) {
     const meta = trackMeta(project, t, idx);
     if (!meta || meta.name !== name.toLowerCase()) continue;
-    const { tiling, why } = labelsToDecide(readTrackLabels(project, t, meta, labelsDir ?? labelsDirFor(localProjectId(project.doc))));
+    const labels = labelsOf(project, t, meta);
     // A TRUNCATED labeling is worse than none: the formattedWords fallback below still
     // knows where the words are, but a short label file reads as real data that happens
     // to be empty past its end — every anchor out there falls into phraseEdgeAnchor's
     // label-hole path and guesses. Refuse rather than price against a lie.
-    if (why) throw new Error(`spread: no use of "${meta.name}"'s labels — ${why}; ${RELABEL_HINT}`);
+    if (labels.is === "unusable") throw new Error(`spread: no use of "${meta.name}"'s labels — ${labels.why}; ${RELABEL_HINT}`);
+    // made from older words they still say where the sound is; with none, the transcript's own times do. Said either way
+    const tiling = labels.is === "older" ? labels.older : labels.tiling;
+    const note = labels.why && `${meta.name}: ${labels.why}, planned from ${labels.is === "older" ? "them" : "the transcript's word times"}`;
     const span = (l: { start: TrackT; end: TrackT }) => ({ t: l.start, e: l.end });
     const words = tiling ? tiling.words.map(span) : meta.words.map((w) => ({ t: w.t, e: w.e }));
     const noise = tiling ? tiling.runs("noise").map(span) : [];
-    return { name: meta.name, words, noise, segs: requireClock(clocks, meta.name, "spread"), trackRefId: t.mediaRef.id };
+    return { name: meta.name, words, noise, segs: requireClock(clocks, meta.name, "spread"), trackRefId: t.mediaRef.id, ...(note ? { note } : {}) };
   }
   throw new Error(`spread: no track for speaker "${name}"`);
 }
@@ -303,26 +320,28 @@ function anchorToSeq(ctx: SpeakerCtx, anchor: TrackT, towardWord: TrackT): SeqT 
 /** Memoizing planner — build once, plan many. The lint rule labels every
  *  crosstalk row's two buttons with their cost (2 directions × N findings), so
  *  scene clocks and label files must be read once per lint, not per plan. */
-export function spreadPlanner(project: ResolvedProject, labelsDir?: string) {
+export function spreadPlanner(project: ResolvedProject, labelsDir?: string, labelsOf: LabelsOf = labelsOnce(labelsDir)) {
   const clocks = sceneClocks(project);
   const cache = new Map<string, SpeakerCtx>();
   const ctx = (name: string): SpeakerCtx => {
     let c = cache.get(name.toLowerCase());
     if (!c) {
-      c = speakerCtx(project, clocks, name, labelsDir);
+      c = speakerCtx(project, clocks, name, labelsOf);
       cache.set(name.toLowerCase(), c);
     }
     return c;
   };
   return {
-    plan: (spec: Omit<SpreadSpec, "labelsDir">): SpreadPlan => planWith(ctx(spec.first), ctx(spec.second), spec),
+    plan: (spec: Omit<SpreadSpec, "labelsDir" | "labelsOf">): SpreadPlan => planWith(ctx(spec.first), ctx(spec.second), spec),
     ctx,
+    /** What a reader is told of the labels of the tracks planned on so far. */
+    notes: (): string[] => [...cache.values()].flatMap((c) => c.note ?? []),
   };
 }
 
 /** Compute the plan (anchors + cost) for one direction. */
 export function planSpread(project: ResolvedProject, spec: SpreadSpec): SpreadPlan {
-  return spreadPlanner(project, spec.labelsDir).plan(spec);
+  return spreadPlanner(project, spec.labelsDir, spec.labelsOf).plan(spec);
 }
 
 /** A spread's sequence span on one speaker's track. Refuses when none of it plays there. */
@@ -334,7 +353,7 @@ function spanOnTrack(ctx: SpeakerCtx, s0: SeqT, s1: SeqT, who: string): { t0: Tr
   return span;
 }
 
-function planWith(first: SpeakerCtx, second: SpeakerCtx, spec: Omit<SpreadSpec, "labelsDir">): SpreadPlan {
+function planWith(first: SpeakerCtx, second: SpeakerCtx, spec: Omit<SpreadSpec, "labelsDir" | "labelsOf">): SpreadPlan {
   const gap = spec.gap ?? TURN_GAP;
 
   // the crosstalk span on each speaker's raw clock
@@ -467,6 +486,8 @@ export interface SpreadStats {
   plan: SpreadPlan;
   compClipsShifted: number;
   compClipsStretched: number;
+  /** the tracks it was planned for with no labels, or ones of older words */
+  labelNotes?: string[];
 }
 
 /** A spread's two tracks, by speaker, and the sequence they are both on. */
@@ -516,10 +537,12 @@ export function spreadEditsFromPlan(project: ResolvedProject, plan: SpreadPlan):
 
 /** Build the full spread Edit[] — apply as ONE batch (one commit, one undo). */
 export function computeSpreadEdits(project: ResolvedProject, spec: SpreadSpec): { edits: Edit[]; stats: SpreadStats } {
-  const plan = planSpread(project, spec);
+  const planner = spreadPlanner(project, spec.labelsDir, spec.labelsOf);
+  const plan = planner.plan(spec);
   const r = spreadEditsFromPlan(project, plan);
   if ("reason" in r) throw new Error(r.reason);
-  return r;
+  const labelNotes = planner.notes();
+  return { edits: r.edits, stats: { ...r.stats, ...(labelNotes.length ? { labelNotes } : {}) } };
 }
 
 /** The provenance a spread records so it can be reverted later — the plan's two

@@ -22,7 +22,7 @@ import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { Edit } from "../lib/store/types.js";
 import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
 import { carryTranscriptEdits } from "../cli/carry-transcript.js";
-import { withInsertedWords } from "../cli/insert-words.js";
+import { withInsertedWords } from "../lib/insert-words.js";
 import { repairTrackTimings } from "../cli/repair-timings.js";
 import { asSeq, asTrack } from "../lib/clock-types.js";
 import type { AlignmentWord, ResolvedProject, ResolvedTrack } from "../lib/types.js";

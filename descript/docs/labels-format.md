@@ -1,10 +1,17 @@
-# The labels file — `.labels/<projectId>/<slug>.<rec>-<words>.labels.json`
+# The labels file — `<projectId>/<slug>.<rec>-<words>.labels.json`
 
 One file per recording + word list (so per track), produced ahead of time by the Python label passes
 (`cli/ensure-labels.ts` orchestrates them), read at app time by the TS consumers
 (`detectFillers`, the lint rules, FST). In TypeScript what a file says is a `Tiling` (`lib/tiling.ts`).
 Shared constants (lexicon, dB tiers, conf thresholds) live in
 `descript/labels-contract.json` — both sides load that file.
+
+## Where they are
+
+`~/.cache/studio/descript/labels/<projectId>/` (`LABELS_ROOT`; `STUDIO_LABELS_DIR` names another place), one store
+for every checkout of the repo. Decoded audio (`.audio-cache/`) and the tiler's kept work (`.tile/`) are beside them.
+A checkout's own `descript/.labels/`, where they were kept before, is still read; `ensureLabels` copies what the
+store lacks from it and never changes it.
 
 ## The file name: which file is a track's
 
@@ -41,9 +48,10 @@ project over twins).
 `ensureLabels` renames old name-keyed files to their keyed names first (`adoptLegacyLabels`: the
 words part is the hash of the words their sidecar holds), so a project labelled before the change
 needs no re-tile. After a run it prunes (`pruneLabels`, judged on the whole document): it keeps
-each track's current file, and for a recording that still has a track without one, the newest
-file (the stale fallback); everything else is deleted, labels and sidecar. `.gz` files (committed
-fixtures) are never moved or pruned.
+each track's current file; for a recording that still has a track without one, the newest file; and
+of a recording's other files the 8 newest under 30 days old, since an undo, or another checkout, can be at
+those words. The rest are deleted, labels and sidecar. `.gz` files (committed fixtures) and the checkout's
+old folder are never pruned.
 
 ## Top level
 
@@ -91,10 +99,20 @@ A file that is not a labeling (bad JSON, another `kind`, a tile with no times, a
 tiling, and `refused` says why, with the file's name. Two things older tilers wrote are put right on reading:
 a word of no length is left out, and tiles up to 2 ms apart are made to meet.
 
-`labelsToDecide` is the one rule on what a labeling is good for. An edit, a finding or a price needs one that
-is not refused and covers its recording; otherwise the command says why. Labels cut short are still drawn, and
-still describe a cut. Stale ones and ones of unknown origin are used; FST's log and `just descript edit` say
-when one is stale.
+Code that works something out from a track's labels gets them from `currentLabels`, which gives the tiling only
+when it is today's, and otherwise the reason:
+
+| `is` | Means | What a command does |
+|---|---|---|
+| `current` | whole, and made from the words as they are (or no record says otherwise) | uses them |
+| `older` | made from this recording's older words; the tiling is under `older`, so using it is a choice | a spread makes them again first, and stops if it cannot; a build or swap makes them again, and its dry run says it went by older ones; removing fillers makes them again, and stops if it cannot; so does resolving slivers, which then leaves that track out and says so |
+| `missing` | no file for this recording | a spread goes by the transcript's word times, and says so; the others say so |
+| `unusable` | not a labeling, or cut short | never used to decide; the reason is printed |
+
+`labelNotes` is the same for a whole project, a line per track: `lint`, `check` and the dry runs print it. `check`
+gives it as a note, since nothing it compares reads labels. The lint rules and the editor's pictures go by
+`labelsToDecide`, which gives older labels too; the lint command, FST's log and the editor's banner say when
+they are older.
 
 ## A word label — the tile vs the diagnostics
 

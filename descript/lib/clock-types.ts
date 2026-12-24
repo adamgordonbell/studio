@@ -50,6 +50,8 @@ export const asRef = (t: number): RefT => t as SeqT;
 export type Clocked = TrackT | SeqT | CompT | RefT;
 /** A time moved by a duration (negative = earlier) — still on the same clock. */
 export const plus = <T extends Clocked>(t: T, seconds: number): T => (t + seconds) as T;
+/** A time to the microsecond. */
+export const micros = <T extends Clocked>(t: T): T => (Math.round(t * 1e6) / 1e6) as T;
 /** The earlier of two times on one clock. */
 export const earlier = <T extends Clocked>(a: T, b: T): T => Math.min(a, b) as T;
 /** The later of two times on one clock. */

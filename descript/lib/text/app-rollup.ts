@@ -19,6 +19,7 @@
  *   - every pending word that starts before the pick ends is skipped — on every track. In the
  *     app that is how a solo word can vanish: a placeholder that wins the step swallows it. Our
  *     rule (3) differs here only: a placeholder never swallows a real word (`silenceSwallows`).
+ *     The app's build of 2026-12-18 no longer swallows either (docs/app-rollup.md).
  *
  * Pure: words and energy arrays in, picked words out.
  */
@@ -34,7 +35,8 @@ export interface RollWord {
   filler?: boolean;
   /** The app's UserCorrection attr. */
   userCorrection?: boolean;
-  /** Tagged bleed: never picked. */
+  /** Tagged bleed by the app's "Detect mic bleed" (types.ts WordTag): passed over once a word or a
+   *  pause has been picked. The app's: only before the first pick does it stand as any word. */
   bleed?: boolean;
   /** The clip the word (or placeholder) belongs to — any key unique per track clip. For appJoinRule. */
   clip?: string;
@@ -94,7 +96,7 @@ interface Cand<W extends RollWord> {
 }
 
 /** The app's SD: mean over [trunc(start·hz), trunc(end·hz)+1), at least one sample. */
-function meanOver(e: ArrayLike<number>, hz: number, start: number, end: number): number | undefined {
+export function meanOver(e: ArrayLike<number>, hz: number, start: number, end: number): number | undefined {
   const o = Math.trunc(start * hz);
   const i = Math.trunc(end * hz) + 1;
   const a = Math.max(1, Math.min(e.length - o, i - o));

@@ -2,7 +2,7 @@
 /**
  * insert-words.ts — add words the transcription missed to a track, at their times in the file.
  *
- *   insert-words <project> <plan.json> [--apply] [--force]
+ *   insert-words <project> <plan.json> [--apply] [--force] [--include-quiet] [--force-displace]
  *   insert-words <project> --breaks-from <document.json> [--apply] [--force]
  *
  * For speech said under the other speaker that the transcriber dropped: the voice is on the
@@ -14,9 +14,20 @@
  * plan.json, times in seconds of the track's own file:
  *   { "adam": [ { "word": "because", "start": 5719.38, "end": 5719.50 }, … ], "don": [ … ] }
  *
- * Each new word takes the speaker of the track's nearest word. A word is fitted into the gap
- * between its neighbours (never over one); with under 30 ms of room it is refused. Every track
- * that plays the file takes the words, and every sequence is rolled up again from its tracks.
+ * Each word is decided by itself (lib/insert-words.ts), and the ones that are held do not stop the
+ * others. Held:
+ *   no place                   under 30 ms between its neighbours (it is never put over one), or no letters
+ *   likely bleed               quieter than 0.25 of another recording's level over its span: that voice heard
+ *                              through this microphone. --include-quiet puts it in
+ *   pushes out a louder word   the sequence text would lose a word that is louder than it. The roll-up takes
+ *                              one word at a time, and a long quiet word can cost it several.
+ *                              --force-displace puts it in
+ * Printed for each: its level against the loudest other recording's (Descript's stored level, times the
+ * clip's gain), what it comes to in each sequence (it surfaces, stays under a word of the other speaker, or
+ * is under a silence), and every word of the text its arrival pushes out, with that word's level.
+ *
+ * Each new word takes the speaker of the track's nearest word. Every track that plays the file takes the
+ * words, and every sequence is rolled up again from its tracks.
  *
  * A track's paragraph breaks belong to each sequence's own copy of it, while the words are the
  * file's and shared. So after the words are replaced, every copy gets back the breaks it had.
@@ -24,10 +35,11 @@
  * they were there, matched by sequence and track name (the repair for a word change that carried
  * one sequence's breaks into another).
  *
- * Dry run unless --apply: prints each word with its neighbours, the sequences' word counts
- * after the roll-up, and what the save gate says. New text/alignment drift is refused, and so is
- * a save the gate finds a new problem in (exit 1, on a dry run too); --force saves past the gate,
- * not past drift, and lists what it found.
+ * Dry run unless --apply: prints the decisions, the words the text loses, and what the save gate says.
+ * New text/alignment drift is refused, and so is a save the gate finds a new problem in (on a dry run too);
+ * --force saves past the gate, not past drift, and lists what it found.
+ *
+ * Exit 0: every word goes in. 3: some do, the others are held. 1: none does, or the save is refused.
  */
 import fs from "node:fs";
 import { ProjectStore } from "../lib/store/project-store.js";
@@ -35,129 +47,61 @@ import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
-import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
-import type { Edit } from "../lib/store/types.js";
-import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
-import { asTrack } from "../lib/clock-types.js";
-import type { DescriptDocument, ResolvedProject, ResolvedTrack } from "../lib/types.js";
-import { EXIT, runMain } from "./exit.js";
-
-type TrackWord = ResolvedTrack["formattedWords"][number];
-interface PlanWord { word: string; start: number; end: number }
-
-const MIN_ROOM = 0.03;
-const lower = (s: string | undefined) => (s ?? "").toLowerCase();
-const bareOf = (w: string) => w.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
-
-/** The recording's words with the plan's added, each fitted between its neighbours. `existing` is
- *  every word of the recording, silenced ones too, so a new word never lands on one of those. */
-export function withInsertedWords(existing: TrackWord[], add: PlanWord[]): { words: TrackWord[]; placed: { word: TrackWord; before?: TrackWord; after?: TrackWord }[]; refused: string[] } {
-  const words = [...existing].sort((a, b) => a.startTime - b.startTime);
-  const placed: { word: TrackWord; before?: TrackWord; after?: TrackWord }[] = [];
-  const refused: string[] = [];
-  for (const a of [...add].sort((x, y) => x.start - y.start)) {
-    const mid = (a.start + a.end) / 2;
-    let i = words.findIndex((w) => w.startTime > mid);
-    if (i < 0) i = words.length;
-    const before = words[i - 1], after = words[i];
-    const lo = Math.max(a.start, before ? before.endTime : 0);
-    const hi = Math.min(a.end, after ? after.startTime : Infinity);
-    const bare = bareOf(a.word);
-    if (!bare) { refused.push(`"${a.word}" at ${a.start.toFixed(2)}: no letters in it`); continue; }
-    if (hi - lo < MIN_ROOM) {
-      refused.push(`"${a.word}" at ${a.start.toFixed(2)}–${a.end.toFixed(2)}: no room between "${before?.bare ?? "(start)"}" (ends ${before?.endTime.toFixed(2) ?? "—"}) and "${after?.bare ?? "(end)"}" (starts ${after?.startTime.toFixed(2) ?? "—"})`);
-      continue;
-    }
-    const near = before && after ? (mid - before.endTime <= after.startTime - mid ? before : after) : (before ?? after);
-    if (!near) { refused.push(`"${a.word}" at ${a.start.toFixed(2)}: the track has no words to take a speaker from`); continue; }
-    // the neighbour gives the layer mark and the speaker; text, times and trailing are the new word's
-    const word: TrackWord = { ...near, flags: undefined, energy: undefined, otherTrackEnergy: undefined, bare, formatted: a.word, startTime: asTrack(lo), endTime: asTrack(hi), trailing: " " };
-    words.splice(i, 0, word);
-    placed.push({ word, before, after });
-  }
-  return { words, placed, refused };
-}
-
-const wkey = (w: { startTime: number; bare: string }) => `${w.startTime}|${w.bare}`;
-/** Every track copy's breaks, keyed "sequence / track" → word → trailing. */
-function breaksOf(p: ResolvedProject): Map<string, Map<string, string>> {
-  const out = new Map<string, Map<string, string>>();
-  for (const s of p.sequences) for (const t of s.tracks) out.set(`${sequenceLabel(s)} / ${lower(t.scene.name)}`, new Map(t.formattedWords.map((w) => [wkey(w), w.trailing ?? ""])));
-  return out;
-}
-/** The edits that give each track copy of `now` the trailings `want` holds for it, for the words both have. */
-function restoreBreaks(now: ResolvedProject, want: Map<string, Map<string, string>>): { edits: Edit[]; lines: string[] } {
-  const edits: Edit[] = [], lines: string[] = [];
-  for (const s of now.sequences) for (const t of s.tracks) {
-    const name = `${sequenceLabel(s)} / ${lower(t.scene.name)}`;
-    const w0 = want.get(name);
-    if (!w0) continue;
-    const words = t.formattedWords.flatMap((w) => {
-      const from = w.trailing ?? "", to = w0.get(wkey(w));
-      return to !== undefined && to !== from ? [{ startTime: w.startTime, bare: w.bare, from, to }] : [];
-    });
-    if (!words.length) continue;
-    lines.push(`${name}: ${words.length} word(s) get back the break or space they had`);
-    edits.push({ type: "setTrackTrailings", trackMediaRefId: t.mediaRef.id, sceneId: t.scene.id, words } as Edit);
-  }
-  return { edits, lines };
-}
+import { breaksOf, decidedLine, decidedSummary, decideInsert, lostLine, trackNamed, type Plan } from "../lib/insert-words.js";
+import type { DescriptDocument } from "../lib/types.js";
+import { EXIT, exitFor, runMain } from "./exit.js";
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ reads: ["breaks-from"], booleans: ["apply", "force"] });
+  const { positional, options } = commandFlags({ reads: ["breaks-from"], booleans: ["apply", "force", "include-quiet", "force-displace"] });
   const [input, plannedIn] = positional;
   const planPath = plannedIn && inputPath(plannedIn);
   if (!input || (!planPath && !options["breaks-from"])) {
-    console.error("Usage: descript insert-words <project> <plan.json> [--apply] [--force]");
+    console.error("Usage: descript insert-words <project> <plan.json> [--apply] [--force] [--include-quiet] [--force-displace]");
     process.exit(EXIT.error);
   }
   const apply = "apply" in options;
-  const plan = planPath ? (JSON.parse(fs.readFileSync(planPath, "utf8")) as Record<string, PlanWord[]>) : {};
+  const plan = planPath ? (JSON.parse(fs.readFileSync(planPath, "utf8")) as Plan) : {};
   const { jwt, projectId } = await resolveProjectId(input);
   const store = new ProjectStore(jwt);
   const { project, projectInfo } = await store.load(projectId, { force: true });
   console.log(`Project: "${projectInfo.name}"`);
 
-  const edits: Edit[] = [];
-  const problems: string[] = [];
-  const placed: string[] = [];
-  for (const [name, add] of Object.entries(plan)) {
-    const t = project.tracks.find((x) => lower(x.scene.name) === lower(name));
-    if (!t) { problems.push(`no track named "${name}" (have ${[...new Set(project.tracks.map((x) => x.scene.name))].join(", ")})`); continue; }
-    const r = withInsertedWords(recordingWords(t), add);
-    placed.push(`\n${name}: ${t.alignment.length} words → ${r.words.length}`);
-    for (const p of r.placed) placed.push(`  + "${p.word.formatted}" ${p.word.startTime.toFixed(2)}–${p.word.endTime.toFixed(2)}   after "${p.before?.bare ?? "(start)"}" (${p.before?.endTime.toFixed(2) ?? "—"}), before "${p.after?.bare ?? "(end)"}" (${p.after?.startTime.toFixed(2) ?? "—"})`);
-    for (const x of r.refused) problems.push(`${name}: ${x}`);
-    edits.push(setTrackWordsEdit(t, r.words));
-  }
-  if (problems.length) {
-    for (const p of problems) console.error(`✗ ${p}`);
-    console.error("Nothing placed: the plan is taken whole or not at all.");
+  const unknown = Object.keys(plan).filter((name) => !trackNamed(project, name));
+  if (unknown.length) {
+    console.error(`✗ no track named ${unknown.map((n) => `"${n}"`).join(", ")} (have ${[...new Set(project.tracks.map((x) => x.scene.name))].join(", ")}). Nothing placed.`);
     store.discard(projectId);
     process.exit(EXIT.refused);
   }
-  for (const line of placed) console.log(line);
-  // each track copy keeps its own breaks: what it had before, or what the saved document holds
-  let want = breaksOf(project);
+  let breaks = breaksOf(project);
   if (options["breaks-from"]) {
     const raw = JSON.parse(fs.readFileSync(options["breaks-from"], "utf8")) as { doc?: DescriptDocument } & DescriptDocument;
-    want = breaksOf(resolveProject(structuredClone(raw.doc ?? raw)));
+    breaks = breaksOf(resolveProject(structuredClone(raw.doc ?? raw)));
   }
-  const mid = edits.length ? applyEdits(project, edits) : project;
-  const br = restoreBreaks(mid, want);
-  if (br.lines.length) console.log("");
-  for (const l of br.lines) console.log(l);
-  if (!edits.length && !br.edits.length) { console.log("Nothing to change."); store.discard(projectId); return; }
-  edits.push(...br.edits);
-  for (const s of project.sequences) edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id } as Edit);
+  const decided = decideInsert(project, plan, { breaks, includeQuiet: "include-quiet" in options, forceDisplace: "force-displace" in options });
+  const { words, project: result, lost, breakLines } = decided;
+  const held = words.filter((d) => d.held);
+  if (words.length > held.length) console.log("\nGoing in:");
+  for (const d of words) if (!d.held) console.log(`  + ${decidedLine(d)}`);
+  if (held.length) console.log("\nHeld:");
+  for (const d of held) console.log(`  ✗ ${decidedLine(d)}`);
+  if (lost.length) console.log("\nWords the sequence text loses:");
+  for (const l of lost) console.log(`  - ${lostLine(l)}`);
+  if (words.length) console.log(["", ...decidedSummary(decided)].join("\n"));
+  if (breakLines.length) console.log(["", ...breakLines].join("\n"));
+  const code = exitFor({ done: words.length - held.length, not: held.length });
+  if (!result) {
+    console.log("Nothing to change.");
+    store.discard(projectId);
+    if (code) process.exit(code);
+    return;
+  }
 
-  const counts = new Map(project.sequences.map((s) => [s.mediaRef.id, s.formattedWords.length]));
-  const result = applyEdits(project, edits);
   console.log("");
-  for (const s of result.sequences) console.log(`sequence "${sequenceLabel(s)}": ${counts.get(s.mediaRef.id)} words → ${s.formattedWords.length} after the roll-up`);
-  if (!(await finishWordsEdit({ store, projectId, before: project, project: result, apply, force: "force" in options }))) return;
-  console.log(`\nSaved to "${projectInfo.name}".`);
+  project.sequences.forEach((s, i) => console.log(`sequence "${sequenceLabel(s)}": ${s.formattedWords.length} words → ${result.sequences[i].formattedWords.length} after the roll-up`));
+  const saved = await finishWordsEdit({ store, projectId, before: project, project: result, apply, force: "force" in options });
+  if (saved) console.log(`\nSaved to "${projectInfo.name}".`);
+  if (code) process.exitCode = code;
 }
 
 if (process.argv[1]?.endsWith("insert-words.ts")) {

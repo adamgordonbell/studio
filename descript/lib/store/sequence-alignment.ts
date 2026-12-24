@@ -30,7 +30,7 @@ import { renderFormattedWords } from "../text/formatted-word.js";
 import type { SeqWord } from "../text-layer.js";
 import { alignmentSourceFor } from "./alignment-source.js";
 import { spanText, pairsWith, refreshClips } from "./clip-text.js";
-import { spliceRebuild, trackWordsInSeqTime, type PartialRebuildBase } from "./partial-rebuild.js";
+import { onTodaysClock, spliceRebuild, trackWordsInSeqTime, type PartialRebuildBase } from "./partial-rebuild.js";
 import { restoreStoredAround } from "./stored-around.js";
 import { trackReads, type TrackReads } from "./track-reads.js";
 
@@ -75,7 +75,7 @@ export function wordsEq(a: AlignmentWord, b: AlignmentWord): boolean {
     Math.abs(a.endTime - b.endTime) < 1e-6 &&
     a.speaker?.speakerId === b.speaker?.speakerId &&
     // the word's flags: a word whose filler mark changed is a changed word
-    a.attrs === b.attrs && a.tag === b.tag && sameValue(a.extra, b.extra)
+    a.attrs === b.attrs && sameValue(a.tag, b.tag) && sameValue(a.extra, b.extra)
   );
 }
 
@@ -246,7 +246,8 @@ export function rebuildSequenceFromTracks(
   if (missing) throw new Error(`the words of sequence "${sequenceLabel(seq)}" cannot be written again, for one of its speakers would be lost: ${missing}`);
   const reads = trackReads(seq);
   const merged = rollUpTracks(reads);
-  const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(reads), opts.spans, opts.storedTrailing) : merged;
-  writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevWords: seq.formattedWords, storedAround: opts.storedAround });
+  const was = opts.base && onTodaysClock(opts.base, reads.map((t) => t.taus), merged);
+  const out = was ? spliceRebuild(was.base, merged, trackWordsInSeqTime(reads), [...was.spans, ...(opts.spans ?? [])], opts.storedTrailing) : merged;
+  writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevWords: was?.base.stored ?? seq.formattedWords, storedAround: opts.storedAround });
   return out;
 }

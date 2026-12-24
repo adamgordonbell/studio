@@ -48,7 +48,7 @@
 import { findingText } from "../lib/lint/finding-time.js";
 import { missingFor } from "../lib/lint/inputs.js";
 import { compositionOf } from "../lib/lint/subject.js";
-import { labelsNeedPython } from "./ensure-labels.js";
+import { labelNotes, labelsDirFor } from "../lib/labels.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -160,11 +160,10 @@ async function main() {
     const judged = returnGateOn(main?.scope ? resolveProject(doc, { scope: main.scope }) : whole, returnLogState(log), { full: options.full === "true" });
     gate = gateRow(judged.verdict, judged.comparison !== "skipped");
     // the tracks' labels (word edges, silences): what build places cuts by and what the audio
-    // lints and label-reading fixes judge with. Missing or made from older words, they are wrong quietly.
+    // lints and label-reading fixes judge with. Missing or made from older words is a note, and says which.
     {
       const scoped = main?.scope ? resolveProject(doc, { scope: main.scope }) : whole;
-      const stale = labelsNeedPython(scoped, { projectId });
-      labels = labelsRow(stale, scoped.tracks.length, projectId);
+      labels = labelsRow(labelNotes(scoped, labelsDirFor(projectId)), scoped.tracks.length, projectId);
     }
     for (const c of ptr.compositions) {
       if (!compNames.has(c.name)) continue;

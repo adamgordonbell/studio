@@ -12,7 +12,7 @@ import { recordingSound, type TrackSound } from "../lib/build/recording-sound.js
 import { buildHighResEnergyMap, HIGH_RES_HZ, type AudioFetcher } from "../lib/audio/audio-energy.js";
 import { fetchTrackEnergy, trackMeta } from "../lib/audio/resolve-energy.js";
 import { localProjectId } from "../lib/project-local-id.js";
-import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
+import { currentLabels, labelsDirFor } from "../lib/labels.js";
 import { trackClock, seqToTrack, trackToSeq, DIRECT_CLOCK } from "../lib/audio/track-clock.js";
 import { asSeq, type SeqT, type TrackT } from "../lib/clock-types.js";
 import { outEnd, trackSlots, playsInPlace, type TrackSeg } from "../lib/coordinate-clock.js";
@@ -180,8 +180,9 @@ export async function readEdgeSources(
     if (!meta) continue;
     const level = (await fetchTrackEnergy(project, idx, fetcher)) ?? undefined;
     if (level) console.log(`   [snap] per-track ${meta.name}`);
-    const tiling = opts.noLabel ? undefined : readTrackLabels(project, t, meta, labelsDir)?.tiling;
-    read.set(t, { speakerId: meta.speakerId, level, tiling });
+    const labels = opts.noLabel ? undefined : currentLabels(project, t, meta, labelsDir);
+    if (labels?.why) console.log(`   [label] ⚠ ${meta.name}: ${labels.why}. Its cut edges are placed by ${labels.is === "older" ? "those" : "level alone"}`);
+    read.set(t, { speakerId: meta.speakerId, level, tiling: labels?.is === "older" ? labels.older : labels?.tiling });
   }
   const labeled = [...read.values()].filter((r) => r.tiling?.words.length).length;
   if (labeled) console.log(`\n   [label] cut placement from labeling anchors for ${labeled} track(s)`);

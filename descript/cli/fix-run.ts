@@ -73,7 +73,7 @@ export function labelsPreflight(project: ResolvedProject, names: string[], proje
   for (const name of names) {
     const labels = getOperation(name as OperationName)?.labels;
     if (!labels) continue;
-    const tracks = labelsNeedPython(project, { imprint: labels.imprint, projectId });
+    const tracks = labelsNeedPython(project, { imprint: labels.imprint, onlyOlder: labels.onlyOlder, projectId });
     if (tracks.length === 0) continue;
     out[name] = `needs the labels' Python environment to label ${tracks.map((t) => `"${t}"`).join(", ")}${labels.imprint ? " (and score their fillers)" : ""}, and they cannot run here: uv (https://docs.astral.sh/uv/) is not installed and there is no python/.venv (see descript/README.md)`;
   }

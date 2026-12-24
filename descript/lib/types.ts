@@ -48,13 +48,22 @@ export const asSpeakerAlignment = (a: AlignmentWord<RefT>[]): SpeakerAlignment =
 
 // ─── Alignment / voiceover ──────────────────────────────────────────────────
 
+/** What Descript says a stretch of a recording is, in place of its words: one alignment word, spelt
+ *  "<TAG>", carries it. `bleed` is what the app's "Detect mic bleed" writes over the other
+ *  speaker's words. */
+export interface WordTag {
+  category: "sound" | "silence" | "bleed";
+  label: string;
+  wordlessRepresentation?: string;
+}
+
 export interface AlignmentWord<C extends number = number> {
   word: string;
   startTime: C;
   endTime: C;
   speaker?: { speakerId: string };
   attrs?: number;
-  tag?: string;
+  tag?: WordTag;
   extra?: unknown;
 }
 

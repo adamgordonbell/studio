@@ -25,7 +25,7 @@ import { findComp } from "../comp-edits.js";
 import { followHeadings, placeHeadings, speakerOfLine, type SaidWord } from "./headings.js";
 import { getOrMake } from "../maps.js";
 import { append, readTape, type Tape } from "./tape.js";
-import { pinTakes, type Pinned } from "./takes.js";
+import { closeJoins, pinTakes, type Pinned } from "./takes.js";
 
 /** A clip that is no source's, and the draft lines that say it (1-based; none: the draft lacks it). */
 export interface ApartClip extends Apart { lines: number[] }
@@ -147,13 +147,18 @@ export async function pullComposition(doc: DescriptDocument, sources: Sources<st
   const [was, now] = [draft, words.draft].map((d) => draftModel(d).headings.map((h) => h.line));
   const headings = diffs.map((d) => (d.kind === "not in draft" ? d : { ...d, line: was[now.indexOf(d.line)] ?? d.line }));
   const { draft: pinned, pins, unpinned, guessed, playsOnce } = await pinTakes(tape, headed, played, read);
+  const { draft: written, closed } = await closeJoins(tape, pinned, played, read, words.joins);
   const heardIn = (d: string) => (apart.some(isHeard) ? saidApart(stream(readTape(project, sources), plays, d, sources)) : []);
-  const rest = { apart, asText, bareIsText, headings, pins, unpinned, guessed, playsOnce, draft: pinned, saidInDraft: heardIn(pinned) };
-  if (pinned === headed) return { ...words, ...rest };
+  const rest = { apart, asText, bareIsText, headings, pins, unpinned, guessed, playsOnce, draft: written, saidInDraft: heardIn(written) };
   // the lines that only got a pin, beside those whose words changed
   const before = headed.split("\n");
   const own = pins.map(({ line, after }) => ({ line, before: before[line - 1], after }));
-  return { ...words, ...rest, changes: [...words.changes, ...own] };
+  const changes = [...words.changes, ...own];
+  for (const { before: mark, after } of closed) {
+    const c = changes.find((x) => x.after.some((l) => l.includes(mark)));
+    if (c) c.after = c.after.map((l) => l.replace(mark, () => after));
+  }
+  return { ...words, ...rest, changes };
 }
 
 /** The draft lines (1-based) a clip that is no source's is heard saying. Their words are on no tape,

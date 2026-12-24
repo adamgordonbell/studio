@@ -31,6 +31,7 @@ import { spreadEditsFromPlan } from "../lib/spread-edits.js";
 import { pickSequence, sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { readingOf, unlabelledSource, type Source, type Sources } from "../lib/episode/sources.js";
 import type { DescriptDocument, ResolvedSequence, Tau } from "../lib/types.js";
+import { pushTo } from "../lib/maps.js";
 import { wordKeys } from "../lib/word-key.js";
 import { backupDoc, FIXTURES } from "./fixture-docs.js";
 
@@ -179,11 +180,13 @@ export const heard = (doc: DescriptDocument): string[] => tausOf(doc).filter(isA
 export const speech = (md: string): string[] => draftModel(md).lines.flatMap((l) => l.pieces.flatMap((p) => p.words.map((w) => w.norm)));
 const noFillers = (ws: string[]) => ws.filter((w) => !HESITATIONS.has(w));
 
-/** A stand-in for the episode-format tool, for every step: each kept piece is, letter for letter, in its source. */
+/** A stand-in for the episode-format tool, for every step: each kept piece is, letter for letter, what one speaker of
+ *  its source says in a row. */
 export function expectCleanCut(ep: Episode, apart: readonly number[] = []): void {
   const flat = (s: Source) => {
-    const lines = draftModel(s.transcript).lines.map((l) => l.pieces.map((p) => p.text).join(" "));
-    return readingOf(s).voice ? [lines.join(" ")] : lines;
+    const by = new Map<string, string[]>();
+    for (const l of draftModel(s.transcript).lines) pushTo(by, readingOf(s).voice ? "" : l.speaker ?? "", l.pieces.map((p) => p.text).join(" "));
+    return [...by.values()].map((said) => said.join(" "));
   };
   for (const l of draftModel(ep.draft).lines.filter((x) => !apart.includes(x.first))) {
     const lines = ep.sources.filter((s) => l.kind === "quote" ? !s.unlabelled : s.unlabelled).flatMap(flat);

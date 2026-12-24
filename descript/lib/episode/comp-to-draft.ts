@@ -36,7 +36,7 @@
 
 import { HESITATIONS } from "../filler-detect.js";
 import { diffLines } from "../text/word-diff.js";
-import { placeDraft, spliceLine, textOf, type LinePart, type Piece, type PlacedDraft } from "./sync-text.js";
+import { draftJoin, placeDraft, spliceLine, textOf, type LinePart, type Piece, type PlacedDraft } from "./sync-text.js";
 import { labelledLines, type LineReader } from "./sources.js";
 import { kindOf, type WordPlace } from "./step-words.js";
 import { leavesLine, tapeOf, wordsIn, type SeqWord, type Tape } from "./tape.js";
@@ -65,6 +65,9 @@ export interface PullResult {
   fillersLeft: number;
   /** the words of the other differences, a place each */
   places: WordPlace[];
+  /** the ` ... ` joins of `draft` that this made, and that leave no word of the tape out, whoever says it: the word
+   *  after each, counted among the draft's words. takes.ts `closeJoins` makes them a space. */
+  joins: number[];
 }
 
 /** One word a draft says. `tok` is the tape word it is, known once it is matched to a played word. */
@@ -113,7 +116,7 @@ function placeOf(tr: Tape, gone: readonly DTok[], added: readonly number[], prev
  *  says which of its lines are tape. */
 export function patchDraft(tr: Tape, draft: string, played: readonly number[], read: LineReader, fillers: ReadonlySet<string> = new Set()): PullResult {
   const placed = placeDraft(tr, draft, read);
-  const result: PullResult = { draft, differences: 0, changes: [], fillersLeft: 0, places: [] };
+  const result: PullResult = { draft, differences: 0, changes: [], fillersLeft: 0, places: [], joins: [] };
   const { said, hunks } = alignDraft(tr, placed, played);
   const lineOf = new Map<number, DTok[]>();
   for (const d of said) pushTo(lineOf, d.piece.line, d);
@@ -183,6 +186,8 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
     }
     // `end`: the last tape word of the line so far, and whether the draft had that run as it is
     const made: { spk: string; label: string; parts: LinePart[]; end: number; kept: boolean }[] = [];
+    const joins: number[] = []; // as `PullResult.joins`, counted from the first of these words
+    let words = 0;
     for (const r of runs) {
       const a = tr.toks[r.toks[0]];
       // a piece nothing touched keeps its own bytes
@@ -195,10 +200,13 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
       // a run from earlier than the one before it, or from another recording, is a line of its own: joined by
       // ` ... ` it would be a reorder packed into one line, which is no legal cut
       const back = cur && leavesLine(tr, r.toks[0], cur.end) && !(untouched && cur.kept);
-      if (cur && cur.spk === a.spk && !back) Object.assign(cur, { end, kept: !!untouched }).parts.push(part);
-      else made.push({ spk: a.spk, label, parts: [part], end, kept: !!untouched });
+      if (cur && cur.spk === a.spk && !back) {
+        if (r.toks[0] === cur.end + 1 && draftJoin(cur.parts[cur.parts.length - 1], part) === undefined) joins.push(words);
+        Object.assign(cur, { end, kept: !!untouched }).parts.push(part);
+      } else made.push({ spk: a.spk, label, parts: [part], end, kept: !!untouched });
+      words += r.toks.length;
     }
-    return made;
+    return { made, joins };
   };
   const written = (m: { label: string; parts: LinePart[] }) => `${m.label}${m.parts.map((x) => x.text).join(" ... ")}`;
 
@@ -207,13 +215,16 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
   if (!lineOf.size) {
     const kept = draft.trimEnd();
     const at = kept ? kept.split("\n").length + 1 : 0;
-    const text = linesFrom(before.map((tok) => ({ tok }))).map(written);
+    const { made, joins } = linesFrom(before.map((tok) => ({ tok })));
+    const text = made.map(written);
+    result.joins = joins;
     result.changes.push({ line: at + 1, before: "", after: text });
     result.draft = [...(kept ? [kept] : []), ...text].join("\n\n") + "\n";
     return result;
   }
 
   const out = [...placed.lines];
+  const wordsOn = new Map([...lineOf].map(([line, toks]) => [line, { words: toks.length, joins: [] as number[] }]));
   const firstLine = Math.min(...lineOf.keys());
   for (const [line, toks] of [...lineOf.entries()].sort((x, y) => y[0] - x[0])) {
     const lead = line === firstLine ? before : [];
@@ -226,7 +237,8 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
       if (!d.removed) now.push({ tok: d.tok, from: d.piece });
       for (const tok of d.after ?? []) now.push({ tok });
     }
-    const made = linesFrom(now, { spk: info.pieces[0]?.spk, label: info.label });
+    const { made, joins } = linesFrom(now, { spk: info.pieces[0]?.spk, label: info.label });
+    wordsOn.set(line, { words: now.length, joins });
     const text = made.map((m, i) =>
       i === 0 ? spliceLine(placed, line, m.parts, m.spk === info.pieces[0].spk ? undefined : m.label) : written(m),
     );
@@ -237,6 +249,11 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
     else out.splice(line, n, ...text.flatMap((l, i) => (i ? ["", l] : [l])).flatMap((l) => l.split("\n")));
   }
   result.draft = out.join("\n");
+  let first = 0;
+  for (const [, { words, joins }] of [...wordsOn].sort(([x], [y]) => x - y)) {
+    result.joins.push(...joins.map((n) => first + n));
+    first += words;
+  }
   return result;
 }
 

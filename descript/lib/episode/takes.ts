@@ -227,6 +227,40 @@ export async function pinTakes(tape: Tape, given: string, played: readonly numbe
   }
 }
 
+/**
+ * The draft with a space for each ` ... ` a pull made where no word of the tape is left out (`PullResult.joins`), and
+ * each one's text before and after. Done last, when every line is made, so it never changes what is on a line. One
+ * the matcher needs stays: without it the two pieces would be found nowhere, in another place, or by a guess.
+ */
+export async function closeJoins(tape: Tape, draft: string, played: readonly number[], read: LineReader, joins: readonly number[]): Promise<{ draft: string; closed: { before: string; after: string }[] }> {
+  const { perLine } = placeDraft(tape, draft, read), made = new Set(joins);
+  const marks: { start: number; end: number; before: string; after: string }[] = [];
+  let words = 0;
+  for (const { model, pieces } of joins.length ? perLine.values() : []) {
+    pieces.forEach((p, k) => {
+      const [prev, own] = [model.pieces[k - 1], model.pieces[k]];
+      if (k > 0 && made.has(words) && draft.slice(prev.range.end, own.range.start) === " ... ") {
+        marks.push({ start: prev.range.end, end: own.range.start, before: `${prev.text} ... ${own.text}`, after: `${prev.text} ${own.text}` });
+      }
+      words += p.norms.length;
+    });
+  }
+  if (!marks.length) return { draft, closed: [] };
+  const without = (ms: typeof marks) => ms.reduceRight((d, m) => `${d.slice(0, m.start)} ${d.slice(m.end)}`, draft);
+  const doubts = async (d: string) => {
+    const { meant, diffs } = await takeDiffs(tape, d, played, read);
+    return [diffs.length, meant.why.size, meant.guessed.size, meant.playsOnce.size];
+  };
+  const was = await doubts(draft);
+  const holds = async (ms: typeof marks) => (await doubts(without(ms))).every((n, i) => n <= was[i]);
+  let closed = marks;
+  if (!(await holds(marks))) {
+    closed = [];
+    for (const m of marks) if (await holds([...closed, m])) closed.push(m);
+  }
+  return { draft: without(closed), closed };
+}
+
 /** Which played word the tape breaks off before for longest; -1 when it runs on through all of them. */
 function widestBreak({ toks }: Tape, plays: readonly number[]): number {
   const gap = (i: number) => toks[plays[i]].t0 - toks[plays[i - 1]].t1;

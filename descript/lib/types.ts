@@ -866,9 +866,8 @@ export interface MatchResult {
   endTime: AudioTime;
   confidence: Confidence;
   /**
-   * Every passage, in time order, of a match the LLM tier placed — one entry or several. The other
-   * searches find a single passage and leave this undefined, so its presence also says the LLM placed
-   * the line. The first entry always equals `startTime..endTime`.
+   * Every passage, in time order, of a match that has several, or that the LLM tier placed (one entry or
+   * more). Undefined for any other. The first entry always equals `startTime..endTime`.
    */
   llmSegments?: Passage[];
 }
@@ -909,6 +908,7 @@ export interface SpeakerRoute {
   readonly alignment: AlignmentWord<RefT>[]; // full alignment for boundary refinement
   chunks: AlignmentChunk[];   // pre-chunked alignment for embedding search
   speakerId?: SpeakerId;      // combined-path only: speakerId from alignment
+  oneVoice?: true;            // every word of the recording is the speaker's, whatever voice it is under
   confidence: number;         // embedding similarity confidence (0-1)
   readonly compositionText?: string;   // clean text from non-blocked composition taus (for V2 matching)
 }

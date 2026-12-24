@@ -41,7 +41,7 @@ unlabelled = true
 
 **With no sequence unlabelled**, bare paragraphs are text only, and are never compared with the composition. `check`, `pull` and `apply` say so when the draft has any.
 
-**A legal line** is words in a row from its speaker's transcript, in one of their sequences, with ` ... ` where something is left out. It is one rule for every line. Words other people say in between do not count. A comma or a capital that is not the transcript's is a warning (`draft as transcribed`) and fails nothing, for a build does not read them.
+**A legal line** is words in a row from its speaker's transcript, in one of their sequences, with ` ... ` where something is left out. It is one rule for every line. Words other people say in between do not count: a short interjection plays with the line ("What a build adds", below), and a longer turn, or a long silence, is left out, a clip each side. A comma or a capital that is not the transcript's is a warning (`draft as transcribed`) and fails nothing, for a build does not read them.
 
 **A speaker in two sequences** needs nothing written. A line said in one of them is of that one. A line said in both goes to the place closest to the lines around it, in either. A `{@t}` is a time in seconds, and names the place nearest it in any of the speaker's sequences. The two have their own clocks, so a `{@t}` can fit both to a fiftieth of a second. The build then takes the first and prints `[TIE]`; more words tell them apart.
 
@@ -61,11 +61,26 @@ Said, but no part of the relation:
 - **Clips of no sequence of the episode**: an AI voice's patch, a stray recording, a clip that plays a raw file and not its sequence. `check`, `pull` and `apply` list each with its words. None is written into a draft, and `apply` never moves or removes one. A draft line that such a clip is heard saying stays, and is not asked for on a transcript.
 - **The level of a heading.** A marker has none, so `#` against `###` is no difference. A pull writes a new heading as `##` and leaves the level of one that stays.
 
+## What a build adds
+
+A clip plays all that is said in its stretch of the recording, so right after a `build` the two can differ by a few words:
+
+- **The other speaker's**, said inside a line: "Mm-hmm", "Nice". A legal line runs on past them, and its clip plays them. The build does not cut around them: a cut each side of every "yeah" is a jump each time, where the draft asked for one line.
+- **A word between two lines** that are half a second or less apart. The lines become one clip, and the word is heard.
+- **A line it could not follow**: placed by nearly its words, or played as part of another line's clip.
+
+The build lists them when it is done, a line each, with the number of words of each kind. `check` then fails, with the same number, until the draft and the composition say the same:
+
+- `descript pull` writes what plays into the draft. It needs no `--force`: the draft on record is the one that was built, so the difference is the build's. An interjection becomes a line of its speaker's, and the line around it two.
+- Or word the line so that a cut is there (` ... `, or two lines), and build again.
+
+`apply` refuses until one or the other is done. Two people talking over each other are not judged: the sequence's text has one word after another, and what is under them is not in it. A clip that plays such a sound passes.
+
 ## Whose change it is
 
 A draft and a composition that differ do not say which of them was edited. So the last time they were in step is kept, in `.in-step/<composition>.json` beside `data.toml`: a draft that said just what the composition played then.
 
-- `build`, `pull` and `apply --apply` write it when they are done. Any command that finds the two in step writes it too, `check` among them. `sync` carries it along with the draft. A command that finds a difference and settles nothing leaves it as it is.
+- `build`, `pull` and `apply --apply` write it when they are done. (After a `build` it is the draft that was built, though the composition may play a few other words: "What a build adds", below.) Any command that finds the two in step writes it too, `check` among them. `sync` carries it along with the draft. A command that finds a difference and settles nothing leaves it as it is.
 - What the draft has against it, you wrote. What the composition plays against it was done to the composition: a cut by ear, a clip dragged out or moved, a marker. A level, an effect, a silence trim or a filler cut is no change here.
 
 So most edits need no flag:
@@ -113,7 +128,7 @@ Two answers are weak. The line is placed all the same, and is named:
 
 `descript pins` reads the draft and the tape and changes only the draft. It lists each line it pins, with the takes. A `{@t}` with no take near it, because the line was recorded again, is chosen anew by the same rule, and said. A second run writes nothing. For the other take, `descript pin <draft> <line> <time>`.
 
-**Out of a composition** (`pull`, and `comp-pull` when the episode has several sequences), a line that would mean another place than the clip plays gets a `{@t}`. No other line does, and a `{@t}` that is right stays as it is written. If one piece of a line plays from two places, it is cut there with ` ... `, or made two lines when the second is from earlier on the tape. A line the build would find nowhere, because the tape breaks off inside it (words cut out of it, or a long silence), is cut there with ` ... ` too.
+**Out of a composition** (`pull`, and `comp-pull` when the episode has several sequences), a line that would mean another place than the clip plays gets a `{@t}`. No other line does, and a `{@t}` that is right stays as it is written. If one piece of a line plays from two places, it is cut there with ` ... `, or made two lines when the second is from earlier on the tape. A line the build would find nowhere, because words were cut out of it, is cut there with ` ... ` too.
 
 **A pull writes only what changed.** A line whose clips are as they were stays as it is written, comma for comma: a line that is played whole is paired whole (`diffLines` in `lib/text/word-diff.ts`), so a cut beside it takes no word of it.
 
@@ -151,7 +166,7 @@ descript check <episode>
 
 ## Walking it for real
 
-`test/episode-walk.test.ts` takes an episode through its life in memory. `descript live-walk` does the same against Descript, with the commands themselves:
+`test/episode-walk.test.ts` takes an episode through its life in memory, `test/episode-walk-random.test.ts` through edits drawn at random, and `test/episode-heard-laws.test.ts` builds legal drafts drawn at random. The last two are judged by what the clips are heard to say (`test/heard-oracle.ts`), which shares no code with `check`; each file says how to run it over more seeds. `descript live-walk` does the same against Descript, with the commands themselves:
 
 ```bash
 descript live-walk --source <project id> --draft <draft.md> \

@@ -73,3 +73,13 @@ export async function oneInTwo(third: boolean): Promise<Episode> {
   const rest = labelled(e.draft, labelledSources(sources), ["Adam"]).split("\n\n").map((b, i) => (bare.includes(i) ? blocks[i] : b));
   return { doc, sources, draft: rest.join("\n\n"), voices: new Map([["adam", "Adam"], ["gwyn", "Gwyn"], ...(third ? [["narrator", "Adam narration"] as const] : [])]) };
 }
+
+/** The interview with Adam saying a word or two inside Gwyn's sentences, every half a minute or so: what the
+ *  fixture's own part of the tape has none of. No line of the walk's draft is asked to fit it. */
+export async function interrupted(): Promise<Episode> {
+  const e = await episode125();
+  const gwyn = e.doc.voices?.find((v) => v.name === "Gwyn")?.id;
+  if (!gwyn) throw new Error("the fixture has no such voice");
+  const doc = speak(e.doc, gwyn, (t) => (Math.floor(t * 2) % 61 === 0 ? ADAM : gwyn));
+  return { ...e, doc, sources: [at(doc, { sequence: "Adam and Gwyn" }), at(doc, { sequence: "Narration", unlabelled: true })], draft: "" };
+}

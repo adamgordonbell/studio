@@ -12,7 +12,7 @@ import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, clearsNotch } from "../notch-gate.js";
 import type { EndWord } from "./build-clip.js";
 import {
   dipAfter, EDGE_MIN_MOVE, EDGE_QUIET_DB, effReach, firstAfter, keptTrack, levelsOf, LOUD_FLOOR, MAX_EXPAND, maxWinDb,
-  nearestTile, nextSpeechOnset, onsetWithin, quietAfter, SEL_INT, silentUntil,
+  nearestTile, nextSpeechOnset, onsetWithin, quietAfter, SEL_INT, silentUntil, SAME_TIME, TEXT_SLACK,
   type Edge, type EdgeState, type Stage,
 } from "./edge-sound.js";
 
@@ -73,7 +73,7 @@ function trail(s: EdgeState, { word: w, sound }: EndEdge): EdgeState {
 /** Never past the start of the recording's next word, whoever says it: that word would play (the
  *  "yeah" edge echo). Not when the transcript has it start inside the kept word. */
 function guard(s: EdgeState, { word: w }: EndEdge): EdgeState {
-  return w.nextOnset != null && w.nextOnset >= w.end && s.at > w.nextOnset ? { ...s, at: w.nextOnset } : s;
+  return w.nextOnset != null && w.nextOnset >= w.end - SAME_TIME && s.at > w.nextOnset ? { ...s, at: w.nextOnset } : s;
 }
 
 /**
@@ -168,6 +168,12 @@ function nextSound(s: EdgeState, { word: w, own, others }: EndEdge): EdgeState {
   return to < end - EDGE_MIN_MOVE ? { ...s, at: to } : s;
 }
 
+/** Not before the word's middle in the transcript (start-edge.ts `saysWord`, mirrored). */
+function saysWord(s: EdgeState, { word: w }: EndEdge): EdgeState {
+  const middle = (w.onset + w.end) / 2;
+  return s.at < middle + TEXT_SLACK ? { ...s, at: middle + TEXT_SLACK } : s;
+}
+
 /** The stages of an end, in order; each reads the edge the ones before it left. */
 export const END_STAGES = [
   // The kept word's own end. First: every later stage moves from it.
@@ -188,7 +194,9 @@ export const END_STAGES = [
   { name: "slide", place: slide },
   // Out through the pause at that breath. After `slide`, and only when it fired.
   { name: "refill", place: refill },
-  // Back before another track's sound. Last, as any carry can run into one; only when no slide fired,
-  // whose breath was chosen.
+  // Back before another track's sound. After every carry, as any can run into one; only when no slide
+  // fired, whose breath was chosen.
   { name: "next-sound", place: nextSound },
+  // On to have the word in the clip's text. After every stage that goes back.
+  { name: "says-word", place: saysWord },
 ] as const satisfies readonly Stage<EndWord>[];

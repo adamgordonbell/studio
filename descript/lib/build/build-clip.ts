@@ -16,6 +16,7 @@ import type { CardBoundarySpec, MarkerSpec, RecordingSpec, TextSpec } from "../s
 export interface StartWord {
   speaker?: string;
   onset: number;
+  end: number;
   /** End of the word before it in the recording: a start placed earlier than this would play that word. */
   prevEnd: number | null;
 }

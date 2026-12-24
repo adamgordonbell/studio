@@ -91,6 +91,17 @@ export async function main(): Promise<void> {
     process.exit(EXIT.error);
   }
   const notes = [...pullNotes(r), ...guessNotes(r.guessed)];
+  /** May this draft be written? A line that was no cut before the pull may not be on tape yet, and does not
+   *  stop it: only what the pull made no cut does. */
+  const judge = (text: string, saidInDraft: number[]) => {
+    const apart = (b: string) => b.replace(/^\s*line \d+ /, "");
+    const own = new Set(legalCut(draft, sources, r.saidInDraft).bad.map(apart));
+    const judged = legalCut(text, sources, saidInDraft);
+    const bad = judged.bad.filter((b) => !own.has(apart(b)));
+    const names = { draft: rel(pair.draft), transcript: ptr.sources.map((s) => rel(s.transcript ?? "")).join(" and ") };
+    if (judged.bad.length && !bad.length) return { write: true, exit: 0, message: `Written. ${judged.bad.length} piece(s) of the draft are not on its transcripts, as before: \`descript check --offline\` lists them.` };
+    return pullDecision({ ...judged, ok: !bad.length, bad }, "force" in options, names);
+  };
   if (r.draft === draft) {
     writeRecord(ptr, pair.name, draft);
     if ("quiet-in-step" in options && inStep(r)) return;
@@ -125,18 +136,13 @@ export async function main(): Promise<void> {
     }
     if (s.draft !== draft) {
       const { saidInDraft } = await pullComposition(structuredClone(doc), sources, pair.name, s.draft);
-      // a line the writer has put in may not be on tape yet: only what the pull made no cut stops it
-      const apart = (bad: string) => bad.replace(/^\s*line \d+ /, "");
-      const own = new Set(legalCut(draft, sources, r.saidInDraft).bad.map(apart));
-      const judged = legalCut(s.draft, sources, saidInDraft);
-      const bad = judged.bad.filter((b) => !own.has(apart(b)));
-      const d = pullDecision({ ...judged, ok: !bad.length, bad }, false, { draft: rel(pair.draft), transcript: ptr.sources.map((x) => rel(x.transcript ?? "")).join(" and ") });
+      const d = judge(s.draft, saidInDraft);
       if (!d.write) {
         console.error(`\n${d.message}`);
         process.exit(d.exit);
       }
       fs.writeFileSync(pair.draft, s.draft);
-      console.log(`\nWritten.${judged.bad.length ? ` ${judged.bad.length} piece(s) of the draft are not on its transcripts, as before: \`descript check --offline\` lists them.` : ""}`);
+      console.log(`\n${d.message}`);
     }
     writeRecord(ptr, pair.name, s.played);
     return;
@@ -166,8 +172,7 @@ export async function main(): Promise<void> {
   }
   // Judge the result before it replaces the draft: a moved or repeated clip can come out as a
   // line the draft format has no legal way to write, and the draft on disk is the only copy.
-  const v = legalCut(r.draft, sources, r.saidInDraft);
-  const d = pullDecision(v, "force" in options, { draft: rel(pair.draft), transcript: ptr.sources.map((s) => rel(s.transcript ?? "")).join(" and ") });
+  const d = judge(r.draft, r.saidInDraft);
   if (d.write) {
     fs.writeFileSync(pair.draft, r.draft);
     writeRecord(ptr, pair.name, r.draft);

@@ -33,14 +33,17 @@ vi.mock("../lib/store/project-store.js", () => ({
 }));
 
 import { applyDraft } from "../cli/comp-roundtrip.js";
-import { writePlayedWords } from "../cli/build-project.js";
+import { recordBuilt } from "../cli/build-project.js";
+import { compositionRow, formatCheck } from "../cli/check-rows.js";
 import { main as pullDraft } from "../cli/pull-draft.js";
 import { listCompTaus, findComp } from "../lib/comp-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { appliedPlan, clipsListed, handCuts, lineOfOneClip, namesCut, withoutLine } from "../lib/episode/live-walk.js";
+import { appliedPlan, clipsListed, handCuts, lineOfOneClip, namesCut, withoutLine, wordsOff } from "../lib/episode/live-walk.js";
 import { readRecord, RECORDS, writeRecord } from "../lib/episode/step-record.js";
+import { countWords } from "../lib/episode/step-words.js";
 import type { DescriptDocument } from "../lib/types.js";
-import { build, COMP, cutClip, episode125, type Episode } from "./episode-walk-harness.js";
+import { interrupted } from "./episode-shapes.js";
+import { build, COMP, cutClip, episode125, pull, type Episode } from "./episode-walk-harness.js";
 
 let ep: Episode, dir: string;
 const argv = process.argv;
@@ -166,16 +169,47 @@ describe("pull", () => {
   });
 });
 
-it("a build is recorded as what it plays: a line it did not place is the draft's, and no cut", async () => {
-  const waiting = `${ep.draft}\nWords nobody has recorded yet at all.\n`;
-  fs.writeFileSync(draftFile(), waiting);
-  const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  await writePlayedWords(path.join(dir, "data.toml"), COMP, h.doc as DescriptDocument, waiting);
-  log.mockRestore();
-  expect([readRecord(at(), COMP)?.trimEnd(), draft()]).toEqual([ep.draft.trimEnd(), waiting]);
-  const r = await run("apply");
-  expect([r.code, handCuts(r.out)]).toEqual([1, []]);
-  expect(r.out).toContain("1 line(s) found nowhere on the tape");
+describe("after a build", () => {
+  const built = (doc: DescriptDocument, text: string, part = false) => recordBuilt(path.join(dir, "data.toml"), COMP, doc, text, part);
+  const WAITING = "Words nobody has recorded yet at all.";
+
+  it("that plays what the draft says: nothing is told", async () => {
+    expect(await built(ep.doc, ep.draft)).toEqual([]);
+    expect(readRecord(at(), COMP)).toBe(ep.draft);
+  });
+
+  it("that plays words the draft does not have: they are told, check fails on as many, apply waits for the pull, and a plain pull brings the draft into line", async () => {
+    const said = "far too good and mature an and too good a lead to let that happen.", odd = await interrupted();
+    const b = await build({ ...odd, draft: `# One\n\n> Gwyn: ${said}\n\n${WAITING}\n` });
+    h.doc = b.doc;
+    fs.writeFileSync(draftFile(), b.draft);
+    b.sources.forEach((s, i) => fs.writeFileSync(path.join(dir, `t${i}.md`), s.transcript));
+
+    const told = (await built(b.doc, b.draft)).join("\n");
+    expect(told).toContain('1 line(s) of the draft are not what "draft6" plays, 1 word(s): 1 said by the other speaker inside a line\n   line 3: + "engineer" (the other speaker)');
+    expect(told).toContain("`descript pull ");
+    expect([draft(), readRecord(at(), COMP)]).toEqual([b.draft, b.draft]);
+    const facts = { comp: COMP, draft: "draft6.md", inProject: [COMP], missing: [], fix: "" };
+    const row = compositionRow({ ...facts, pull: await pull(b) });
+    expect([row.verdict, wordsOff(told.trimStart()), wordsOff(formatCheck([row], []).join("\n"))]).toEqual(["fail", 1, 1]);
+
+    const waits = await run("apply", "--apply");
+    expect(waits.code).toBe(1);
+    expect(waits.out).toMatch(/plays what draft6\.md does not say, by its build or an edit since[^]*added "Adam: engineer[^]*descript pull/);
+    const p = await run("pull");
+    expect([p.code, draft()]).toEqual([0, `# One\n\n> Gwyn: far too good and mature an\n\n> Adam: engineer\n\n> Gwyn: and too good a lead to let that happen.\n\n${WAITING}\n`]);
+    expect(p.out).toContain("1 piece(s) of the draft are not on its transcripts, as before");
+    const now = await pull({ ...b, draft: draft() });
+    expect([now.changes, countWords(now.places)]).toEqual([[], ""]);
+  });
+
+  it("of a part of the draft (--limit): what it plays is on record, so a pull does not cut the rest", async () => {
+    const more = ep.draft.replace(/\n*$/, `\n\n${NEW}\n`);
+    fs.writeFileSync(draftFile(), more);
+    expect(await built(ep.doc, more, true)).toEqual([]);
+    expect(readRecord(at(), COMP)).toBe(ep.draft);
+    expect([(await run("pull")).code, draft()]).toEqual([0, more]);
+  });
 });
 
 it("no record: none there, another project's, another composition's by a like name, or one that cannot be read", () => {

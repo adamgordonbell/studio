@@ -20,7 +20,7 @@ import { resolveOverlaps } from "../build/overlap.js";
 import { placeLines } from "../build/place-lines.js";
 import { routeWords, type RouteWords } from "../build/route-words.js";
 import type { Unplaced } from "../build/unplaced.js";
-import type { ScriptSegment } from "../script.js";
+import { UNLABELLED, type ScriptSegment } from "../script.js";
 import { asSpeakerId, matchEnd, type AlignmentWord, type SpeakerRoute } from "../types.js";
 import { alignDraft } from "./comp-to-draft.js";
 import type { LineReader } from "./sources.js";
@@ -61,7 +61,7 @@ function voices(tape: Tape): Voices {
       });
       for (const [spk, count] of ids) {
         const voice = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
-        const route: SpeakerRoute = { sequenceName: seq.transcript.name ?? "sequence", mediaRefId: seq.mediaRef.id, alignment: seq.alignment as AlignmentWord<RefT>[], chunks: [], confidence: 1, ...(voice ? { speakerId: asSpeakerId(voice) } : {}) };
+        const route: SpeakerRoute = { sequenceName: seq.transcript.name ?? "sequence", mediaRefId: seq.mediaRef.id, alignment: seq.alignment as AlignmentWord<RefT>[], chunks: [], confidence: 1, ...(voice ? { speakerId: asSpeakerId(voice) } : {}), ...(spk === UNLABELLED ? { oneVoice: true } : {}) };
         sourceOf.set(route, source);
         pushTo(routes, spk, route);
       }

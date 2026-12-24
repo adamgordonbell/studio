@@ -41,7 +41,7 @@ import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import {
   addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
   fixWords, handCuts, headingChanges, clipsListed, interviewEdits, lastLines, lineKinds, lineOfOneClip, namesCut, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
-  STAGES, stagesBetween, timesSaid, TRANSCRIPT, withoutLine, withoutSecrets, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
+  STAGES, stagesBetween, timesSaid, TRANSCRIPT, withoutLine, withoutSecrets, wordsOff, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
 } from "../lib/episode/live-walk.js";
 import { onlyPins } from "../lib/episode/three-way.js";
 import type { ProjectInfo } from "../lib/types.js";
@@ -59,6 +59,8 @@ const minutesFor = (stage: StageName): number => STAGES.find((s) => s.name === s
 /** What the walk has to remember between stages, in the episode folder, so that a kept one can go on. */
 interface Memory {
   interview?: string;
+  /** how many words the build said it plays otherwise than the draft */
+  off?: number;
   cut?: Cut;
   /** the draft as each stage that edits it found it */
   before?: Partial<Record<StageName, string>>;
@@ -348,20 +350,25 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const ran = await done(w, /^--- Done \(live edit\) ---/m, "build-project.ts", projectOf(w), "--draft", w.draft, "--speakers", speakers);
     const { compositions } = loadEpisodePointers(path.join(w.dir, "data.toml"));
     expect(ran, compositions.length === 1 && compositions[0].draft === w.draft, "the composition and its draft in data.toml");
+    remember(w, { off: wordsOff(ran.out) });
     const placed = /✓ (\d+) placed with audio/.exec(ran.out)?.[1] ?? "?";
     return `composition "${compositions[0].name}", ${placed} quotes placed`;
   },
 
   async "in-step"(w) {
-    // the draft differs from the tape where the build could not follow it, and nothing has been cut by
-    // ear, so a pull asks for --force; exit 1 is then the draft written though it is no clean cut
-    const pulled = await run(w, "pull-draft.ts", w.dir, "--force");
-    expect(pulled, pulled.code === 0 || (pulled.code === 1 && /^Written \(--force\)/m.test(pulled.out)), "the draft in step, or written");
+    // straight after the build: what it said it plays otherwise than the draft is what check fails on
+    const { off } = memory(w);
+    if (off === undefined) throw new StageFailed("what the build said of its words is not known: run build first");
+    const first = await run(w, "check-episode.ts", w.dir), { broken } = checkHolds(first);
+    const link = broken.some((l) => l.startsWith("composition = draft"));
+    expect(first, (link || !off) && wordsOff(first.out) === off, off ? `check to fail on the ${off} word(s) the build named` : "check to name no word, as the build named none");
+    if (off) expect(first, /^FAIL {2}composition = draft .*`descript pull` puts it right/m.test(first.out), "check to name pull");
+    const pulled = await done(w, undefined, "pull-draft.ts", w.dir);
     const held = await check(w);
     await done(w, IN_STEP, "pull-draft.ts", w.dir);
     await done(w, IN_STEP, "comp-roundtrip.ts", "apply", w.dir);
     const lines = /: (\d+) line\(s\) and \d+ heading\(s\) changed to follow/.exec(pulled.out)?.[1] ?? "0";
-    return `the pull changed ${lines} line(s); ${held}`;
+    return `check failed on ${off} word(s), as the build said; the pull changed ${lines} line(s); ${held}`;
   },
 
   async "cut-narration"(w) {

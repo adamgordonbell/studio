@@ -66,6 +66,7 @@ describe("the stages of an end", () => {
     guard: [
       { is: "back to the next word's start", from: at(3), word: { nextOnset: 2.5 }, to: 2.5 },
       { is: "not into the kept word", from: at(3), word: { nextOnset: 1.4 }, to: 3 },
+      { is: "to a next word at the very end of this one, whichever way the two times were rounded", from: at(3), word: { nextOnset: 1.5 - 2e-15 }, to: 1.5 },
     ],
     retreat: [
       { is: "back to the quiet between the words", from: at(1.7), word: { nextOnset: 1.7 }, sam: { level: level([1.3, 1.52], [1.65, 2]) }, to: [1.52, 1.66] },
@@ -88,13 +89,17 @@ describe("the stages of an end", () => {
       { is: "stays when the kept speaker sounds again first", from: at(2.4), sam: { level: level([1.3, 1.55], [1.8, 1.9]) }, pat: { level: level([2.1, 2.5]) }, to: 2.4 },
       { is: "leaves an edge the slide placed", from: { ...at(2.4), slid: { from: 1.5, to: 2.4 } }, sam: { level: level([1.3, 1.55]) }, pat: { level: level([2.1, 2.5]) }, to: 2.4 },
     ],
+    "says-word": [
+      { is: "on to the middle of the word", from: at(1.35), to: 1.401 },
+      { is: "stays when it is past that", from: at(1.45), to: 1.45 },
+    ],
   };
   for (const stage of END_STAGES) describe(stage.name, () => it.each(cases[stage.name])("$is", (c) => check(stage, GO, c)));
 });
 
 describe("the stages of a start", () => {
-  /** Sam's "and", from 2. */
-  const AND: StartWord = { speaker: "sam", onset: 2, prevEnd: null };
+  /** Sam's "and", 2–2.2. */
+  const AND: StartWord = { speaker: "sam", onset: 2, end: 2.2, prevEnd: null };
   const cases: Record<(typeof START_STAGES)[number]["name"], Case<StartWord>[]> = {
     word: [
       { is: "the tile's start", from: at(1.9), sam: { words: [{ s: 1.97, e: 2.2 }] }, to: 1.97 },
@@ -119,6 +124,10 @@ describe("the stages of a start", () => {
       { is: "in to the quiet right before the word", from: at(1.5), sam: { level: level([2, 2.2]) }, to: [1.8, 1.96] },
       { is: "stays when what is before is as loud as the word", from: at(1.5), sam: { level: level([1.6, 1.7], [2, 2.2]) }, to: 1.5 },
       { is: "with tiles, stays when none of them is noise", from: at(1.5), sam: { level: level([2, 2.2]), words: [{ s: 2, e: 2.2 }] }, to: 1.5 },
+    ],
+    "says-word": [
+      { is: "back to the middle of the word", from: at(2.15), to: 2.099 },
+      { is: "stays when it is before that", from: at(2.05), to: 2.05 },
     ],
   };
   for (const stage of START_STAGES) describe(stage.name, () => it.each(cases[stage.name])("$is", (c) => check(stage, AND, c)));

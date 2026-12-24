@@ -266,7 +266,7 @@ miss | not-found | - | - | - | narrator | If you want to support the show and he
 kept | exact | 2092.680 | 2095.650 | - | narrator | Until next time, thank you so much for l
 
 ## clips: labels
-sha edits e1c71157f0815e54
+sha edits c17790f05c351e14
 sha assembly 0142f57319b7f6cb
 markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168 175 195 198 206
 1 | 1 127.857 136.368
@@ -484,8 +484,8 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 285 | 1 2092.680 2097.650
 
 ## clips: level
-sha edits b60084fc9adb0123
-sha assembly 69315cef88285f05
+sha edits fa31547b0cb1963a
+sha assembly fe389e268e1cfdb4
 markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168 175 195 198 206
 1 | 1 127.890 136.130
 2 | text Have you ever felt like you ju
@@ -516,7 +516,7 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 29 | 0 1835.355 1855.370
 30 | 0 2010.705 2017.965
 31 | 0 2001.010 2005.130
-32 | 0 2018.020 2023.240
+32 | 0 2018.009 2023.240
 34 | 1 2414.520 2422.200
 35+36 | 0 1177.640 1233.560
 37 | text Anthropologocailly interested
@@ -619,7 +619,7 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 166+167 | 0 3091.755 3121.260
 168 | 0 3136.260 3143.770
 170 | text As the business grew, so did J
-171+172 | 0 5929.610 5945.940
+171+172 | 0 5929.590 5945.940
 173 | 0 5972.580 5984.180
 175 | text Oh yeah the heroin. For years,
 176 | text [John] yeah, so I think I was

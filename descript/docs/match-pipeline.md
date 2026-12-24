@@ -31,7 +31,7 @@ Every line without audio, whatever the reason, is in the composition as a **text
 | `unplaced.kind` | From | Log line |
 |---|---|---|
 | `not-found` | the words were not found, and the LLM tier was off (the default) | `[MISS]` |
-| `joined` | the line's words are on tape in 2-4 separate stretches: the reason says where each is and after which words to add `...` (`joined-line.ts`; never placed as one) | `[MISS]` / `[SCRIPT]` |
+| `joined` | the line's words are on tape in 2-4 separate stretches, with other words of its speaker between them: the reason says where each is and after which words to add `...` (`joined-line.ts`; never placed as one) | `[MISS]` / `[SCRIPT]` |
 | `no-mapping` | the speaker has no recording | `[MISS]` |
 | `unlocatable` | the LLM's passages are not in the alignment (`reason: "miss"`) | `[MISS]` |
 | `low-confidence` | a match below `LOW_CONFIDENCE` | `[MISS]` |
@@ -49,6 +49,7 @@ A line `--skip-narration` leaves as text is not in the list: it was asked for.
 | How it was found (`MatchPath`) | A copy when | What may be made of it |
 |---|---|---|
 | `exact` | every word as written, in one run (case and punctuation aside; whole words: "experiment" is not in "experiments") | as good as any |
+| `exact`, of several passages | every word as written and in a row for its speaker, with the other speaker's turn over 3 s or a silence over 15 s among them (`brokenPlaces`), when the line is said nowhere in one go. A clip each side, and nothing between them plays | as good as any |
 | `glued-words` | the letters are the same and only the word breaks differ: `tictactoe`, `stand up` | as good as any |
 | `extra-words` | every draft word is on tape in order, with at most 20% extra tape words among them (one is always allowed): "so it's [like] this double layer thing" | costs more (`loose`) |
 | `fuzzy` | a word or so differs, in a line long enough for that to leave `FUZZY_THRESHOLD` of its score | costs more (`loose`) |

@@ -55,11 +55,12 @@ export type SpeakerRoutes = ReadonlyMap<string, readonly SpeakerRoute[]>;
  *
  * `oneSpeaker` (`--one-speaker`): a solo recording. The transcriber can still tag stray words as a phantom
  * second speaker (29 of 5,934 words in one solo video), and without them a verbatim line that has one is
- * not found, so the route keeps all of them.
+ * not found, so the route keeps all of them. So does a route of the episode's unlabelled sequence (`oneVoice`):
+ * its transcript is one voice's, and every word of it is a legal cut.
  */
 export function routeAlignment(route: SpeakerRoute, oneSpeaker?: boolean): AlignmentWord<RefT>[] {
   const { speakerId, alignment } = route;
-  return splitHyphenatedWords(speakerId && !oneSpeaker ? alignment.filter((w) => w.speaker?.speakerId === speakerId) : alignment);
+  return splitHyphenatedWords(speakerId && !oneSpeaker && !route.oneVoice ? alignment.filter((w) => w.speaker?.speakerId === speakerId) : alignment);
 }
 
 /**

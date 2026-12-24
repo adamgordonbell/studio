@@ -151,7 +151,7 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
 }
 
 /** The route's words that are its speaker's: a combined sequence's alignment has everyone's. */
-const ownWords = ({ alignment, speakerId }: SpeakerRoute) => (speakerId ? alignment.filter((w) => w.speaker?.speakerId === speakerId) : alignment);
+const ownWords = ({ alignment, speakerId, oneVoice }: SpeakerRoute) => (speakerId && !oneVoice ? alignment.filter((w) => w.speaker?.speakerId === speakerId) : alignment);
 
 /**
  * Run the rules over every placed line and return the outcomes they make: a dropped line keeps what

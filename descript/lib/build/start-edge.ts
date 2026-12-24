@@ -11,7 +11,7 @@ import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, clearsNotch } from "../notch-gate.js";
 import type { StartWord } from "./build-clip.js";
 import {
   EDGE_MIN_MOVE, effReach, keptTrack, levelsOf, LOUD_FLOOR, MAX_EXPAND, maxWinDb, nearestTile, onsetWithin,
-  quietBefore, SEL_INT,
+  quietBefore, SAME_TIME, SEL_INT, TEXT_SLACK,
   type Edge, type EdgeState, type Stage,
 } from "./edge-sound.js";
 
@@ -39,7 +39,7 @@ function word(s: EdgeState, { word: w, own, sound }: StartEdge): EdgeState {
 /** Never before the end of the recording's word before it: that word would play (the "games" edge
  *  echo), after a tile picked wrong or a level walk gone too far. */
 function guard(s: EdgeState, { word: w }: StartEdge): EdgeState {
-  return w.prevEnd != null && w.prevEnd <= w.onset && s.at < w.prevEnd ? { ...s, at: w.prevEnd } : s;
+  return w.prevEnd != null && w.prevEnd <= w.onset + SAME_TIME && s.at < w.prevEnd ? { ...s, at: w.prevEnd } : s;
 }
 
 /** While the start is loud on the kept track, step in to the nearest quiet point before the word
@@ -97,6 +97,13 @@ function atWord(s: EdgeState, { word: w, own, sound }: StartEdge): EdgeState {
   return s;
 }
 
+/** Not past the word's middle in the transcript, wherever its sound is: a clip's text is the words whose
+ *  middle it plays, so the word would be heard and the composition would not say it. */
+function saysWord(s: EdgeState, { word: w }: StartEdge): EdgeState {
+  const middle = (w.onset + w.end) / 2;
+  return s.at > middle - TEXT_SLACK ? { ...s, at: middle - TEXT_SLACK } : s;
+}
+
 /** The stages of a start, in order; each reads the edge the ones before it left. */
 export const START_STAGES = [
   // The kept word's own start. First: every later stage moves from it.
@@ -108,7 +115,9 @@ export const START_STAGES = [
   { name: "retreat", place: retreat },
   // Back to a breath, when that left it loud. After `guard`, and keeps the word before out itself.
   { name: "slide", place: slide },
-  // In to the word, off noise before it. Last, and unlike an end's last stage it also undoes a slide:
+  // In to the word, off noise before it. After `slide`, and unlike `next-sound` at an end it also undoes a slide:
   // the breath a start slid back to can be that noise.
   { name: "at-word", place: atWord },
+  // Back to have the word in the clip's text. After every stage that goes in.
+  { name: "says-word", place: saysWord },
 ] as const satisfies readonly Stage<StartWord>[];

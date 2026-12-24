@@ -1,4 +1,6 @@
 /** What `descript check` says of each link, and its exit code (cli/check-rows.ts). */
+import { wordsOff } from "../lib/episode/live-walk.js";
+import type { WordPlace } from "../lib/episode/step-words.js";
 import { describe, expect, it } from "vitest";
 import type { Missing } from "../lib/lint/inputs.js";
 import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
@@ -83,6 +85,13 @@ describe("compositionRow", () => {
   });
   it("shows a differing line both ways", () => {
     expect(compositionRow({ ...facts, pull: { ...pulled, changes } }).lines).toEqual(["  line 4", "    draft: old", "    plays: new", "    plays: er"]);
+  });
+  it("counts the words that differ, by what they are, as the live walk reads them", () => {
+    const places: WordPlace[] = [{ line: 4, kind: "other speaker", draft: "", plays: "yeah no", words: 2 }, { line: 4, kind: "not played", draft: "i", plays: "", words: 1 }];
+    const r = compositionRow({ ...facts, pull: { ...pulled, changes, places } });
+    expect(r.detail).toBe('"d1" ↔ d1.md: 1 line(s) where the draft and the composition differ, 3 word(s): 2 said by the other speaker inside a line, 1 in the draft and not played (`descript pull --dry-run` shows them). FIX');
+    expect(wordsOff(formatCheck([row("ok", "draft legal", "x"), r], []).join("\n"))).toBe(3);
+    expect(wordsOff(formatCheck([compositionRow({ ...facts, pull: pulled })], []).join("\n"))).toBe(0);
   });
 });
 

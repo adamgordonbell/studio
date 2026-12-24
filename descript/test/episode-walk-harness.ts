@@ -8,6 +8,7 @@ import { expect } from "vitest";
 import { pushVerdict } from "../cli/comp-roundtrip.js";
 import { buildComposition } from "../lib/build/build-composition-edits.js";
 import { locateSegments } from "../lib/build/build-composition.js";
+import type { EdgeInputs } from "../lib/build/edge-inputs.js";
 import { buildSegments, draftModel } from "../lib/build/draft-model.js";
 import { twinCopies } from "../lib/comp-roundtrip/across.js";
 import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
@@ -110,8 +111,8 @@ export function takeNarrationOut(doc: DescriptDocument): (doc: DescriptDocument)
 
 const VOICES = new Map([["adam", "Adam"], ["gwyn", "Gwyn"], ["narrator", "Adam narration"]]);
 
-/** `descript build --replace`, offline: the speakers given, no model asked, edges from the words. */
-export async function build(ep: Episode): Promise<Episode> {
+/** `descript build --replace`, offline: the speakers given, no model asked, edges from the words, or from `edges`. */
+export async function build(ep: Episode, edges: EdgeInputs = {}): Promise<Episode> {
   const project = resolveProject(structuredClone(ep.doc));
   // the composition being replaced is no evidence of which takes were struck
   const old = project.doc.compositions.filter((c) => c.name === COMP);
@@ -120,7 +121,7 @@ export async function build(ep: Episode): Promise<Episode> {
   const refOf = (s: Source) => pickSequence(base, s.sequence).mediaRef.id, bare = unlabelledSource(ep.sources);
   const episode = { refs: new Set(ep.sources.map(refOf)), ...(bare ? { unlabelled: refOf(bare) } : {}) };
   const located = await quiet(() => locateSegments(segments, base.sequences, base.tracks, base.compositions, base.voiceMap, new Map([...(ep.voices ?? VOICES)].filter(([, v]) => base.voiceMap.voices.some((x) => x.name === v))), { episode }));
-  const { edit } = await quiet(() => buildComposition(segments, located, base, COMP));
+  const { edit } = await quiet(() => buildComposition(segments, located, base, COMP, { edges }));
   return { ...ep, doc: applyEdits(base, [edit]).doc };
 }
 

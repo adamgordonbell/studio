@@ -317,7 +317,7 @@ describe("locateSegments: a line that joins separate stretches of tape", () => {
   it("names every join, and a stretch said twice where it comes after the one before", async () => {
     const { report } = await locate(
       `> Sam: ${FIRST} ${SECOND} and it was loud`,
-      recording(say("sam", 5, SECOND), say("sam", 10, FIRST), say("sam", 40, SECOND), say("sam", 90, "and it was loud")),
+      recording(say("sam", 5, SECOND), say("sam", 10, FIRST), say("sam", 13, "which was slow"), say("sam", 40, SECOND), say("sam", 90, "and it was loud")),
     );
     expect(why(report)).toEqual([
       "joins 3 stretches — add `...` after 'with one small server' and after 'bought a second one' (0:10.00-0:12.40 + 0:40.00-0:42.40 + 1:30.00-1:31.60)",
@@ -335,9 +335,26 @@ describe("locateSegments: a line that joins separate stretches of tape", () => {
   it("is only said of a line whose every word is in a stretch of three or more", async () => {
     const { report } = await locate(
       `> Sam: ${FIRST} and everyone cheered\n\n> Sam: ${FIRST} right`,
-      recording(say("sam", 10, FIRST), say("sam", 40, "right and everyone left")),
+      recording(say("sam", 10, FIRST), say("sam", 13, "which was slow"), say("sam", 40, "right and everyone left")),
     );
     expect(why(report)).toEqual([NOT_FOUND, NOT_FOUND]);
+  });
+});
+
+describe("locateSegments: a line of its speaker's words in a row, that the tape breaks off inside", () => {
+  const FIRST = "we started with one small server", SECOND = "then we bought a second one";
+
+  it.each([
+    ["the other speaker's turn", recording(say("sam", 10, FIRST), say("pat", 13, "and how did that go for you in the end"), say("sam", 40, SECOND))],
+    ["a long silence", recording(say("sam", 10, FIRST), say("sam", 40, SECOND))],
+  ])("%s: is placed, a passage each side, and nothing between them plays", async (_, tape) => {
+    const { lines } = await locate(`> Sam: ${FIRST}, ${SECOND}`, tape);
+    expect(lines).toEqual([[[10, 12.4], [40, 42.4]]]);
+  });
+
+  it("is placed where it is said in one go, when it is", async () => {
+    const { lines } = await locate(`> Sam: ${FIRST}, ${SECOND}`, recording(say("sam", 10, FIRST), say("sam", 40, SECOND), say("sam", 90, `${FIRST} ${SECOND}`)));
+    expect(lines).toEqual([[[90, 94.8]]]);
   });
 });
 
@@ -493,6 +510,16 @@ describe("locateSegments: one speaker, in two recordings", () => {
   it("an episode that names an unlabelled sequence: bare lines are looked for in it alone, labelled ones in the rest", async () => {
     const episode = { refs: new Set(["talk", "read"]), unlabelled: "read" };
     expect(await places("right you are\n\n> Sam: right you are\n\n> Sam: this story starts in a basement", episode)).toEqual(["read 17", "talk 17", "unplaced"]);
+  });
+  it("a bare line runs over words of the unlabelled sequence that are under another voice; a labelled one does not", async () => {
+    const tape = sequence(recording(say("sam", 5, "this story starts"), say("pat", 6.2, "in a damp"), say("sam", 7.4, "basement")), "read");
+    const placed = async (draft: string, unlabelled: string) => {
+      const segments = buildSegments(draft);
+      const { outcomes } = await locateSegments(segments, [tape], [], [], VOICES, new Map([["narrator", "sam"], ["sam", "sam"]]), { episode: { refs: new Set(["read"]), unlabelled } });
+      return outcomes.get(segments[0])?.kind;
+    };
+    expect(await placed("this story starts in a damp basement", "read")).toBe("placed");
+    expect(await placed("> Sam: this story starts in a damp basement", "read")).toBe("unplaced");
   });
   it("two voices of the same name are one person", async () => {
     const twins = { ...VOICES, voices: [...VOICES.voices, { id: "id-sam2", name: "sam" }] } as ResolvedVoiceMap;

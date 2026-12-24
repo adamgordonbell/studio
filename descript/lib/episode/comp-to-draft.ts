@@ -38,6 +38,7 @@ import { HESITATIONS } from "../filler-detect.js";
 import { diffLines } from "../text/word-diff.js";
 import { placeDraft, spliceLine, textOf, type LinePart, type Piece, type PlacedDraft } from "./sync-text.js";
 import { labelledLines, type LineReader } from "./sources.js";
+import { kindOf, type WordPlace } from "./step-words.js";
 import { leavesLine, tapeOf, wordsIn, type SeqWord, type Tape } from "./tape.js";
 import { wordKeys } from "../word-key.js";
 import { mustGet, pushTo } from "../maps.js";
@@ -62,6 +63,8 @@ export interface PullResult {
   changes: PullChange[];
   /** differences left alone: only fillers missing from the composition */
   fillersLeft: number;
+  /** the words of the other differences, a place each */
+  places: WordPlace[];
 }
 
 /** One word a draft says. `tok` is the tape word it is, known once it is matched to a played word. */
@@ -91,11 +94,26 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
   return patchDraft(tape, draft, clips.flatMap((c) => wordsIn(tape, tape.sources[0], c.s0, c.s1)), labelledLines, fillers);
 }
 
+/** One difference as `check` and `build` tell it: `gone` of the draft's, `added` of the tape's, between two words both have. */
+function placeOf(tr: Tape, gone: readonly DTok[], added: readonly number[], prev: DTok | undefined, next: DTok | undefined): WordPlace {
+  const words = (norms: readonly string[]) => norms.join(" ");
+  // words that run straight into the next line's are that line's
+  const leads = next && added[0] === next.tok - added.length && tr.toks[added[0]].turn === tr.toks[next.tok].turn;
+  const on = gone[0] ?? (leads ? next : prev ?? next);
+  return {
+    line: on ? on.piece.line + 1 : 1,
+    kind: kindOf(gone.length, added.map((t) => tr.toks[t].spk), [prev?.piece.spk, next?.piece.spk]),
+    draft: words(gone.map((d) => d.norm)),
+    plays: words(added.map((t) => tr.toks[t].norm)),
+    words: Math.max(gone.length, added.length),
+  };
+}
+
 /** The draft patched to say `played`: tape words (indexes into `tr.toks`) in playing order. `read`
  *  says which of its lines are tape. */
 export function patchDraft(tr: Tape, draft: string, played: readonly number[], read: LineReader, fillers: ReadonlySet<string> = new Set()): PullResult {
   const placed = placeDraft(tr, draft, read);
-  const result: PullResult = { draft, differences: 0, changes: [], fillersLeft: 0 };
+  const result: PullResult = { draft, differences: 0, changes: [], fillersLeft: 0, places: [] };
   const { said, hunks } = alignDraft(tr, placed, played);
   const lineOf = new Map<number, DTok[]>();
   for (const d of said) pushTo(lineOf, d.piece.line, d);
@@ -118,6 +136,7 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
       });
       continue;
     }
+    result.places.push(placeOf(tr, gone, added, said[h.a0 - 1], said[h.a1]));
     for (const d of gone) d.removed = true;
     if (!added.length) continue;
     // New words belong with the draft word they sit against in the transcript: the tail of
@@ -220,14 +239,6 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
   result.draft = out.join("\n");
   return result;
 }
-
-/** The changes that take words out of the draft, rather than only add some a composition plays. */
-export const takesWords = (r: PullResult): PullChange[] =>
-  r.changes.filter(({ before, after }) => {
-    const left = wordKeys(after.join(" "));
-    let from = 0;
-    return wordKeys(before).some((w) => (from = left.indexOf(w, from) + 1) === 0);
-  });
 
 /** Do the changes only say which place a line means? A `{@t}` added, changed or taken off a line
  *  whose words stay as they are takes nothing a writer put in the draft. */

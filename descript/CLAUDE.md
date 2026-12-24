@@ -140,6 +140,7 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 | After touching the edit engine, the share path or resolve reuse | also `npm run test:heavy` |
 
 - `test:changed` follows imports, so it cannot see everything (a fixture, a JSON file: it says so). It never replaces the full run.
+- The random walks (`npm run test:fuzz`) are exploratory and are no gate: run them after touching build, apply, pull, sync or the roll-up, with `FUZZ_SEEDS` and `FUZZ_STEPS` for more of them.
 - What each tier holds is in `scripts/test-tiers.ts`. The exactness and roundtrip tests (`test:exact`) and the save gate's guard the document: don't loosen them to save time.
 - Some default-tier files run on a slice of the ui-edit episode and on all of it under `RUN_EXACT` (`SLICED_TESTS` in `scripts/test-tiers.ts`, `test/ui-edit-slice.ts`). A new test that needs no whole episode goes there (`tierEdit()`). `describe.each(EPISODES)` runs every case on the slice and only the ones length matters to on the whole episode (`on.sliceOnly` for the rest).
 - A fixture several tests use is loaded once (`backup()` / `uiEdit()` in `test/exact-fixtures.ts`), never in each test, and never changed: `structuredClone` first.

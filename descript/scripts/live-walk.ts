@@ -214,7 +214,7 @@ async function main(): Promise<void> {
       if (held) say(`\nseed ${asked.seed}, ${asked.steps} step(s)`);
       for (let n = 0; held && n < asked.steps; n++) {
         held = await stage(w, "fuzz", fuzzStep(asked.seed, n));
-        if (!held) say(`      to walk this step again with no Descript:\n      FUZZ_KEPT=${keptIn(w, n)} RUN_EXACT=1 npx vitest run test/live-walk-fuzz.test.ts`);
+        if (!held) say(`      to walk this step again with no Descript:\n      FUZZ_KEPT=${keptIn(w, n)} RUN_FUZZ=1 npx vitest run test/live-walk-fuzz.test.ts`);
       }
     }
   } finally {

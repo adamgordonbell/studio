@@ -211,8 +211,8 @@ The same stages and the same steps run with no Descript, on episode 125, against
 
 ```bash
 RUN_EXACT=1 npx vitest run test/live-walk-offline.test.ts                             # every stage
-FUZZ_SEEDS=0-40 FUZZ_STEPS=4 RUN_EXACT=1 npx vitest run test/live-walk-fuzz.test.ts    # more seeds
-FUZZ_KEPT=<episode>/fuzz/<step> RUN_EXACT=1 npx vitest run test/live-walk-fuzz.test.ts # a step of a live walk again
+FUZZ_SEEDS=0-40 FUZZ_STEPS=4 RUN_FUZZ=1 npx vitest run test/live-walk-fuzz.test.ts    # more seeds
+FUZZ_KEPT=<episode>/fuzz/<step> RUN_FUZZ=1 npx vitest run test/live-walk-fuzz.test.ts # a step of a live walk again
 ```
 
 There the sound and the label tiles are made from the transcripts' own words (`test/walk-stand-ins.ts`), so what Descript's server, its sound and the labeller do is seen only live.

@@ -2,7 +2,7 @@
  * `descript live-walk --fuzz`, with no Descript: the steps it makes of a built composition
  * (scripts/live-walk-fuzz.ts), over the offline driver (walk-offline.ts), a few seeds from one build.
  *
- *   FUZZ_SEEDS=0-40 FUZZ_STEPS=4 RUN_EXACT=1 npx vitest run test/live-walk-fuzz.test.ts    more of them (40 is not walked)
+ *   FUZZ_SEEDS=0-40 FUZZ_STEPS=4 RUN_FUZZ=1 npx vitest run test/live-walk-fuzz.test.ts    more of them (40 is not walked)
  *   FUZZ_KEPT=<episode>/fuzz/<step> …                                                      one step of a live walk, as it was kept
  *   WALK_SAY=1 …                                                                           prints each step
  */

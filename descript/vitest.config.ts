@@ -3,7 +3,7 @@ import path from "node:path";
 import { defineConfig, configDefaults } from "vitest/config";
 import { sayNotRun } from "./scripts/test-skipped";
 import { recordTimes } from "./scripts/test-times-record";
-import { EVAL_TESTS, EXACT_TESTS, HEAVY_TESTS, SLICED_TESTS } from "./scripts/test-tiers";
+import { EVAL_TESTS, EXACT_TESTS, FUZZ_TESTS, HEAVY_TESTS, SLICED_TESTS } from "./scripts/test-tiers";
 import { patchesGlobals, testFilesUnder } from "./test/setup/patches-globals";
 import { watchAppliedEdits } from "./test/setup/watch-applied-edits";
 
@@ -16,9 +16,10 @@ import { watchAppliedEdits } from "./test/setup/watch-applied-edits";
 const CORES = Math.max(2, os.availableParallelism() >> 1);
 const ALONE_WORKERS = Math.max(1, CORES >> 2);
 const TEST_DIR = path.join(__dirname, "test");
-const EXACT = !!process.env.RUN_EXACT;
+const FUZZ = !!process.env.RUN_FUZZ;
+const EXACT = !!process.env.RUN_EXACT || FUZZ;
 const split = !process.env.RUN_HEAVY;
-const TIER_FILES = EXACT ? [...EXACT_TESTS, ...SLICED_TESTS] : testFilesUnder(TEST_DIR).map((f) => path.relative(__dirname, f));
+const TIER_FILES = FUZZ ? FUZZ_TESTS : EXACT ? [...EXACT_TESTS, ...SLICED_TESTS] : testFilesUnder(TEST_DIR).map((f) => path.relative(__dirname, f));
 const alone = split ? TIER_FILES.filter((f) => patchesGlobals(path.join(__dirname, f))) : [];
 const SETUP = ["test/setup/no-real-editor.ts", "test/setup/yield-between-tests.ts", "test/setup/shared-docs-unchanged.ts"];
 const RUN = process.env.RUN_HEAVY ? HEAVY_TESTS : EXACT ? TIER_FILES : ["test/**/*.test.ts"];
@@ -27,17 +28,19 @@ const NOT_RUN = [
   ...(process.env.RUN_EVALS ? [] : EVAL_TESTS),
   ...(process.env.RUN_HEAVY ? [] : HEAVY_TESTS),
   ...(process.env.RUN_EXACT ? [] : EXACT_TESTS),
+  ...(FUZZ ? [] : FUZZ_TESTS),
 ];
 
 const OTHER_TIERS = [
   ...(process.env.RUN_EXACT ? [] : [`exact tier (${EXACT_TESTS.length} files, and ${SLICED_TESTS.length} on whole episodes: npm run test:exact)`]),
+  ...(FUZZ ? [] : [`random walks (${FUZZ_TESTS.length}: npm run test:fuzz)`]),
   ...(process.env.RUN_HEAVY ? [] : [`heavy tier (${HEAVY_TESTS.length}: npm run test:heavy)`]),
 ];
 
 export default defineConfig({
   // every run adds its durations to .test-times/ (`npm run test:slow` reads them)
   // and ends with what it did not prove
-  plugins: [sayNotRun(OTHER_TIERS), ...(process.env.RUN_EVALS ? [] : [...(EXACT ? [watchAppliedEdits(__dirname)] : []), recordTimes(process.env.RUN_HEAVY ? "heavy" : process.env.RUN_EXACT ? "exact" : "default")])],
+  plugins: [sayNotRun(OTHER_TIERS), ...(process.env.RUN_EVALS ? [] : [...(EXACT ? [watchAppliedEdits(__dirname)] : []), ...(FUZZ ? [] : [recordTimes(process.env.RUN_HEAVY ? "heavy" : process.env.RUN_EXACT ? "exact" : "default")])])],
   test: {
     // a project adds its own lists to these, so with projects `include` is theirs alone
     include: split ? [] : RUN,
@@ -73,7 +76,7 @@ export default defineConfig({
         }
       : {}),
     // the sliced files' beforeAll hooks build on the whole episode here: ~4 s alone, over the default 10 s under load
-    ...(process.env.RUN_EXACT ? { hookTimeout: 60_000 } : {}),
+    ...(EXACT ? { hookTimeout: 60_000 } : {}),
     ...(process.env.RUN_HEAVY ? { fileParallelism: false, testTimeout: 600_000, hookTimeout: 120_000 } : {}),
   },
 });

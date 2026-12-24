@@ -18,7 +18,8 @@
     "test:budget": "tsx scripts/test-budget.ts",
     "test:evals": "RUN_EVALS=1 npx vitest run",
     "test:heavy": "RUN_HEAVY=1 npx vitest run",
-    "test:exact": "RUN_EXACT=1 npx vitest run"
+    "test:exact": "RUN_EXACT=1 npx vitest run",
+    "test:fuzz": "RUN_FUZZ=1 npx vitest run"
   },
   "keywords": [],
   "author": "",

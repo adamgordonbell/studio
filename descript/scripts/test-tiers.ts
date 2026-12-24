@@ -63,8 +63,12 @@ export const EXACT_TESTS = [
   // the whole walk of `descript live-walk`, about 40 commands, against a Descript in memory: run it after
   // touching a command the walk runs
   "test/live-walk-offline.test.ts",
-  "test/live-walk-fuzz.test.ts",
 ];
+
+// Random walks: edits drawn at random from a seed, each followed by the command check names, against a
+// Descript in memory. They explore orders of steps nobody wrote down, so they are no gate: `npm run test:fuzz`,
+// with FUZZ_SEEDS and FUZZ_STEPS for more of them.
+export const FUZZ_TESTS = ["test/live-walk-fuzz.test.ts"];
 
 // Default-tier files whose claims do not depend on an episode's length: by default they run on a
 // slice of ui-edit (test/ui-edit-slice.ts), and here, in the exact tier, on the whole of it.

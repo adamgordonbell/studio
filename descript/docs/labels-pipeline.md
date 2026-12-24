@@ -48,12 +48,12 @@ flowchart TD
   a whole run (`test/tile-kept.test.ts`). An edit that moves where the chunks are cut makes the chunks it
   moves anew. What has not been used for 30 days goes. The filler and phrase passes rerun only when the words
   moved or their version changed. Each project has its own folder.
-- **One file per recording + word list**: the name carries the recording's
-  asset guid and a hash of the track's words, so two sequences over the same recordings keep
-  separate labelings once their words differ, and share one while they don't. Older
+- **One file per recording and its words**: the name carries the recording's asset guid and a hash of all
+  the words of its transcription, so a track's mutes, trims and moves do not make its labels old, and two sequences
+  over the same recordings share one file. The edits are laid over the labels when they are read
+  ([labels-format.md](labels-format.md#the-two-forms)). Older
   `<speaker>.labels.json` files are renamed on the next `label` run without re-tiling, and
   files no track is likely to use again are pruned. Details: [labels-format.md](labels-format.md#the-file-name-which-file-is-a-tracks).
 - **What a re-tile costs:** measured on a 2.6-hour track of episode 122: about 6 minutes the first time, nearly all of
   it sound features; 2 s after an edit of the words in three of its 16 chunks; 0.2 s with nothing changed. The filler check
-  (`--imprint`) is over the whole track each time, about a minute. A twin with other words shares the chunks
-  whose words and cuts are the same.
+  (`--imprint`) is over the whole track each time, about a minute.

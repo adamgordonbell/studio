@@ -156,6 +156,7 @@ async function main(): Promise<void> {
   const before = store.loaded(target.id);
   const saved = await store.save(target.id, result); // no force → hard validateDocumentDeep gate
   afterSave({ projectId: target.id, project: result, inPlace: ["word times put back from the backup, and the compositions' texts paired with them"] }, before, saved);
+  await (await import("./ensure-labels.js")).labelsAfterWords(result, target.id);
   console.log(`Saved. https://web.descript.com/${target.id}`);
   console.log("Reminder: ears-check the refilled regions (restored times vs the live audio).");
 }

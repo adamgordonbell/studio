@@ -12,9 +12,9 @@
 
 import type { RefT, SeqT, TrackT } from "./clock-types.js";
 import type { ResolvedProject, TrackTau } from "./types.js";
-import type { MarkLabel } from "./labels.js";
+import type { MarkLabel, Tilings } from "./labels.js";
 import { trackSegs, toOutputSpans, type TrackSeg } from "./coordinate-clock.js";
-import { Tiling } from "./tiling.js";
+import { Tiling, type EditedTiling } from "./tiling.js";
 
 /** Identifies which project track a labeling belongs to. Satisfied by TrackEnergy. */
 export interface LabeledTrack {
@@ -48,9 +48,9 @@ function segsOf(project: ResolvedProject, track: LabeledTrack): { segs: TrackSeg
 }
 
 /** A track's labels where the sequence plays them. */
-export function labelsToSequence(project: ResolvedProject, track: LabeledTrack, labels: Tiling<TrackT>): Tiling<SeqT> {
+export function labelsToSequence(project: ResolvedProject, track: LabeledTrack, labels: EditedTiling | null): Tiling<SeqT> {
   const { segs, refId } = segsOf(project, track);
-  return labels.lift(segs, refId);
+  return (labels ?? Tiling.none<TrackT>()).lift(segs, refId);
 }
 
 /** A track's review marks where the sequence plays them: one for each time any of it is heard. */
@@ -69,26 +69,26 @@ export type LabelsByRef = Readonly<Record<string, Tiling<RefT>>>;
  *
  * Composition taus normally reference the COMBINED sequence ref, so the honest question for
  * them is "is the combined audio silent here" — `Tiling.combine`: silent only where every
- * track is. A track with no labels (`tiling` null) may be saying anything, so where it plays the
+ * track is. A track with no labels (`tilings` null) may be saying anything, so where it plays the
  * mix is unlabelled. Per-track refs are keyed too, for the duplicate-audio-tracks case where comp
  * taus cite a track directly.
  *
  * Returns an empty map when no track has a labeling. Callers treat that as "make no offer",
  * never as "everything is silent".
  */
-export function silenceTilesByRef(project: ResolvedProject, tracks: { track: LabeledTrack; tiling: Tiling<TrackT> | null }[]): LabelsByRef {
-  if (!tracks.some((t) => t.tiling)) return {};
+export function silenceTilesByRef(project: ResolvedProject, tracks: { track: LabeledTrack; tilings: Tilings | null }[]): LabelsByRef {
+  if (!tracks.some((t) => t.tilings)) return {};
   const out: Record<string, Tiling<RefT>> = {};
-  const known = tracks.map(({ track, tiling }) => ({ refId: trackOf(project, track)?.mediaRef.id, tiling, lifted: labelsToSequence(project, track, tiling ?? Tiling.none()) }));
+  const known = tracks.map(({ track, tilings }) => ({ refId: trackOf(project, track)?.mediaRef.id, tilings, lifted: labelsToSequence(project, track, tilings?.edited ?? null) }));
   // One combined map per SEQUENCE, from that sequence's tracks only: each sequence has its own
   // clock, and a comp may play from two (e.g. interview + narration).
   const seqs = project.sequences;
   for (const sq of seqs) {
     const inSeq = seqs.length === 1 ? known : known.filter((k) => sq.tracks.some((x) => x.mediaRef.id === k.refId));
-    if (inSeq.some((k) => k.tiling)) out[sq.mediaRef.id] = Tiling.combine(inSeq.map((k) => k.lifted));
+    if (inSeq.some((k) => k.tilings)) out[sq.mediaRef.id] = Tiling.combine(inSeq.map((k) => k.lifted));
   }
   // A comp tau that cites a TRACK ref directly plays that recording by track time — the
-  // track's own scene (spacers, cuts) is not in its path. So this entry is the labeling as read.
-  for (const k of known) if (k.refId && k.tiling) out[k.refId] = k.tiling;
+  // track's own scene (spacers, cuts) is not in its path. So this entry is the recording's.
+  for (const k of known) if (k.refId && k.tilings) out[k.refId] = k.tilings.recorded;
   return out;
 }

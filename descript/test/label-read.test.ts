@@ -34,10 +34,10 @@ it.each([
   const r = read(text);
   expect(r).toMatchObject({ tiling: null, refused: expect.stringMatching(why) });
   expect(r.refused).toContain(r.file);
-  expect(labelsToDecide({ ...labelingOf(tilingTo(1)), tiling: null, refused: r.refused! })).toEqual({ tiling: null, why: r.refused });
+  expect(labelsToDecide({ ...labelingOf(tilingTo(1)), tilings: null, refused: r.refused! })).toEqual({ tilings: null, why: r.refused });
 });
 
 it("one short of its recording decides nothing, and says so", () => {
-  expect(labelsToDecide(labelingOf(tilingTo(100), 1000))).toMatchObject({ tiling: null, why: "labels cover 0–1:40 of 16:40" });
-  expect(labelsToDecide(null)).toEqual({ tiling: null, why: null });
+  expect(labelsToDecide(labelingOf(tilingTo(100), 1000))).toMatchObject({ tilings: null, why: "labels cover 0–1:40 of 16:40" });
+  expect(labelsToDecide(null)).toEqual({ tilings: null, why: null });
 });

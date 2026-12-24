@@ -30,7 +30,7 @@ import { compClip } from "../subject.js";
 import { staged } from "../inputs.js";
 import type { TrackName } from "../../id-types.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
-import { labelsToDecide } from "../../labels.js";
+import { labelsToDecide, type Tilings } from "../../labels.js";
 import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
 
@@ -62,31 +62,26 @@ export const tauFillerRule = defineRule({
     const issues: Issue<"tau-filler">[] = [];
     // The detection reads the tracks, their labels and clocks, never a composition: a relint
     // after a composition edit takes it from the last one (lint/inputs.ts staged).
-    const { labelings, hits } = staged(inp, "tau-filler:hits", () => {
+    const { read, stt } = staged(inp, "tau-filler:labels", () => {
       const { tracks, labels: trackLabels } = inp;
       // Read the per-track labeling file (the same file FST/build read) for each track's
       // edge freedom; map the track's speaker identity onto it. No labeling ⇒ no candidates.
-      const labelings: TrackLabeling[] = [];
+      const read: { speakerId: string; name: TrackName; tilings: Tilings }[] = [];
       const stt = new Map<TrackName, SttWord[]>();
       for (const tr of tracks) {
-        const { tiling } = labelsToDecide(trackLabels.forTrack(tr.name));
-        if (!tiling) continue; // the run says which tracks had none (lint/inputs.ts lacking)
-        labelings.push({ speakerId: tr.speakerId, name: tr.name, tiling });
+        const { tilings } = labelsToDecide(trackLabels.forTrack(tr.name));
+        if (!tilings) continue; // the run says which tracks had none (lint/inputs.ts lacking)
+        read.push({ speakerId: tr.speakerId, name: tr.name, tilings });
         // the track's STT alignment words — the independent opinion behind conf
         stt.set(
           tr.name,
           tr.words.map((w) => ({ text: w.w, start: w.t, end: w.e })),
         );
       }
-      if (labelings.length === 0) return { labelings, hits: [] as FillerHit[] };
-      const { clocks } = inp; // resolved here, after the labeling reads, as before
-      // "Someone else is talking over it" is judged on what plays together now (through the
-      // scene clocks), not on the two recordings at the same instant.
-      return { labelings, hits: detectFillers(labelings, { stt, othersOn: othersAsPlayed(labelings, clocks) }) };
+      return { read, stt };
     });
-    if (labelings.length === 0) return issues;
-    const { project, clocks } = inp;
-    if (hits.length === 0) return issues;
+    if (read.length === 0) return issues;
+    const { project, clocks } = inp; // resolved here, after the labeling reads
 
     // Label hits live on each track's RAW source clock; comp clips carry
     // SEQUENCE-timeline offsets (see lib/audio/track-clock.ts). Map each hit's
@@ -104,6 +99,14 @@ export const tauFillerRule = defineRule({
         (t) => t.audioSegment?.mediaRefId && cited(t.audioSegment.mediaRefId).kind === "sequence",
       ),
     );
+    // A project whose clips all cite recordings plays them as recorded: no track's mute is in their path.
+    const hits = staged(inp, `tau-filler:hits ${seqComp ? "edited" : "recorded"}`, () => {
+      const labelings = read.map(({ tilings, ...of }): TrackLabeling => ({ ...of, tiling: seqComp ? tilings.edited : tilings.recorded }));
+      // "Someone else is talking over it" is judged on what plays together now (through the
+      // scene clocks), not on the two recordings at the same instant.
+      return detectFillers(labelings, { stt, othersOn: othersAsPlayed(labelings, clocks) });
+    });
+    if (hits.length === 0) return issues;
     type Mapped = { h: FillerHit; run: { s0: SeqT; s1: SeqT }; cut0: SeqT; cut1: SeqT };
     const mapped: Mapped[] = [];
     for (const h of hits) {

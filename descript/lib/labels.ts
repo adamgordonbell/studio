@@ -1,18 +1,22 @@
 /**
- * labels.ts — read the per-track LABELING files the producer writes (`LABELS_ROOT`,
- * via `descript label` / python tile.py). One labeling per recording + word list, so per track
- * (`trackLabelFile` says which file; see "Which file is a track's labeling" below). This is the
- * single source of truth every consumer reads — the FST viewer, the lints, build — so they agree
- * by construction.
+ * labels.ts — read the LABELING files the producer writes (`LABELS_ROOT`, via `descript label` /
+ * python tile.py). One labeling per recording and its words (`trackLabelFile` says which file; see
+ * "Which file is a track's labeling" below). This is the single source of truth every consumer reads —
+ * the FST viewer, the lints, build — so they agree by construction.
  *
- * What one says is a `Tiling` (lib/tiling.ts): word, silence or noise at every instant, in SOURCE time.
+ * What one says is a `Tiling` (lib/tiling.ts): word, silence or noise at every instant, in the recording's own
+ * time. A track's mutes, trims and moves are no part of it: a reader takes `Tilings.edited`, the labels as the
+ * track plays them, or `Tilings.recorded`, and so says which it means.
  * `currentLabels` is the way to them for anything worked out from labels: today's, or the reason there are none.
  * `readTrackLabels` is the loader under it, for what shows them.
  */
 
 import type { SeqT, TrackT } from "./clock-types.js";
 import type { TrackName } from "./id-types.js";
-import type { ResolvedProject } from "./types.js";
+import type { ResolvedProject, ResolvedTrack } from "./types.js";
+import type { RawWord } from "./text-layer.js";
+import { plainOf } from "./plain.js";
+import { trackClock } from "./audio/track-clock.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { DESCRIPT_CACHE_DIR } from "./audio-cache-dir.js";
 import { createHash } from "node:crypto";
@@ -22,7 +26,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { isCoverageShort as isShort } from "./label-coverage.js";
 import { getOrMake } from "./maps.js";
-import { KINDS, Tiling, type Tile, type OtherTile, type WordFacts, type WordTile } from "./tiling.js";
+import { editedTiling, KINDS, recordedTiling, type EditedTiling, type RecordedTiling, type Tiling, type Tile, type OtherTile, type WordFacts, type WordTile } from "./tiling.js";
 
 /** One tile of a track's labeling. TRACK time: the labeller reads one speaker's file, and these never
  *  move with edits. */
@@ -78,33 +82,31 @@ export const labelSlug = (s: string) =>
 
 // ─── Which file is a track's labeling ─────────────────────────────────────────
 // A labeling describes one recording (the tiles are measurements of its audio, in its own
-// time) as cut by one word list (the track's words `{w,t,e}`, which the tiler snaps and which
-// freshness compares). So the file is CONTENT-ADDRESSED by exactly those two:
+// time) by its words (`recordedWords`: all of its transcription, `{w,t,e}`, whether or not a track
+// plays them). So the file is CONTENT-ADDRESSED by exactly those two:
 //
 //     <slug>.<rec>-<words>.labels.json      + <slug>.<rec>-<words>.transcript.json (the words)
 //
 // `rec` = the recording's asset guid (8 chars; `mediaRef.id` when there is none), `words` =
 // sha1 of the word list (12 hex). The slug is for people reading the folder; identity is
-// `<rec>-<words>`. Two sequences over the same recordings (twins, lib/sequence-twins.ts) whose
-// tracks still hold the same words share one file; once one twin's words move, it gets its own
-// file and the other's is untouched. A name-keyed file (`<slug>.labels.json`, before 2026-12-21)
-// was one slot per speaker name, so twins overwrote each other's labeling on every re-tile.
+// `<rec>-<words>`. A mute, a trim or a move is an edit of a track, so it changes no key, and two
+// sequences over the same recordings (twins, lib/sequence-twins.ts) share one file however each is cut.
+// A word corrected, retimed, added or removed in the recording is another key.
 //
 // The recording is keyed by asset guid rather than the audio's content hash because every reader
 // (FST, the lints, build) must find the file from the document alone, and the document carries the
 // guid but no hash; twins cite the same recording ref, so they share the guid by construction.
 //
 // Resolution, for one track (`trackLabelFile`), best first:
-//   1. current  — the file keyed by this track's recording and its words now.
+//   1. current  — the file keyed by the recording and its words now; else one made from fewer of
+//                 those words, when it lacks only words this track does not play (`tellsOf`).
 //   2. legacy   — the old `<slug>.labels.json`, read as-is (never moved by a reader), only when
 //                 every track in the document with that slug plays this track's recording (so
-//                 it can only describe this audio); current when its transcript sidecar holds
-//                 this track's words, stale otherwise.
-//   3. stale    — the newest file for this recording made from other words (an edit moved the
-//                 track's words since it was tiled, or a twin's words differ). Same audio, so
-//                 the silences and the word tiles still measure the right recording; what is
-//                 out of date is which words the track keeps. Readers use it, as they always used
-//                 a not-yet-re-tiled file; freshness (`ensureLabels`, `labels current`) never does.
+//                 it can only describe this audio); current by the same test of its transcript
+//                 sidecar, stale otherwise.
+//   3. stale    — the newest file for this recording made from other words. Same audio, so the
+//                 silences and the word tiles still measure the right recording; it is wrong at
+//                 the words that changed. Pictures use it; `ensureLabels` and `labels current` do not.
 // A file for ANOTHER recording is never read for a track.
 
 /** The recording part of a key: the track's asset guid, else its recording ref's id. */
@@ -116,6 +118,21 @@ export const labelWordList = (words: readonly { w: string; t: number; e: number 
 
 const hashWords = (words: readonly { w: string; t: number; e: number }[]): string =>
   createHash("sha1").update(JSON.stringify(labelWordList(words))).digest("hex").slice(0, 12);
+
+type LabelWord = { w: string; t: number; e: number };
+const recordedCache = new WeakMap<readonly RawWord[], { words: LabelWord[]; hash: string; keys: Set<string>; holds: Map<MadeFrom, boolean> }>();
+const wordKey = (w: LabelWord): string => `${w.w}|${w.t}|${w.e}`;
+function recordedOf(t: Pick<ResolvedTrack, "alignment">) {
+  const alignment = plainOf(t.alignment); // not through a draft's proxies
+  return getOrMake(recordedCache, alignment, () => {
+    const words = alignment
+      .flatMap((w) => (w.startTime != null && w.endTime != null && w.endTime > w.startTime ? [{ w: w.word, t: w.startTime, e: w.endTime }] : []))
+      .sort((a, b) => a.t - b.t);
+    return { words, hash: hashWords(words), keys: new Set(words.map(wordKey)), holds: new Map() };
+  });
+}
+/** The words a track's recording is labelled from: all of its transcription, played by the track or not. */
+export const recordedWords = (t: Pick<ResolvedTrack, "alignment">): readonly LabelWord[] => recordedOf(t).words;
 
 /** What a track's labeling file is keyed by. */
 export interface TrackLabelKey {
@@ -131,18 +148,9 @@ export interface TrackLabelKey {
   stem: string;
 }
 
-/** The words a track is labelled from, per resolved track (`trackMeta(...).words`), hashed once
- *  per track words array: the lints and a batch ask for the same track's file many times. */
-const wordsHashCache = new WeakMap<object, string>();
-
-/** The key of one track's labeling: its name (`trackMeta`'s), recording and current words. */
-export function trackLabelKey(
-  t: { mediaRef: { id: string; assetGuid?: string }; formattedWords?: object },
-  meta: { name: string; words: readonly { w: string; t: number; e: number }[] },
-): TrackLabelKey {
-  const holder: object = t.formattedWords ?? meta.words;
-  let words = wordsHashCache.get(holder);
-  if (words === undefined) wordsHashCache.set(holder, (words = hashWords(meta.words)));
+/** The key of one track's labeling: its name (`trackMeta`'s), its recording and that recording's words. */
+export function trackLabelKey(t: Pick<ResolvedTrack, "alignment"> & { mediaRef: { id: string; assetGuid?: string } }, meta: { name: string }): TrackLabelKey {
+  const words = recordedOf(t).hash;
   const slug = labelSlug(meta.name);
   const rec = recKey(recordingOf(t.mediaRef));
   const id = `${rec}-${words}`;
@@ -256,20 +264,38 @@ export function legacyBelongsTo(project: ResolvedProject, dir: string, key: Pick
   return indexed === undefined || indexed === key.rec;
 }
 
-/** The words-hash of a legacy file, from its transcript sidecar; cached by the sidecar's stamp. */
-const legacyWordsCache = new Map<string, { stamp: string; words: string | null }>();
-export function legacyWordsHash(sidecar: string): string | null {
+/** The words a file was made from, from its transcript sidecar; cached by the sidecar's stamp. */
+interface MadeFrom {
+  hash: string;
+  keys: ReadonlySet<string>;
+}
+const madeFromCache = new Map<string, { stamp: string; from: MadeFrom | null }>();
+function madeFrom(sidecar: string): MadeFrom | null {
   const stamp = fileStamp(sidecar);
-  const hit = legacyWordsCache.get(sidecar);
-  if (hit && hit.stamp === stamp) return hit.words;
-  let words: string | null = null;
+  const hit = madeFromCache.get(sidecar);
+  if (hit && hit.stamp === stamp) return hit.from;
+  let from: MadeFrom | null = null;
   try {
-    words = hashWords((JSON.parse(fs.readFileSync(sidecar, "utf8")) as { words: { w: string; t: number; e: number }[] }).words);
+    const { words } = JSON.parse(fs.readFileSync(sidecar, "utf8")) as { words: LabelWord[] };
+    from = { hash: hashWords(words), keys: new Set(words.map(wordKey)) };
   } catch {
-    words = null;
+    from = null;
   }
-  legacyWordsCache.set(sidecar, { stamp, words });
-  return words;
+  madeFromCache.set(sidecar, { stamp, from });
+  return from;
+}
+export const legacyWordsHash = (sidecar: string): string | null => madeFrom(sidecar)?.hash ?? null;
+
+const tellsCache = new WeakMap<object, Map<MadeFrom, boolean>>();
+/** Whether labels made from the words of `sidecar` are right for this track: each is a word of the recording
+ *  as it is now, and each word the track plays is one of them. The words they lack are then under a mute or a
+ *  cut, where the track is silent. */
+function tellsOf(t: ResolvedTrack, played: readonly LabelWord[], sidecar: string): boolean {
+  const from = madeFrom(sidecar);
+  if (!from) return false;
+  const { keys, holds } = recordedOf(t);
+  if (!getOrMake(holds, from, () => [...from.keys].every((k) => keys.has(k)))) return false;
+  return getOrMake(getOrMake(tellsCache, t.formattedWords, () => new Map<MadeFrom, boolean>()), from, () => played.every((w) => from.keys.has(wordKey(w))));
 }
 
 export type LabelFileState = "current" | "stale";
@@ -281,8 +307,10 @@ export interface TrackLabelFile {
   file: string | null;
   /** its transcript sidecar (the words it was tiled from); may not exist */
   sidecar: string | null;
-  /** current = made from this track's words now; stale = this recording, other words */
+  /** current = right for this track as it is; stale = this recording, other words */
   state: LabelFileState | null;
+  /** the hash of the words the file was made from, by its name or its sidecar; null when neither says */
+  words: string | null;
   /** read from an old name-keyed `<slug>.labels.json` */
   legacy: boolean;
 }
@@ -299,22 +327,25 @@ export function trackLabelFile(
 ): TrackLabelFile {
   const key = trackLabelKey(t, meta);
   const keyed = keyedLabelFiles(dir);
+  const found = (f: FoundFile, state: LabelFileState): TrackLabelFile => ({ key, file: f.file, sidecar: sidecarOf(f.file), state, words: f.id.slice(f.rec.length + 1), legacy: false });
   // 1. current: this key (under any slug — a renamed speaker keeps its labeling)
   const exact = keyed.filter((f) => f.id === key.id).sort((a, b) => Number(b.slug === key.slug) - Number(a.slug === key.slug) || Number(a.file.endsWith(".gz")) - Number(b.file.endsWith(".gz")))[0];
-  if (exact) return { key, file: exact.file, sidecar: sidecarOf(exact.file), state: "current", legacy: false };
+  if (exact) return found(exact, "current");
+  const same = keyed.filter((f) => f.rec === key.rec).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const fewer = same.find((f) => tellsOf(t, meta.words, sidecarOf(f.file)));
+  if (fewer) return found(fewer, "current");
   // 2. legacy, when it can only be this recording's
   const named = nameKeyedFile(dir, key.slug);
   let legacy: TrackLabelFile | null = null;
   if (named && legacyBelongsTo(project, named.dir, key)) {
     const sidecar = path.join(named.dir, `${key.slug}.transcript.json`);
-    const current = legacyWordsHash(sidecar) === key.words;
-    legacy = { key, file: named.file, sidecar, state: current ? "current" : "stale", legacy: true };
+    const current = tellsOf(t, meta.words, sidecar);
+    legacy = { key, file: named.file, sidecar, state: current ? "current" : "stale", words: legacyWordsHash(sidecar), legacy: true };
     if (current) return legacy;
   }
   // 3. stale: the newest file for this recording
-  const same = keyed.filter((f) => f.rec === key.rec).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
-  if (same) return { key, file: same.file, sidecar: sidecarOf(same.file), state: "stale", legacy: false };
-  return legacy ?? { key, file: null, sidecar: null, state: null, legacy: false };
+  if (same.length) return found(same[0], "stale");
+  return legacy ?? { key, file: null, sidecar: null, state: null, words: null, legacy: false };
 }
 
 /** The unique track of `project` (as resolved: within its scope, if any) that `trackMeta`
@@ -352,7 +383,7 @@ export interface LabelOrigin {
   words?: string;
 }
 /** A labeling file as read: its labels, or in `refused` the reason it is not one, naming the file. */
-export type LabelRead = { origin: LabelOrigin } & ({ tiling: Tiling<TrackT>; refused: null } | { tiling: null; refused: string });
+export type LabelRead = { origin: LabelOrigin } & ({ tiling: RecordedTiling; refused: null } | { tiling: null; refused: string });
 
 const EDGE_KINDS: readonly unknown[] = [...KINDS, "clip", undefined];
 /** One tile of a file, or an error saying what is wrong with it. */
@@ -382,7 +413,7 @@ export function readLabelFile(file: string): LabelRead {
     const j = JSON.parse((file.endsWith(".gz") ? zlib.gunzipSync(raw) : raw).toString("utf8")) as { labels?: unknown; tiler?: string; contract?: string; imprintVersion?: string; wordsHash?: string } | null;
     if (!Array.isArray(j?.labels) || !j.labels.length) throw new Error("it holds no labels");
     Object.assign(origin, { tiler: j.tiler, contract: j.contract, imprint: j.imprintVersion, words: j.wordsHash });
-    read = { origin, tiling: Tiling.of(j.labels.map(tileOf)), refused: null };
+    read = { origin, tiling: recordedTiling(j.labels.map(tileOf)), refused: null };
   } catch (e) {
     read = { origin, tiling: null, refused: `${file} is not a labeling: ${(e as Error).message}` };
   }
@@ -390,12 +421,33 @@ export function readLabelFile(file: string): LabelRead {
   return read;
 }
 
+/** A track's labels, both ways, and a reader says which it means. Both are on the recording's own clock. */
+export interface Tilings {
+  /** the recording as measured: for what plays it directly, and for what is about the file */
+  readonly recorded: RecordedTiling;
+  /** as the track plays it: silent under its mutes and cuts (lib/tiling.ts `editedTiling`) */
+  readonly edited: EditedTiling;
+}
+/** laid once for a labeling and a track's clips: the editor asks again at each scroll */
+const editedCache = new WeakMap<RecordedTiling, WeakMap<object, EditedTiling>>();
+/** THE way from a recording's labels to a track's. */
+export function tilingsOf(recorded: RecordedTiling, t: Pick<ResolvedTrack, "scene" | "mediaRef">): Tilings {
+  return {
+    recorded,
+    get edited() {
+      const lay = () => editedTiling(recorded, trackClock(t), t.mediaRef.id);
+      const clips = t.scene.timeline?.superTau?.taus;
+      return clips ? getOrMake(getOrMake(editedCache, recorded, () => new WeakMap<object, EditedTiling>()), plainOf(clips), lay) : lay();
+    },
+  };
+}
+
 /** A track's labeling. */
-export type Labeling = LabelRead & {
+export type Labeling = { origin: LabelOrigin } & ({ tilings: Tilings; refused: null } | { tilings: null; refused: string }) & {
   file: string;
-  /** `fresh`: from this track's words as they are now. `stale`: from this recording cut by other words, so
-   *  what it says of the sound holds and which words the track keeps may not. `unknown-origin`: the file
-   *  does not say what made it. (Read on demand: it hashes the track's words.) */
+  /** `fresh`: right for the recording's words as they are now, all of them or those the track plays.
+   *  `stale`: from this recording with other words, so what it says of the sound holds and it is wrong at the
+   *  words that changed. `unknown-origin`: the file does not say what made it. (Read on demand.) */
   readonly state: "fresh" | "stale" | "unknown-origin";
   /** how much of the recording it reaches; null when the recording's length is not known */
   coverage: LabelCoverage | null;
@@ -410,33 +462,34 @@ export function readTrackLabels(
 ): Labeling | null {
   const file = fileFor(project, t, meta, dir);
   if (!file) return null;
-  const read = readLabelFile(file);
+  const { tiling, refused, origin } = readLabelFile(file);
   return {
-    ...read,
+    origin,
+    ...(tiling ? { tilings: tilingsOf(tiling, t), refused: null } : { tilings: null, refused }),
     file,
-    coverage: labelCoverage(read.tiling, t.mediaRef.audio?.duration),
+    coverage: labelCoverage(tiling, t.mediaRef.audio?.duration),
     get state() {
-      const { origin } = read, found = trackLabelFile(project, t, meta, dir);
+      const found = trackLabelFile(project, t, meta, dir);
       const unsaid = found.legacy && found.sidecar !== null && legacyWordsHash(found.sidecar) === null;
-      if ((origin.words && origin.words !== found.key.words) || (found.state === "stale" && !unsaid)) return "stale";
+      if ((origin.words && found.words && origin.words !== found.words) || (found.state === "stale" && !unsaid)) return "stale";
       return origin.tiler && origin.words ? "fresh" : "unknown-origin";
     },
   };
 }
 
 /**
- * What a track's labels are, to work something out from. Only `current` has a `tiling`; every other answer
+ * What a track's labels are, to work something out from. Only `current` has `tilings`; every other answer
  * has the reason in `why`, and a caller says it or stops.
  *
  *   missing    nobody has labelled the track
- *   older      made from words the track had before. `older` has them: the tiles still measure this
+ *   older      made from words the recording had before. `older` has them: the tiles still measure this
  *              recording, and are wrong at the words that changed. To use them is to say `why`
  *   unusable   not a labeling, or one cut short: past its end it reads as a track with nothing on it
  */
 export type CurrentLabels =
-  | { is: "current"; tiling: Tiling<TrackT>; why?: undefined }
-  | { is: "missing" | "unusable"; tiling?: undefined; why: string }
-  | { is: "older"; tiling?: undefined; older: Tiling<TrackT>; why: string };
+  | { is: "current"; tilings: Tilings; why?: undefined }
+  | { is: "missing" | "unusable"; tilings?: undefined; why: string }
+  | { is: "older"; tilings?: undefined; older: Tilings; why: string };
 
 /** THE way to a track's labels for anything that is worked out from them (an edit, a cut, a price). */
 export function currentLabels(project: ResolvedProject, t: ResolvedProject["tracks"][number], meta: { name: string; words: readonly { w: string; t: number; e: number }[] }, dir: string): CurrentLabels {
@@ -445,18 +498,18 @@ export function currentLabels(project: ResolvedProject, t: ResolvedProject["trac
 /** The same of a labeling already read. */
 export function asCurrent(l: Labeling | null): CurrentLabels {
   if (!l) return { is: "missing", why: "no labels" };
-  const { tiling, why } = labelsToDecide(l);
-  if (!tiling) return { is: "unusable", why: why ?? "no labels in the file" };
-  return l.state === "stale" ? { is: "older", older: tiling, why: STALE_LABELS } : { is: "current", tiling };
+  const { tilings, why } = labelsToDecide(l);
+  if (!tilings) return { is: "unusable", why: why ?? "no labels in the file" };
+  return l.state === "stale" ? { is: "older", older: tilings, why: STALE_LABELS } : { is: "current", tilings };
 }
 
-/** The tracks whose labels are not current, and what they are instead. */
-export function notCurrent(project: ResolvedProject, dir: string): { name: string; is: Exclude<CurrentLabels["is"], "current">; why: string }[] {
+/** The tracks whose labels are not current, and what they are instead; `seconds`: how long the recording is. */
+export function notCurrent(project: ResolvedProject, dir: string): { name: string; is: Exclude<CurrentLabels["is"], "current">; why: string; seconds?: number }[] {
   return project.tracks.flatMap((t, i) => {
     const meta = trackMeta(project, t, i);
     if (!meta || meta.words.length === 0) return [];
     const l = currentLabels(project, t, meta, dir);
-    return l.is === "current" ? [] : [{ name: meta.name, is: l.is, why: l.why }];
+    return l.is === "current" ? [] : [{ name: meta.name, is: l.is, why: l.why, seconds: t.mediaRef.audio?.duration }];
   });
 }
 /** One line for each of them: `"Don": no labels`. */
@@ -467,16 +520,16 @@ export const labelNotes = (project: ResolvedProject, dir: string): string[] => n
  * lint rules, whose command prints `labelNotes`. It does not say whether the words are today's; whoever works
  * something out from labels asks `currentLabels`.
  */
-export function labelsToDecide(l: Labeling | null): { tiling: Tiling<TrackT> | null; why: string | null } {
+export function labelsToDecide(l: Labeling | null): { tilings: Tilings | null; why: string | null } {
   const why = l && (l.refused ?? (l.coverage?.short ? l.coverage.message : null));
-  return { tiling: why ? null : (l?.tiling ?? null), why };
+  return { tilings: why ? null : (l?.tilings ?? null), why };
 }
 export const STALE_LABELS = "labels made from older words";
 
 /** The file a track's labels are read from: `trackLabelFile`'s answer, without hashing the track's words
  *  (which pairs them — what a spread batch, re-resolving lazily after every row, avoids) when there is
  *  nothing to choose between: this recording has one keyed file and no old name-keyed one, or no keyed file
- *  at all. Only a choice (twins whose words differ, an edit not yet re-tiled beside the newer file) needs
+ *  at all. Only a choice (words since corrected, a file made before every word was) needs
  *  the key. */
 function fileFor(project: ResolvedProject, t: ResolvedProject["tracks"][number], meta: { name: string; words: readonly { w: string; t: number; e: number }[] }, dir: string): string | null {
   const rec = recKey(recordingOf(t.mediaRef));

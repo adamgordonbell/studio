@@ -2,14 +2,14 @@
  * label-files.test.ts — which file is a track's labeling (lib/labels.ts `trackLabelFile`), and
  * what `ensureLabels` writes, adopts and prunes.
  *
- * A labeling is keyed by the track's recording and its words (`<slug>.<rec>-<words>`). Sequence
- * twins (lib/sequence-twins.ts) play the same recordings with their own track scenes: once their
- * words differ, each must keep its own file — when both shared `adam.labels.json`, every re-tile
- * of one twin made the other stale, and labelling ran again and again. The old name-keyed files
+ * A labeling is keyed by a recording and its words (`<slug>.<rec>-<words>`), so a track's mutes, trims and
+ * moves change no key (test/label-edits.test.ts), and sequence twins (lib/sequence-twins.ts), which play the
+ * same recordings with their own track scenes, share one file. A file made from only the words a track played,
+ * as they were before 2026-12-24, is right while the track plays none that it lacks. The old name-keyed files
  * are adopted without a re-tile when they can only be one recording's.
  *
  * The fixture is ui-edit with a twin (test/ui-edit-twins.ts): "fresh roll" plays the same two
- * recordings uncut, so its tracks' words differ from the original's. The tiler is stubbed (the
+ * recordings uncut, so its tracks play words the original's do not. The tiler is stubbed (the
  * Python call writes a one-tile labeling that records the words it was given), and so is the
  * ffmpeg decode; no audio is read.
  */
@@ -28,6 +28,8 @@ const stores = vi.hoisted(() => {
 });
 /** the version the stubbed tiler writes into its file; undefined: it says nothing, as before 2026-12-23 */
 let tiler: string | undefined;
+/** the stubbed tiler has none of the recording's sound kept */
+let soundIsNew = false;
 vi.mock("node:child_process", async (orig) => {
   const real = await orig<typeof import("node:child_process")>();
   const execFileSync = ((cmd: string, args: string[] = []) => {
@@ -38,6 +40,7 @@ vi.mock("node:child_process", async (orig) => {
     }
     const o = args.indexOf("-o");
     if (o > 0) {
+      if (soundIsNew && args.includes("--new-sound")) throw Object.assign(new Error("tile.py"), { status: 3 });
       const tx = JSON.parse(fs.readFileSync(args[o - 1], "utf8")) as { words: unknown[]; wordsHash: string };
       fs.writeFileSync(args[o + 1], JSON.stringify({ tiler, wordsHash: tiler && tx.wordsHash, labels: [{ kind: "word", w: `${tx.words.length}`, start: 0, end: 1e6 }] }));
       tiled.push({ out: args[o + 1], words: tx.words.length });
@@ -50,10 +53,12 @@ vi.mock("node:child_process", async (orig) => {
 
 const { EPISODES } = await import("./ui-edit-slice.js");
 const { withTwin, TWIN } = await import("./ui-edit-twins.js");
+const { applyEdits } = await import("../lib/store/apply-edits.js");
+const { patchRecordingEdit, recordedWordKey } = await import("../lib/recording-words.js");
 const { resolveProject, sequenceLabel } = await import("../lib/doc-helpers.js");
 const { trackMeta } = await import("../lib/audio/resolve-energy.js");
-const { ensureLabels, labelsNeedPython, adoptLegacyLabels, pruneLabels } = await import("../cli/ensure-labels.js");
-const { currentLabels, labelNotes, labelsDirFor, LABELS_ROOT, CHECKOUT_LABELS, trackLabelFile, readTrackLabels, readTrackLabelsByName, labelWordList } = await import("../lib/labels.js");
+const { ensureLabels, labelsNeedPython, adoptLegacyLabels, pruneLabels, labelsAfterWords } = await import("../cli/ensure-labels.js");
+const { currentLabels, labelNotes, labelsDirFor, LABELS_ROOT, CHECKOUT_LABELS, trackLabelFile, readTrackLabels, readTrackLabelsByName, labelWordList, recordedWords } = await import("../lib/labels.js");
 type DescriptDocument = import("../lib/types.js").DescriptDocument;
 type ResolvedProject = import("../lib/types.js").ResolvedProject;
 
@@ -89,6 +94,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
   beforeEach(() => {
     tiled.length = 0;
     tiler = undefined;
+    soundIsNew = false;
   });
 
   const scoped = (doc: DescriptDocument, ref: string) => resolveProject(structuredClone(doc), { scope: { sequenceRefIds: [ref] } });
@@ -101,14 +107,12 @@ describe.each(EPISODES)("on %s", (_, on) => {
     return trackLabelFile(p, t, meta, dir);
   };
   const keyedFiles = (dir: string) => fs.readdirSync(dir).filter((n) => /\.labels\.json$/.test(n)).sort();
-  /** the twin's "adam" track with its words moved: its one (uncut) clip ends half way */
-  function editTwinAdam(doc: DescriptDocument): DescriptDocument {
-    const d = structuredClone(doc);
-    const p = scoped(d, twinRef);
-    const sceneId = track(p, "adam").t.scene.id;
-    const taus = d.sequenceScenes!.find((s) => s.id === sceneId)!.timeline.superTau.taus;
-    taus[taus.length - 1].audioSegment!.duration! /= 2;
-    return d;
+  /** the document with one of adam's words respelt, in the recording and so for both twins */
+  function respell(doc: DescriptDocument): DescriptDocument {
+    const p = resolveProject(structuredClone(doc), { scope: { sequenceRefIds: [origRef] } });
+    const { t } = track(p, "adam");
+    const w = t.formattedWords[10];
+    return applyEdits(p, [patchRecordingEdit(t, new Map([[recordedWordKey(w), [{ ...w, bare: "zebra", formatted: "zebra" }]]]))]).doc;
   }
   /** the legacy pair as `ensureLabels` wrote it before files were keyed by recording + words */
   function writeLegacy(dir: string, p: ResolvedProject, name: string, marker = "legacy") {
@@ -118,67 +122,72 @@ describe.each(EPISODES)("on %s", (_, on) => {
   }
 
   describe("twins: each track's own labeling", () => {
-    it("twins whose words differ get a file each, and each stays current when the other is labelled", async () => {
+    it("twins share one file however each is cut, tiled once from all of the recording's words", async () => {
       tiler = "tile-test";
       const dir = tmp();
       const orig = scoped(twins, origRef);
       const twin = scoped(twins, twinRef);
-      // the fixture's twins play the same recordings with different cuts
-      expect(fileOf(orig, "adam", dir).key.rec).toBe(fileOf(twin, "adam", dir).key.rec);
-      expect(fileOf(orig, "adam", dir).key.id).not.toBe(fileOf(twin, "adam", dir).key.id);
+      expect(track(orig, "adam").meta.words.length).toBeLessThan(track(twin, "adam").meta.words.length);
+      expect(fileOf(orig, "adam", dir).key.id).toBe(fileOf(twin, "adam", dir).key.id);
 
       await ensureLabels(orig, { fetcher, labelsDir: dir, quiet: true });
-      expect(tiled.length).toBe(2);
       await ensureLabels(twin, { fetcher, labelsDir: dir, quiet: true });
-      expect(tiled.length).toBe(4);
-      expect(keyedFiles(dir)).toHaveLength(4);
-      // the old slot-per-name made these flip: labelling one twin staled the other
-      expect(labelsNeedPython(scoped(twins, origRef), { labelsDir: dir })).toEqual([]);
-      expect(labelsNeedPython(scoped(twins, twinRef), { labelsDir: dir })).toEqual([]);
-      await ensureLabels(scoped(twins, origRef), { fetcher, labelsDir: dir, quiet: true });
-      expect(tiled.length).toBe(4);
-
-      // each reads its own: the stub records the word count it was tiled from
+      expect(tiled.length).toBe(2);
+      expect(keyedFiles(dir)).toHaveLength(2);
       for (const p of [orig, twin]) {
         const { t, meta } = track(p, "adam");
-        expect(readTrackLabels(p, t, meta, dir)!.tiling!.words[0].w).toBe(String(meta.words.length));
-        expect(readTrackLabelsByName(p, "adam", dir)!.tiling!.words[0].w).toBe(String(meta.words.length));
-        expect(fileOf(p, "adam", dir).state).toBe("current");
+        expect(labelsNeedPython(p, { labelsDir: dir })).toEqual([]);
+        // the stub records the word count it was tiled from
+        expect(readTrackLabelsByName(p, "adam", dir)!.tilings!.recorded.words[0].w).toBe(String(recordedWords(t).length));
         expect(readTrackLabels(p, t, meta, dir)).toMatchObject({ state: "fresh", origin: { tiler: "tile-test" } });
       }
-      // unscoped, the name can't say which twin: nothing is read rather than the wrong one
+      // unscoped, the name can't say which twin: nothing is read rather than the wrong one's edits
       expect(readTrackLabelsByName(resolveProject(structuredClone(twins)), "adam", dir)).toBeNull();
+      // and labelling both at once does the recording once
+      tiled.length = 0;
+      await ensureLabels(resolveProject(structuredClone(twins)), { fetcher, labelsDir: dir, quiet: true, force: true });
+      expect(tiled.length).toBe(2);
     });
 
-    on.sliceOnly("an edit to one twin's words stales only that twin; its re-tile leaves the others, and an undo finds the old one", async () => {
+    on.sliceOnly("a word corrected in the recording makes its labels older; the re-tile leaves the others, and an undo finds the old one", async () => {
       const dir = tmp();
       await ensureLabels(scoped(twins, origRef), { fetcher, labelsDir: dir, quiet: true });
-      await ensureLabels(scoped(twins, twinRef), { fetcher, labelsDir: dir, quiet: true });
       const before = keyedFiles(dir);
-      const edited = editTwinAdam(twins);
-      const twin = scoped(edited, twinRef);
-      expect(labelsNeedPython(twin, { labelsDir: dir })).toEqual(["adam"]);
-      expect(labelsNeedPython(scoped(edited, origRef), { labelsDir: dir })).toEqual([]);
-      // until the re-tile, readers take the twin's own older file for that recording, marked stale
-      const stale = fileOf(twin, "adam", dir);
-      expect(stale.state).toBe("stale");
-      expect(stale.file).toBe(fileOf(scoped(twins, twinRef), "adam", dir).file);
+      const edited = respell(twins);
+      const old = fileOf(scoped(twins, twinRef), "adam", dir).file;
+      for (const ref of [origRef, twinRef]) {
+        expect(labelsNeedPython(scoped(edited, ref), { labelsDir: dir })).toEqual(["adam"]);
+        expect(fileOf(scoped(edited, ref), "adam", dir)).toMatchObject({ state: "stale", file: old }); // what readers have until the re-tile
+      }
 
       tiled.length = 0;
-      await ensureLabels(twin, { fetcher, labelsDir: dir, quiet: true });
+      await ensureLabels(scoped(edited, twinRef), { fetcher, labelsDir: dir, quiet: true });
       expect(tiled.map((x) => path.basename(x.out).split(".")[0])).toEqual(["adam"]);
-      expect(fileOf(twin, "adam", dir).state).toBe("current");
-      // the superseded file stays for an undo; the original twin's are untouched
-      const after = keyedFiles(dir);
-      expect(after).toHaveLength(5);
-      expect(after).toContain(path.basename(fileOf(scoped(edited, origRef), "adam", dir).file!));
-      expect(fileOf(scoped(edited, origRef), "adam", dir).state).toBe("current");
+      for (const ref of [origRef, twinRef]) expect(fileOf(scoped(edited, ref), "adam", dir).state).toBe("current");
+      const after = keyedFiles(dir); // the superseded file stays for an undo
+      expect(after).toHaveLength(3);
       expect(before.filter((f) => !after.includes(f))).toEqual([]);
       tiled.length = 0;
       await ensureLabels(scoped(twins, twinRef), { fetcher, labelsDir: dir, quiet: true }); // the edit undone
       expect(tiled).toEqual([]);
       // a month later nothing has gone back to it
-      expect(pruneLabels(resolveProject(structuredClone(edited)), dir, undefined, Date.now() + 31 * 86_400_000)).toEqual([path.basename(stale.file!)]);
+      expect(pruneLabels(resolveProject(structuredClone(edited)), dir, undefined, Date.now() + 31 * 86_400_000)).toEqual([path.basename(old!)]);
+    });
+
+    on.sliceOnly("one made from the words a cut track plays is right for it, and is not pruned", async () => {
+      const dir = tmp(), orig = scoped(twins, origRef);
+      writeLegacy(dir, orig, "adam");
+      const [stem] = adoptLegacyLabels(orig, dir);
+      expect(stem).not.toBe(fileOf(orig, "adam", dir).key.stem);
+      expect(fileOf(orig, "adam", dir)).toMatchObject({ state: "current", file: path.join(dir, `${stem}.labels.json`) });
+      expect(fileOf(scoped(twins, twinRef), "adam", dir).state).toBe("stale"); // which plays words it lacks
+      expect(pruneLabels(orig, dir, undefined, Date.now() + 31 * 86_400_000)).toEqual([]);
+      // made again, it is made whole under the name that says so
+      tiled.length = 0;
+      await ensureLabels(orig, { fetcher, labelsDir: dir, quiet: true, force: true });
+      const { key, file } = fileOf(orig, "adam", dir);
+      expect(path.basename(file!)).toBe(`${key.stem}.labels.json`);
+      expect(fileOf(scoped(twins, twinRef), "adam", dir).state).toBe("current");
     });
 
     on.sliceOnly("a file another version of the tiler made is used, and named", async () => {
@@ -200,20 +209,6 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect((await label()).oldTiler.length).toBe(2);
     });
 
-    on.sliceOnly("twins whose words are the same share one file, tiled once", async () => {
-      // the twin's adam scene cut exactly as the original's
-      const d = structuredClone(twins);
-      const orig = scoped(d, origRef);
-      const twin = scoped(d, twinRef);
-      const from = d.sequenceScenes!.find((s) => s.id === track(orig, "adam").t.scene.id)!;
-      const to = d.sequenceScenes!.find((s) => s.id === track(twin, "adam").t.scene.id)!;
-      to.timeline.superTau.taus = structuredClone(from.timeline.superTau.taus);
-      const dir = tmp();
-      await ensureLabels(scoped(d, origRef), { fetcher, labelsDir: dir, quiet: true });
-      await ensureLabels(scoped(d, twinRef), { fetcher, labelsDir: dir, quiet: true });
-      expect(tiled.map((x) => path.basename(x.out).split(".")[0]).sort()).toEqual(["adam", "don", "don"]);
-      expect(fileOf(scoped(d, origRef), "adam", dir).file).toBe(fileOf(scoped(d, twinRef), "adam", dir).file);
-    });
   });
 
   describe("a track's labels to work something out from", () => {
@@ -230,14 +225,10 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(labelsOf(p, dir)).toMatchObject({ is: "current" });
       expect(labelNotes(p, dir)).toEqual([]);
 
-      const { t } = track(p, "adam");
-      const { applyEdits } = await import("../lib/store/apply-edits.js");
-      const { patchRecordingEdit, recordedWordKey } = await import("../lib/recording-words.js");
-      const w = t.formattedWords[10];
-      const respelt = applyEdits(p, [patchRecordingEdit(t, new Map([[recordedWordKey(w), [{ ...w, bare: "zebra", formatted: "zebra" }]]]))]);
+      const respelt = scoped(respell(plain), origRef);
       const older = labelsOf(respelt, dir);
       expect(older).toMatchObject({ is: "older", why: "labels made from older words" });
-      expect(older.tiling).toBeUndefined(); // nobody has them without asking for the older ones
+      expect(older.tilings).toBeUndefined(); // nobody has them without asking for the older ones
       expect(labelNotes(respelt, dir)).toEqual(['"adam": labels made from older words']);
 
       const { file } = fileOf(p, "adam", dir);
@@ -263,6 +254,46 @@ describe.each(EPISODES)("on %s", (_, on) => {
     });
   });
 
+  describe("after a saved edit of words", () => {
+    const said = async (p: ResolvedProject, dir: string, from = fetcher) => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        await labelsAfterWords(p, "p-1", { fetcher: from, labelsDir: dir });
+        return log.mock.calls.map((c) => String(c[0]).trim());
+      } finally {
+        log.mockRestore();
+      }
+    };
+
+    on.sliceOnly("the labels it made old are made again, with what the filler pass said of the words that stayed", async () => {
+      const dir = tmp(), p = scoped(plain, origRef), respelt = scoped(respell(plain), origRef);
+      expect(await said(respelt, dir)).toEqual([]); // never labelled: nothing to refresh
+      await ensureLabels(p, { fetcher, labelsDir: dir, quiet: true });
+      expect(await said(p, dir)).toEqual([]);
+      const { file } = fileOf(p, "adam", dir);
+      const had = JSON.parse(fs.readFileSync(file!, "utf8"));
+      Object.assign(had.labels[0], { imprint: 0.04, imprintOk: true });
+      fs.writeFileSync(file!, JSON.stringify({ ...had, imprintVersion: "imp-v4" }));
+      tiled.length = 0;
+      expect(await said(respelt, dir)).toEqual(["Labels made again for the new words: adam"]);
+      expect(tiled).toHaveLength(1);
+      expect(fileOf(respelt, "adam", dir).state).toBe("current");
+      expect(readTrackLabelsByName(respelt, "adam", dir)).toMatchObject({ origin: { imprint: undefined }, tilings: { recorded: { words: [{ imprint: 0.04, imprintOk: true }] } } });
+    });
+
+    on.sliceOnly("where that is not quick they are left, and the note says how long it takes", async () => {
+      const dir = tmp(), p = scoped(plain, origRef), respelt = scoped(respell(plain), origRef);
+      await ensureLabels(p, { fetcher, labelsDir: dir, quiet: true });
+      const files = keyedFiles(dir);
+      const note = /^⚠ adam: labels made from older words(.*) — run `descript label p-1` \(about \d+ min, or \d+ if it was not labelled on this machine in the last 30 days\)$/;
+      soundIsNew = true;
+      expect(await said(respelt, dir)).toEqual([expect.stringMatching(note)]);
+      soundIsNew = false;
+      expect(await said(respelt, dir, async () => "/no/such.audio")).toEqual([expect.stringMatching(note)]);
+      expect(keyedFiles(dir)).toEqual(files);
+    });
+  });
+
   describe("old name-keyed files (<slug>.labels.json)", () => {
     on.sliceOnly("a single-sequence project's are current as they are, and ensureLabels renames them without a re-tile", async () => {
       const dir = tmp();
@@ -272,7 +303,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(labelsNeedPython(p, { labelsDir: dir })).toEqual([]);
       expect(fileOf(p, "adam", dir)).toMatchObject({ state: "current", legacy: true });
       expect(readTrackLabelsByName(p, "adam", dir)!.state).toBe("unknown-origin"); // the right words, and no word of what tiled them
-      expect(readTrackLabelsByName(p, "adam", dir)!.tiling!.words[0].w).toBe("legacy");
+      expect(readTrackLabelsByName(p, "adam", dir)!.tilings!.recorded.words[0].w).toBe("legacy");
 
       const res = await ensureLabels(p, { fetcher, labelsDir: dir, quiet: true, preferExisting: true });
       expect(tiled).toEqual([]);
@@ -280,24 +311,19 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(fs.existsSync(path.join(dir, "adam.labels.json"))).toBe(false);
       const adam = fileOf(p, "adam", dir);
       expect(adam).toMatchObject({ state: "current", legacy: false });
-      expect(path.basename(adam.file!)).toBe(`${adam.key.stem}.labels.json`);
+      expect(path.basename(adam.file!)).toBe(`adam.${adam.key.rec}-${adam.words}.labels.json`);
       expect(fs.existsSync(adam.sidecar!)).toBe(true);
-      expect(readTrackLabelsByName(p, "adam", dir)!.tiling!.words[0].w).toBe("legacy");
+      expect(readTrackLabelsByName(p, "adam", dir)!.tilings!.recorded.words[0].w).toBe("legacy");
     });
 
-    on.sliceOnly("over twins, the old file goes to the twin whose words it holds; the other is not current", async () => {
-      const dir = tmp();
-      const twin = scoped(twins, twinRef);
-      writeLegacy(dir, twin, "adam");
-      const orig = scoped(twins, origRef);
-      // the original twin may read it (same recording) but it is not its labeling
-      expect(fileOf(orig, "adam", dir)).toMatchObject({ state: "stale", legacy: true });
-      expect(labelsNeedPython(orig, { labelsDir: dir })).toContain("adam");
-      expect(fileOf(twin, "adam", dir)).toMatchObject({ state: "current", legacy: true });
-
-      expect(adoptLegacyLabels(orig, dir)).toEqual([fileOf(twin, "adam", dir).key.stem]);
-      expect(fileOf(twin, "adam", dir)).toMatchObject({ state: "current", legacy: false });
-      expect(fileOf(orig, "adam", dir).state).toBe("stale");
+    on.sliceOnly("over twins, one is current for the twin that plays only its words, and older for the other", async () => {
+      const dir = tmp(), orig = scoped(twins, origRef), twin = scoped(twins, twinRef);
+      writeLegacy(dir, orig, "adam");
+      const each = () => [orig, twin].map((p) => fileOf(p, "adam", dir));
+      expect(each()).toMatchObject([{ state: "current", legacy: true }, { state: "stale", legacy: true }]);
+      expect(labelsNeedPython(twin, { labelsDir: dir })).toContain("adam");
+      expect(adoptLegacyLabels(twin, dir)).toHaveLength(1);
+      expect(each()).toMatchObject([{ state: "current", legacy: false }, { state: "stale", legacy: false }]);
     });
 
     on.sliceOnly("a name two recordings share is neither read nor adopted", async () => {
@@ -335,20 +361,14 @@ describe.each(EPISODES)("on %s", (_, on) => {
       const p = resolveProject(structuredClone(plain));
       writeLegacy(dir, p, "adam");
       writeLegacy(dir, p, "don");
-      // the words move after the old labeling was made
-      const d = structuredClone(plain);
-      const sceneId = track(p, "adam").t.scene.id;
-      const taus = d.sequenceScenes!.find((s) => s.id === sceneId)!.timeline.superTau.taus;
-      taus.splice(taus.length - 1, 1);
-      const q = resolveProject(d);
+      const q = resolveProject(respell(plain));
       expect(fileOf(q, "adam", dir)).toMatchObject({ state: "stale", legacy: true });
       expect(readTrackLabelsByName(q, "adam", dir)!.state).toBe("stale");
       expect(labelsNeedPython(q, { labelsDir: dir })).toEqual(["adam"]);
       await ensureLabels(q, { fetcher, labelsDir: dir, quiet: true, preferExisting: true });
       expect(tiled.map((x) => path.basename(x.out).split(".")[0])).toEqual(["adam"]);
       expect(fileOf(q, "adam", dir)).toMatchObject({ state: "current", legacy: false });
-      const current = [`${fileOf(q, "adam", dir).key.stem}.labels.json`, `${fileOf(q, "don", dir).key.stem}.labels.json`];
-      expect(keyedFiles(dir)).toEqual([...current, `${fileOf(p, "adam", dir).key.stem}.labels.json`].sort());
+      expect(keyedFiles(dir).filter((f) => f.startsWith("adam."))).toEqual([fileOf(q, "adam", dir), fileOf(p, "adam", dir)].map((f) => path.basename(f.file!)).sort());
     });
   });
 });

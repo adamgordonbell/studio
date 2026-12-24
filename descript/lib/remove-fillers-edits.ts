@@ -172,6 +172,9 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
     throw new Error("No composition found");
   }
   const taus: Tau[] = comp.timeline.superTau.taus;
+  // clips that cite a recording itself (the duplicate-audio exception) play it with no track's mutes
+  const seqIds = new Set<string>(project.sequences.map((s) => s.mediaRef.id));
+  const seqComp = taus.some((t) => t.audioSegment?.mediaRefId && seqIds.has(t.audioSegment.mediaRefId));
 
   // Per-track labelings, exactly as the tau-filler lint consumes them — plus the
   // track's own STT words for the boundary-confidence cross-check.
@@ -184,7 +187,7 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
     const labels = currentLabels(project, t, meta, options.labelsDir ?? labelsDirFor(localProjectId(project.doc)));
     if (labels.is === "missing") return; // a track nobody has labelled has no fillers found on it; none at all stops below
     if (labels.is !== "current") return void unusable.push(`${meta.name} (${labels.why})`);
-    labelings.push({ speakerId: meta.speakerId, name: meta.name, tiling: labels.tiling });
+    labelings.push({ speakerId: meta.speakerId, name: meta.name, tiling: seqComp ? labels.tilings.edited : labels.tilings.recorded });
     stt.set(meta.name, t.formattedWords.map((w) => ({ text: w.bare, start: w.startTime, end: w.endTime })));
   });
   // Cutting from a truncated labeling silently limits the pass to the covered head and
@@ -236,8 +239,6 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
   // cut here. NB the ignore match above stays on RAW spans — ignore keys are
   // label-space identities. A comp whose clips reference a track directly (the
   // duplicate-audio exception) is already on the raw clock: no translation.
-  const seqIds = new Set<string>(project.sequences.map((s) => s.mediaRef.id));
-  const seqComp = taus.some((t) => t.audioSegment?.mediaRefId && seqIds.has(t.audioSegment.mediaRefId));
   const clocks = seqComp ? sceneClocks(project) : null;
   const planned: PlannedHit[] = !clocks
     ? kept.map((h) => ({ ...h, trackCut: { t0: h.cutStart, t1: h.cutEnd } })) // the clips cite the track itself, so its clock is theirs

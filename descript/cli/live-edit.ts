@@ -226,12 +226,15 @@ export function driftVerdict(before: readonly TextProblem[], after: readonly Tex
 /** How a command that writes transcript words ends (replace-sequence-transcript, carry-transcript,
  *  insert-words, repair-timings): new drift is refused whatever the flags; then `finishLiveEdit`,
  *  where --force saves past the gate and what the project already had does not stop the save.
- *  `before` is the project the edits were applied to. */
+ *  `before` is the project the edits were applied to. Labels its words made old are made again when that is
+ *  quick (`labelsAfterWords`). */
 export async function finishWordsEdit(e: Pick<LiveEdit, "store" | "projectId" | "project" | "apply" | "toSave"> & { before: ResolvedProject; force: boolean }): Promise<boolean> {
   const { before, force, ...edit } = e;
   const { lines, refusals } = driftVerdict(textProblems(before.doc), textProblems(e.project.doc));
   for (const l of lines) console.log(l);
-  return finishLiveEdit({ ...edit, refusals, forcePastGate: force, oldFindingsOk: true });
+  const saved = await finishLiveEdit({ ...edit, refusals, forcePastGate: force, oldFindingsOk: true });
+  if (saved) await (await import("./ensure-labels.js")).labelsAfterWords(e.project, e.projectId);
+  return saved;
 }
 
 /** The rows of each part, `left`: the kinds of edit they do not hold, and the edits they were made from. A

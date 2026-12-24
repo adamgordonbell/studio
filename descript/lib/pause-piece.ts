@@ -30,7 +30,7 @@
 
 import { SAME_EDGE_S } from "./close-seam.js";
 import type { ResolvedProject, Tau } from "./types.js";
-import { labelsToDecide, type Labeling } from "./labels.js";
+import { labelsToDecide, type Labeling, type Tilings } from "./labels.js";
 import { isSilence, type Tiling } from "./tiling.js";
 import type { TrackName } from "./id-types.js";
 import type { TrackSeg } from "./coordinate-clock.js";
@@ -52,7 +52,7 @@ const WORD_EPS = 0.01;
 interface TrackInfo {
   name: TrackName;
   speakerId: string;
-  tiling: Tiling<TrackT> | null;
+  tilings: Tilings | null;
   words: { t: number; e: number; w: string }[];
 }
 
@@ -85,13 +85,13 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
     if (!meta) return;
-    let tiling: Tiling<TrackT> | null | undefined;
+    let tilings: Tilings | null | undefined;
     const info: TrackInfo = {
       name: meta.name,
       speakerId: meta.speakerId,
-      get tiling() {
-        if (tiling === undefined) tiling = labelsToDecide(labelsFor(meta.name)).tiling;
-        return tiling;
+      get tilings() {
+        if (tilings === undefined) tilings = labelsToDecide(labelsFor(meta.name)).tilings;
+        return tilings;
       },
       get words() {
         return meta.words;
@@ -115,14 +115,14 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
       if (!seg || !ref || seg.duration == null) return undefined;
       const s0 = seg.offset;
       const s1 = plus(seg.offset, seg.duration);
+      const onSeq = seqRefs.has(ref);
       const infos: { tr: TrackInfo; tiling: Tiling<TrackT> }[] = [];
       for (const tr of byRef.get(ref) ?? []) {
-        const { tiling } = tr;
-        if (!tiling) return undefined;
-        infos.push({ tr, tiling });
+        const { tilings } = tr;
+        if (!tilings) return undefined;
+        infos.push({ tr, tiling: onSeq ? tilings.edited : tilings.recorded }); // a clip citing the recording plays what its track mutes
       }
       if (infos.length === 0) return undefined;
-      const onSeq = seqRefs.has(ref);
 
       // 1. order: the nearest clips with audio either side, on the same recording, meeting it in source order
       const near = (step: -1 | 1) => {

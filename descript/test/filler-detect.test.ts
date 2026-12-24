@@ -1,4 +1,4 @@
-import { tilingTo } from "./tiling-fixture.js";
+import { playedTo } from "./tiling-fixture.js";
 import { asSeq, asTrack } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { trackLabel } from "../lib/labels";
@@ -24,7 +24,7 @@ const W = (w: string, start: number, end: number, extra: Partial<Parameters<type
   ...extra,
 });
 
-const track = (labels: TileLabel[]): TrackLabeling[] => [{ speakerId: "spk", name: asTrackName("adam"), tiling: tilingTo(0, ...labels) }];
+const track = (labels: TileLabel[]): TrackLabeling[] => [{ speakerId: "spk", name: asTrackName("adam"), tiling: playedTo(0, ...labels) }];
 
 describe("detectFillers confidence paths", () => {
   it("sttOk=true → conf high, free category", () => {
@@ -99,8 +99,8 @@ describe("detectFillers confidence paths", () => {
 // recordings at the same instant.
 describe("detectFillers — the other speaker", () => {
   const two = (don: TileLabel[]): TrackLabeling[] => [
-    { speakerId: "a", name: asTrackName("adam"), tiling: tilingTo(0, W("um", 10.0, 10.3, { sttOk: true })) },
-    { speakerId: "d", name: asTrackName("don"), tiling: tilingTo(0, ...don) },
+    { speakerId: "a", name: asTrackName("adam"), tiling: playedTo(0, W("um", 10.0, 10.3, { sttOk: true })) },
+    { speakerId: "d", name: asTrackName("don"), tiling: playedTo(0, ...don) },
   ];
   const adamUm = (tracks: TrackLabeling[], opts = {}) => detectFillers(tracks, opts).find((h) => h.name === "adam")!;
 

@@ -135,6 +135,14 @@ describe("phraseEdgeAnchor", () => {
   it("no word and no island in the span is still refused", () => {
     expect(() => phraseEdgeAnchor(words, [W(5, 5.2)], T(2.5), T(2.8), -1)).toThrow(/no word anchor/);
   });
+  it("the gap ends where the track stops playing, so the cut is in silence that is heard", () => {
+    const said = [W(1, 2), W(4, 5)];
+    const end = (...unplayed: ReturnType<typeof W>[]) => phraseEdgeAnchor(said, [], T(1.5), T(1.8), 1, false, unplayed);
+    const start = (...unplayed: ReturnType<typeof W>[]) => phraseEdgeAnchor(said, [], T(4.2), T(4.5), -1, false, unplayed);
+    expect(end(W(2.02, 3.9))).toBeCloseTo(2.01, 6);
+    expect(start(W(2.02, 3.98))).toBeCloseTo(3.99, 6);
+    expect([end(W(0.2, 0.4), W(3.5, 3.9)), start(W(2.1, 2.3), W(6, 7))]).toEqual([end(), start()]); // far off, or behind
+  });
   it("a real gap stops the walk", () => {
     const p = phraseEdgeAnchor(words, [], T(3.05), T(3.3), -1);
     expect(p).toBeGreaterThan(2.3); // stops at the [2.3, 3.0] silence

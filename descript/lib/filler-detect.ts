@@ -35,7 +35,7 @@
 
 import { tailEnd } from "./labels.js";
 import { freeEdge } from "./edge-freedom.js";
-import type { Tiling } from "./tiling.js";
+import type { EditedTiling, RecordedTiling } from "./tiling.js";
 import { asTrack, type TrackT } from "./clock-types.js";
 import { spansAsPlayedOn } from "./audio/track-clock.js";
 import type { TrackSeg } from "./coordinate-clock.js";
@@ -103,7 +103,9 @@ export type FillerCategory = "free" | "near" | "embedded";
 export interface TrackLabeling {
   speakerId: string;
   name: TrackName;
-  tiling: Tiling<TrackT>;
+  /** as its track plays it, where a filler under a mute is not there to remove; as recorded for clips that
+   *  play the recording itself */
+  tiling: EditedTiling | RecordedTiling;
 }
 
 /** `C` is the clock the four span fields are on: the speaker's own track as detected

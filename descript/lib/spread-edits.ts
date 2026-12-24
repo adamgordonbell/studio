@@ -59,7 +59,7 @@ import { clipAt, resolveTrack, type Refusal } from "./address.js";
 import { clipsCiting } from "./store/clip-text.js";
 import type { Edit } from "./store/types.js";
 import { asTrackName, trackById, trackByName, type SeqRefId, type TrackName, type TrackRefId } from "./id-types.js";
-import { asTrackTau, trackTauStarts, type TrackSeg } from "./coordinate-clock.js";
+import { asTrackTau, joined, trackTauStarts, type TrackSeg } from "./coordinate-clock.js";
 import { isSpacer, spacerSpec } from "./spacer.js";
 import { candidates, maxEndTo, startsBefore } from "./span-index.js";
 import { getOrMake } from "./maps.js";
@@ -119,6 +119,9 @@ interface SpeakerCtx {
    *  anchor expands OUTWARD past any island adjacent to the edge. Empty when there
    *  are no labels (formattedWords fallback carries no gap classification). */
   noise: TrackSpan[];
+  /** where the track plays nothing (a mute, a cut), in TRACK time (labels only). A cut cannot be put there:
+   *  no sequence time is that instant of the recording. */
+  unplayed: TrackSpan[];
   /** the speaker's scene clock — always present (see requireClock in speakerCtx). */
   segs: TrackSeg[];
   trackRefId: TrackRefId;
@@ -155,12 +158,13 @@ function speakerCtx(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>
     // label-hole path and guesses. Refuse rather than price against a lie.
     if (labels.is === "unusable") throw new Error(`spread: no use of "${meta.name}"'s labels — ${labels.why}; ${RELABEL_HINT}`);
     // made from older words they still say where the sound is; with none, the transcript's own times do. Said either way
-    const tiling = labels.is === "older" ? labels.older : labels.tiling;
+    const tiling = (labels.is === "older" ? labels.older : labels.tilings)?.edited;
     const note = labels.why && `${meta.name}: ${labels.why}, planned from ${labels.is === "older" ? "them" : "the transcript's word times"}`;
     const span = (l: { start: TrackT; end: TrackT }) => ({ t: l.start, e: l.end });
     const words = tiling ? tiling.words.map(span) : meta.words.map((w) => ({ t: w.t, e: w.e }));
     const noise = tiling ? tiling.runs("noise").map(span) : [];
-    return { name: meta.name, words, noise, segs: requireClock(clocks, meta.name, "spread"), trackRefId: t.mediaRef.id, ...(note ? { note } : {}) };
+    const unplayed = tiling ? joined(tiling.tiles.filter((l) => l.kind !== "word" && l.muted)).map(span) : [];
+    return { name: meta.name, words, noise, unplayed, segs: requireClock(clocks, meta.name, "spread"), trackRefId: t.mediaRef.id, ...(note ? { note } : {}) };
   }
   throw new Error(`spread: no track for speaker "${name}"`);
 }
@@ -217,7 +221,8 @@ function sortedByStart(noise: TrackSpan[]): TrackSpan[] {
  *  orphans the transcript missed, so the cut lands AFTER (dir=+1) / BEFORE (dir=-1)
  *  them in real silence instead of splitting the sound (which sounds bad and re-trips
  *  the crosstalk lint). The cut is placed TRAIL past that content edge, capped at the
- *  gap midpoint so it never crosses into the neighbouring word. */
+ *  gap midpoint so it never crosses into the neighbouring word. The gap ends where the track stops
+ *  playing (`unplayed`), as it does at a word. */
 export function phraseEdgeAnchor(
   words: TrackSpan[],
   noise: TrackSpan[],
@@ -226,6 +231,7 @@ export function phraseEdgeAnchor(
   dir: 1 | -1,
   /** put the cut on TRACK_GRID, inside the same silence (see TRACK_GRID) */
   grid = false,
+  unplayed: readonly TrackSpan[] = [],
 ): TrackT {
   // The first and last word overlapping [st0, st1] — over an index range (lib/span-index.ts),
   // not the whole list: this runs twice per plan, and a lint prices hundreds of plans.
@@ -274,7 +280,8 @@ export function phraseEdgeAnchor(
   // edge they find is the full walk's.
   const maxE = maxEndTo(sorted, "t-e", spanT, spanE);
   if (dir === 1) {
-    const gapEnd = i + 1 < words.length ? words[i + 1].t : Infinity;
+    const stop = unplayed.find((u) => u.t >= words[i].e - EPS)?.t ?? Infinity;
+    const gapEnd = Math.min(i + 1 < words.length ? words[i + 1].t : Infinity, stop);
     // outermost content edge in [wordEnd, gapEnd): the word end, or any noise island past it
     let edge = words[i].e;
     // islands ending at or before the first edge can't be taken (the edge only grows)
@@ -294,7 +301,8 @@ export function phraseEdgeAnchor(
     const at = plus(edge, Math.min((gapEnd - edge) / 2, TRAIL));
     return grid ? asTrack(snapInto(at, edge + GRID_MARGIN, Math.min(gapEnd - GRID_MARGIN, edge + 2 * TRAIL))) : at;
   }
-  const gapStart = i > 0 ? words[i - 1].e : 0;
+  const stop = unplayed.reduce((at, u) => (u.e <= words[i].t + EPS ? Math.max(at, u.e) : at), 0);
+  const gapStart = Math.max(i > 0 ? words[i - 1].e : 0, stop);
   let edge = words[i].t;
   // backward from the last island starting before the first edge (later ones can't be taken:
   // the edge only moves earlier); stop once nothing at or before can end within reach
@@ -366,8 +374,8 @@ function planWith(first: SpeakerCtx, second: SpeakerCtx, spec: Omit<SpreadSpec, 
   const { t0: f0, t1: f1 } = spanOnTrack(first, spec.s0, spec.s1, spec.first);
   const { t0: s0, t1: s1 } = spanOnTrack(second, spec.s0, spec.s1, spec.second);
 
-  const firstRaw = phraseEdgeAnchor(first.words, first.noise, f0, f1, 1, true); // after first's phrase
-  const secondRaw = phraseEdgeAnchor(second.words, second.noise, s0, s1, -1, true); // before second's phrase
+  const firstRaw = phraseEdgeAnchor(first.words, first.noise, f0, f1, 1, true, first.unplayed); // after first's phrase
+  const secondRaw = phraseEdgeAnchor(second.words, second.noise, s0, s1, -1, true, second.unplayed); // before second's phrase
   const pFirst = anchorToSeq(first, firstRaw, later(f0, earlier(f1, plus(firstRaw, -0.02))));
   const pSecond = anchorToSeq(second, secondRaw, later(s0, earlier(s1, plus(secondRaw, 0.02))));
 

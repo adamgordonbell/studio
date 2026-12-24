@@ -11,7 +11,7 @@ import { trackMeta } from "../../lib/audio/resolve-energy.js";
 import type { BannerNote } from "../../lib/fst/routes.js";
 import type { TrackName } from "../../lib/id-types.js";
 import { asCurrent, labelsDirFor, labelsFileStamp, labelSlug, readTrackLabels, STALE_LABELS, trackNamed, type Labeling } from "../../lib/labels.js";
-import { RELABEL_HINT } from "../../lib/relabel-hint.js";
+import { RELABEL_HINT, relabelTime } from "../../lib/relabel-hint.js";
 import type { ResolvedProject } from "../../lib/types.js";
 
 export interface Labels {
@@ -34,9 +34,9 @@ export function labels(pinned?: string): Labels {
     const stamp = labelsFileStamp(read?.file ?? null);
     if (!told.has(key) || told.get(key) !== stamp) {
       console.log(
-        `labels: ${told.has(key) ? "re-read" : "read"} ${read?.file ?? key} — ${read?.tiling?.tiles.length ?? 0} tiles` +
+        `labels: ${told.has(key) ? "re-read" : "read"} ${read?.file ?? key} — ${read?.tilings?.recorded.tiles.length ?? 0} tiles` +
           (read?.state === "stale" ? ` (STALE: ${STALE_LABELS})` : read?.state === "unknown-origin" ? " (does not say which tiler made it)" : "") +
-          (read ? (read.tiling ? ` (0–${read.tiling.end.toFixed(1)}s)` : ` (REFUSED: ${read.refused})`) : " (NO LABELING FILE — run `just descript label`)"),
+          (read ? (read.tilings ? ` (0–${read.tilings.recorded.end.toFixed(1)}s)` : ` (REFUSED: ${read.refused})`) : " (NO LABELING FILE — run `just descript label`)"),
       );
       told.set(key, stamp);
     }
@@ -49,7 +49,7 @@ export function labels(pinned?: string): Labels {
       project.tracks.flatMap((t, i) => {
         const meta = trackMeta(project, t, i);
         const why = meta && asCurrent(of(project, projectId, meta.name)).why;
-        return why ? [{ id: `labels:${labelSlug(meta.name)}`, message: fillIn(`${meta.name}: ${why} — ${RELABEL_HINT}`, { project: projectId }) }] : [];
+        return why ? [{ id: `labels:${labelSlug(meta.name)}`, message: fillIn(`${meta.name}: ${why} — ${RELABEL_HINT}${relabelTime(t.mediaRef.audio?.duration)}`, { project: projectId }) }] : [];
       }),
   };
 }

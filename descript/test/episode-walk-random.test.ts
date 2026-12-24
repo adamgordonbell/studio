@@ -16,7 +16,7 @@ import { unlabelledSource } from "../lib/episode/sources.js";
 import { build, COMP, episode125, labelledSources, pull, takeNarrationOut, tausOf, withNarration, type Episode } from "./episode-walk-harness.js";
 import { COMPOSITION, DRAFT, pick, SEQUENCE, type Rand, type Step } from "./episode-walk-edits.js";
 import { twoConversations } from "./episode-shapes.js";
-import { applyHeld, buildPlaysTheSame, everyReader, pullHeld, pullIsMinimal } from "./episode-walk-laws.js";
+import { applyHeld, buildPlaysTheSame, everyReader, pullHeld, pullIsMinimal, recordTells } from "./episode-walk-laws.js";
 import { mulberry32 } from "./seeded-rng.js";
 
 const [FIRST, END = FIRST + 1] = (process.env.WALK_SEEDS ?? "1-5").split("-").map(Number);
@@ -63,7 +63,8 @@ describe("an episode under edits drawn at random", () => {
     const follow = kind < 0.54 === r() < 0.85 ? "apply" : "pull";
     did.push(`=> ${follow}`);
     if (follow === "apply") {
-      const { after, refused } = await applyHeld(ep);
+      // a record there is, but for a sequence that was edited: `sync` carries it then
+      const { after, refused } = await applyHeld(ep, ep.sources === was.sources ? was.draft : undefined);
       if (!refused) { did.push(`\n${changeOf(ep, after)}\n`); return after; }
       did.push(`refused (${refused[0].slice(0, 160)}), pulled`);
       if (LOG) appendFileSync(LOG, `REFUSED ${did.slice(did.lastIndexOf(";") + 1).map((x) => x.split("\n")[0]).join(", ")} :: ${refused.join(" / ").slice(0, 600)}\n`);
@@ -90,6 +91,8 @@ describe("an episode under edits drawn at random", () => {
         did.push(";");
       }
       await buildPlaysTheSame(ep);
+      did.push("the record:");
+      await recordTells(ep, mulberry32(seed * 1000 + 999));
     } catch (e) {
       return { did, error: e instanceof Error ? e : new Error(String(e)) };
     }

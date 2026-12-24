@@ -40,9 +40,10 @@ import { unlabelledSource } from "../lib/episode/sources.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import {
   addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
-  fixWords, headingChanges, lastLines, lineKinds, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
-  STAGES, stagesBetween, timesSaid, TRANSCRIPT, withoutSecrets, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
+  fixWords, handCuts, headingChanges, clipsListed, lastLines, lineKinds, lineOfOneClip, namesCut, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
+  STAGES, stagesBetween, timesSaid, TRANSCRIPT, withoutLine, withoutSecrets, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
 } from "../lib/episode/live-walk.js";
+import { onlyPins } from "../lib/episode/three-way.js";
 import type { ProjectInfo } from "../lib/types.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -212,6 +213,7 @@ async function draftBefore(w: Walk): Promise<string> {
   if (w.stage === w.resumed && was !== undefined) {
     note(w, "a run before began this stage: its edits of the draft are taken back, and applied");
     fs.writeFileSync(w.draft, was);
+    // --restore: what the composition was left with is not wanted, whoever's edit it was
     await done(w, undefined, "comp-roundtrip.ts", "apply", w.dir, "--apply", "--restore");
     await done(w, undefined, "pull-draft.ts", w.dir);
   }
@@ -220,9 +222,10 @@ async function draftBefore(w: Walk): Promise<string> {
   return draft;
 }
 
-/** `descript apply --apply`, saved, and what its plan was. */
-async function applyDraft(w: Walk, saved = PLAYS_DRAFT, ...flags: string[]): Promise<{ ran: Ran; plan: AppliedPlan }> {
-  const ran = await done(w, saved, "comp-roundtrip.ts", "apply", w.dir, "--apply", ...flags);
+/** `descript apply --apply`, saved, and what its plan was. No flag for words that go in: the record of the
+ *  last time in step tells that they are the draft's. */
+async function applyDraft(w: Walk): Promise<{ ran: Ran; plan: AppliedPlan }> {
+  const ran = await done(w, PLAYS_DRAFT, "comp-roundtrip.ts", "apply", w.dir, "--apply");
   const plan = appliedPlan(ran.out);
   if (!plan) throw new StageFailed("expected the plan's line (… word(s) deleted · … move(s) · …)", ran);
   note(w, `the plan: ${describePlan(plan)}`);
@@ -230,8 +233,8 @@ async function applyDraft(w: Walk, saved = PLAYS_DRAFT, ...flags: string[]): Pro
 }
 
 /** The same, for an edit that is no move: the clips it is not about stay where they are. */
-async function applyInPlace(w: Walk, saved?: RegExp, ...flags: string[]): Promise<Ran> {
-  const { ran, plan } = await applyDraft(w, saved, ...flags);
+async function applyInPlace(w: Walk): Promise<Ran> {
+  const { ran, plan } = await applyDraft(w);
   expect(ran, plan.moves === 0, `a plan that moves no clip, not ${plan.moves} (${describePlan(plan)})`);
   return ran;
 }
@@ -344,7 +347,7 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const held = await check(w);
     await done(w, IN_STEP, "pull-draft.ts", w.dir);
     await done(w, IN_STEP, "comp-roundtrip.ts", "apply", w.dir);
-    const lines = /: (\d+) line\(s\) changed to follow/.exec(pulled.out)?.[1] ?? "0";
+    const lines = /: (\d+) line\(s\) and \d+ heading\(s\) changed to follow/.exec(pulled.out)?.[1] ?? "0";
     return `the pull changed ${lines} line(s); ${held}`;
   },
 
@@ -360,10 +363,10 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const { cut } = memory(w);
     if (!cut) throw new StageFailed("no paragraphs were taken out: run cut-narration first");
     fs.writeFileSync(w.draft, restoreEnds(await draftBefore(w), cut));
-    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--restore");
+    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
     expect(dry, dry.code === 0 && /^\s*\+ new, line \d+/m.test(dry.out), "the paragraphs planned as new lines");
     const guessed = offeredTakes(dry.out).length;
-    await applyInPlace(w, PLAYS_DRAFT, "--restore");
+    await applyInPlace(w);
     return `two paragraphs back, ${guessed} at a place apply had to guess; ${await inStep(w)}`;
   },
 
@@ -385,13 +388,13 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     note(w, `the narration has ${describeFound(found)}`);
     const { draft, line } = addParagraph(before, found.words);
     fs.writeFileSync(w.draft, draft);
-    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--restore");
+    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
     const offers = offeredTakes(dry.out), takes = offers.find((o) => o.line === line)?.takes ?? [];
     expect(dry, dry.code === 0 && takes.length > 1 && offers.length === 1, `line ${line} alone placed by a guess, with its takes named`);
     const take = takes[takes.length - 1];
     note(w, `line ${line}: takes at ${seconds(takes)}; the last is pinned`);
     fs.writeFileSync(w.draft, pinTake(draft, line, take));
-    await applyInPlace(w, PLAYS_DRAFT, "--restore");
+    await applyInPlace(w);
     return `"${found.words}" from ${take.toFixed(2)}, the last of ${takes.length} takes; ${await inStep(w)}`;
   },
 
@@ -403,23 +406,46 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const { draft, line } = addInterviewLine(before, found.speaker, found.words);
 
     fs.writeFileSync(w.draft, draft);
-    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--restore");
+    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
     expect(dry, dry.code === 0, "exit 0");
     const places = offeredTakes(dry.out).find((o) => o.line === line)?.takes ?? [];
     if (!places.length) {
-      await applyInPlace(w, PLAYS_DRAFT, "--restore");
+      await applyInPlace(w);
       return `"${found.words}" means one place where it stands, so there is no {@t} to change; ${await inStep(w)}`;
     }
     const first = places[0], other = places[places.length - 1];
     note(w, `line ${line}: places at ${seconds(places)}; the first is pinned, then the last`);
     fs.writeFileSync(w.draft, pinTake(draft, line, first));
-    await applyInPlace(w, PLAYS_DRAFT, "--restore");
+    await applyInPlace(w);
     await inStep(w);
 
     fs.writeFileSync(w.draft, changePin(read(w.draft), line, other));
-    const moved = await applyInPlace(w, PLAYS_DRAFT, "--restore");
+    const moved = await applyInPlace(w);
     expect(moved, new RegExp(`^\\s*another take for line ${line}: `, "m").test(moved.out), `line ${line} planned as another take`);
     return `"${found.words}" played from ${first.toFixed(2)}, then from ${other.toFixed(2)}; ${await inStep(w)}`;
+  },
+
+  async "hand-cut"(w) {
+    const before = await draftBefore(w), project = projectOf(w);
+    const [{ name }] = loadEpisodePointers(path.join(w.dir, "data.toml")).compositions;
+    const listed = await done(w, undefined, "edit-comp.ts", project, "--comp", name, "--list");
+    const clips = clipsListed(listed.out);
+    expect(listed, clips.length > 0, "clips with their ids and words");
+    const cut = lineOfOneClip(before, clips);
+    if (!cut) throw new StageSkipped(`none of the ${clips.length} clips is one interview line of 6 words or more, away from a heading`);
+    note(w, `clip ${cut.clip} is line ${cut.line}: "${cut.words}"`);
+    const edits = path.join(w.dir, "hand-cut.json");
+    fs.writeFileSync(edits, JSON.stringify([{ op: "remove", clip: cut.clip }]));
+    await done(w, /^--- Done \(live edit\) ---/m, "edit-comp.ts", project, edits, "--comp", name, "--apply");
+
+    const refused = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--apply");
+    expect(refused, refused.code === EXIT.refused && namesCut(refused.out, cut.words), `apply to refuse, and to name one cut, "${cut.words}" (it names ${handCuts(refused.out).length})`);
+    expect(refused, read(w.draft) === before, "the draft left as it was");
+
+    const pulled = await done(w, undefined, "pull-draft.ts", w.dir);
+    const now = read(w.draft);
+    expect(pulled, onlyPins({ before: withoutLine(before, cut.line), after: now }), `the draft without line ${cut.line}, and nothing else changed in it but a {@t}`);
+    return `clip ${cut.clip} cut, "${cut.words}": apply refused and named it, the pull took it out; ${await inStep(w)}`;
   },
 
   async reorder(w) {

@@ -35,7 +35,9 @@
  *   fillers  a draft keeps its "um"s and `remove-fillers` cuts them from the composition; the
  *            check allows exactly that. Read literally, every one would be a word to restore,
  *            and each apply would undo the filler pass. So a filler the draft has and the
- *            composition does not play, with nothing else different around it, is left out.
+ *            composition does not play, with nothing else different around it, is left out. So is one
+ *            beside a new word or a cut, when the draft had it the last time the two were in step
+ *            (`recorded`): it was cut from the composition then already.
  */
 
 import { heaviestChain } from "../heaviest-chain.js";
@@ -236,8 +238,9 @@ function mapWords(dk: string[], ck: string[], line: readonly unknown[], lineStar
   return m;
 }
 
-/** `pulled` is the composition's own markdown (pullComp(...).markdown). */
-export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<string>, meant?: MeantPlaces, apart: Beside = { words: new Set(), lines: new Set(), asText: new Set() }): DraftAsPush {
+/** `pulled` is the composition's own markdown (pullComp(...).markdown). `recorded`: the draft the two were
+ *  last in step with, when it is known (lib/episode/step-record.ts). */
+export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<string>, meant?: MeantPlaces, apart: Beside = { words: new Set(), lines: new Set(), asText: new Set() }, recorded?: string): DraftAsPush {
   // the pull: its words in order, each knowing its line
   const comp: (Tok & { line: number; first: boolean })[] = [];
   const name = new Map<string, string>();
@@ -305,6 +308,13 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
     if (!apart.asText.has(line)) for (let i = w.from; i <= w.to; i++) asked.add(i);
   }
 
+  // the draft's words that it had when the two were last in step
+  const had = recorded === undefined ? undefined : (() => {
+    const was = draftWords(recorded, name, new Set(), meant?.unlabelled);
+    return mapWords(dw.map(key), was.map(key), dw.map((w) => w.dl), was.map((w, i) => w.dl !== was[i - 1]?.dl));
+  })();
+  const cutBefore = (i: number) => !!had && had[i] >= 0 && fillers.has(dw[i].n) && !wanted.has(dw[i].piece ?? "");
+
   // stretches of draft words the composition does not play: fillers it cut, or words to bring back
   const restores: { sp: string; words: string[] }[] = [];
   const skip = new Uint8Array(dw.length);
@@ -319,9 +329,13 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
       fillersLeft++;
       for (let k = i; k <= e; k++) skip[k] = 1;
     } else {
-      for (let a = i; a <= e; ) {
+      let from = i, to = e;
+      while (from <= to && cutBefore(from)) skip[from++] = 1;
+      while (to >= from && cutBefore(to)) skip[to--] = 1;
+      if (from > i || to < e) fillersLeft++;
+      for (let a = from; a <= to; ) {
         let b = a;
-        while (b + 1 <= e && dw[b + 1].sp === dw[a].sp) b++;
+        while (b + 1 <= to && dw[b + 1].sp === dw[a].sp) b++;
         const back = dw.slice(a, b + 1).filter((w, k) => !wanted.has(w.piece ?? "") || asked.has(a + k));
         if (back.length) restores.push({ sp: dw[a].sp, words: back.map((w) => w.t) });
         a = b + 1;
@@ -413,8 +427,10 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
     } else {
       let e = i;
       while (e + 1 < dw.length && m[e + 1] < 0 && !skip[e + 1] && !headAt.has(e + 1) && !wanted.has(dw[e + 1].piece ?? "")) e++;
-      const after = e + 1 < dw.length ? m[e + 1] : -1;
-      const inside = !between(i, e + 2) && last >= 0 && after > last && comp[last].line === comp[after].line && dw.slice(i, e + 1).every((w) => w.sp === comp[last].sp);
+      let next = e + 1; // the word written after them
+      while (next < dw.length && skip[next]) next++;
+      const after = next < dw.length ? m[next] : -1;
+      const inside = !between(i, next + 1) && last >= 0 && after > last && comp[last].line === comp[after].line && dw.slice(i, e + 1).every((w) => w.sp === comp[last].sp);
       // Words added at the edge of a line go on the line of the played word they touch, when it
       // is the same speaker's: on a line of their own they lose their neighbour, and the push
       // then places them as free text (a "Yeah," taken from another minute, or a whole pulled
@@ -423,10 +439,10 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
       // draft line wins; otherwise the word after them.
       const sp = dw[i].sp;
       const one = dw.slice(i, e + 1).every((w) => w.sp === sp);
-      const canNext = !inside && !headAt.has(e + 1) && one && after >= 0 && comp[after].sp === sp;
+      const canNext = !inside && !between(e + 1, next + 1) && one && after >= 0 && comp[after].sp === sp;
       const canPrev = !inside && !headAt.has(i) && one && last >= 0 && comp[last].sp === sp && (cur as { sp: string } | null)?.sp === sp;
       const prevSameLine = canPrev && i > 0 && dw[i - 1].dl === dw[i].dl;
-      const nextSameLine = canNext && dw[e + 1].dl === dw[e].dl;
+      const nextSameLine = canNext && dw[next].dl === dw[e].dl;
       const joinNext = canNext && (nextSameLine || !prevSameLine || !canPrev);
       const joinPrev = canPrev && !joinNext;
       differences++;

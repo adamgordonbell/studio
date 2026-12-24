@@ -66,6 +66,7 @@ import { registerDraft } from "../lib/build/draft-registry.js";
 import { cutFromSources, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio, type EpisodePointers } from "../lib/episode/pointers.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import { pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
+import { writeRecord } from "../lib/episode/step-record.js";
 import { takesWords } from "../lib/episode/comp-to-draft.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { buildVerdict, type NameTaken } from "../lib/build/build-verdict.js";
@@ -177,14 +178,18 @@ async function recordInEpisode(episode: EpisodePointers, o: { projectId: string;
  * (build-verdict.ts), so a word you removed by ear is never put back by this. It only adds: a line the
  * build did not place, or that `--limit` left out, stays in the draft. `built` is the text that was
  * built; a draft edited since is its owner's.
+ *
+ * What the composition plays, as a draft, is kept as the last time the two were in step
+ * (lib/episode/step-record.ts): a line the build did not place is then the draft's own, for `apply`.
  */
-async function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument, built: string): Promise<void> {
+export async function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument, built: string): Promise<void> {
   const ep = loadEpisodePointers(dataToml);
   const pair = ep.compositions.find((c) => c.name === name);
   const sources = sourceTexts(ep);
   if (!pair || !sources || !cutFromSources(ep, pair)) return;
-  if (fs.readFileSync(pair.draft, "utf8") !== built) return console.log("   draft: edited while it was built, so left as it is");
   const pulled = await pullComposition(doc, sources, name, built);
+  writeRecord(ep, name, pulled.draft); // what was built, whatever the draft says beside it
+  if (fs.readFileSync(pair.draft, "utf8") !== built) return console.log("   draft: edited while it was built, so left as it is");
   if (!pulled.changes.length) return;
   if (pulled.headings.some((h) => h.kind === "not in composition")) return console.log("   draft: left as it is: it has headings the build does not");
   const lost = takesWords(pulled);

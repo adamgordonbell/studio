@@ -61,6 +61,9 @@ const newLine = (bare: boolean, once: boolean): Step => (ep, r) => {
   return line === undefined ? ep : withBlocks(ep, (bs) => void bs.splice(body(bs) + upTo(r, bs.length - body(bs) + 1), 0, line));
 };
 
+/** A line more, said once on tape: a bare paragraph when `bare`. */
+export const addLine = (bare: boolean): Step => newLine(bare, true);
+
 export const DRAFT: Record<string, Step> = {
   "cut a line": onBlock(speaks, (bs, i) => void bs.splice(i, 1)),
   "cut a run of lines": onBlock(speaks, (bs, i, r) => void bs.splice(i, 2 + upTo(r, 6))),
@@ -105,13 +108,13 @@ export const DRAFT: Record<string, Step> = {
 
 // ─── the composition ─────────────────────────────────────────────────────────
 
-const heardClips = (ep: Episode): AudioTau[] => tausOf(ep.doc).filter(isAudioTau).filter(isActiveAudioTau) as AudioTau[];
+export const heardClips = (ep: Episode): AudioTau[] => tausOf(ep.doc).filter(isAudioTau).filter(isActiveAudioTau) as AudioTau[];
 const tapeOf = (ep: Episode, t: AudioTau): FormattedWord<RefT>[] => resolveProject(structuredClone(ep.doc)).sequences.find((s) => s.mediaRef.id === t.audioSegment.mediaRefId)?.formattedWords ?? [];
 const endOf = ({ audioSegment: a }: AudioTau): RefT => plus(a.offset, a.duration);
 const middle = (w: FormattedWord<RefT>): RefT => between(w.startTime, w.endTime);
-const wordsOf = (ep: Episode, t: AudioTau) => tapeOf(ep, t).filter((w) => middle(w) >= t.audioSegment.offset && middle(w) < endOf(t));
+export const wordsOf = (ep: Episode, t: AudioTau) => tapeOf(ep, t).filter((w) => middle(w) >= t.audioSegment.offset && middle(w) < endOf(t));
 /** The clip's pieces from one time to another, in its place. */
-const recut = (ep: Episode, t: AudioTau, spans: [RefT, RefT][]): Episode => editClips(ep, () => [{ type: "replaceTau", tauId: t.id, newTaus: spans.map(([s, e]) => pieceOf(t.audioSegment, s, e - s)) }]);
+export const recut = (ep: Episode, t: AudioTau, spans: [RefT, RefT][]): Episode => editClips(ep, () => [{ type: "replaceTau", tauId: t.id, newTaus: spans.map(([s, e]) => pieceOf(t.audioSegment, s, e - s)) }]);
 /** The cut between word `k - 1` and word `k` of a clip; its own edge at either end. */
 const cutAt = (t: AudioTau, ws: FormattedWord<RefT>[], k: number): RefT => (k <= 0 ? t.audioSegment.offset : k >= ws.length ? endOf(t) : between(ws[k - 1].endTime, ws[k].startTime));
 

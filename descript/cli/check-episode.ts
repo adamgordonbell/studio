@@ -33,6 +33,9 @@
  * lint seq-solo-word-dropped; docs/app-rollup.md) can play though no layer shows it, and check
  * still passes: that is expected.
  *
+ * A draft and composition found in step are recorded as such beside data.toml
+ * (lib/episode/step-record.ts), which is how `apply` and `pull` later know whose a change is.
+ *
  * Read-only on Descript. It does record the data.toml pairings in this machine's draft
  * registry (.draft-manifests/), which is where `descript lint` looks them up: data.toml is
  * the source, the registry a copy. --offline runs only the file checks (2 and 3).
@@ -57,7 +60,8 @@ import { draftWarnings } from "../lib/build/validate-draft.js";
 import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
 import { openEpisode } from "./open-episode.js";
 import { legalCut, type LegalVerdict } from "../lib/episode/legal-cut.js";
-import { pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
+import { inStep, pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
+import { writeRecord } from "../lib/episode/step-record.js";
 import { cutFromSources, mainSource, type CompositionPointer } from "../lib/episode/pointers.js";
 import { sequenceLink } from "../lib/episode/chain-check.js";
 import { oneSource, unlabelledSource, type Sources } from "../lib/episode/sources.js";
@@ -183,7 +187,7 @@ async function main() {
     // nothing has touched since its build cannot be the one that changed.
     const fixFor = (comp: string): string =>
       compositionStage(log, comp).state === "rebuildable"
-        ? `The composition has not been edited since it was built, so the draft was: \`descript build --replace\` applies it (a \`pull\` would undo the draft edit)`
+        ? `The composition has not been edited since it was built, so the draft was: \`descript build --replace\` applies it, or \`descript apply\` in place`
         : `If the draft was edited, \`descript apply\` puts it into the composition in place. If the composition was edited, \`descript pull\` makes the draft follow it`;
     for (const c of ptr.compositions) {
       const inDoc = doc.compositions.find((x) => x.name === c.name)?.id ?? null; // null: not built yet, no finding is of it
@@ -213,6 +217,7 @@ async function main() {
           try {
             const pulled = await pullComposition(doc, texts, c.name, fs.readFileSync(c.draft, "utf8"));
             facts.pull = pulled;
+            if (inStep(pulled)) writeRecord(ptr, c.name, fs.readFileSync(c.draft, "utf8"));
             // With a sequence unlabelled, the pull compares every line. Without one, bare lines are
             // text to it, and the lint rule's reading of them stands.
             if (unlabelledSource(texts)) facts.missing = [];

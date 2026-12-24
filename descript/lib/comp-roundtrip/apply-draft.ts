@@ -38,8 +38,9 @@ export interface DraftPlan {
   pull?: Pull;
 }
 
-/** `sources`: names and transcripts, or names alone (`undefined` texts) when they cannot be read. */
-export async function planDraft(project: ResolvedProject, sources: Sources<string | undefined>, comp: string, draft: string): Promise<DraftPlan> {
+/** `sources`: names and transcripts, or names alone (`undefined` texts) when they cannot be read.
+ *  `recorded`: the draft the two were last in step with, when it is known. */
+export async function planDraft(project: ResolvedProject, sources: Sources<string | undefined>, comp: string, draft: string, recorded?: string): Promise<DraftPlan> {
   const pulled = pullComp(project, comp);
   const seqs = sources.map((s) => pickSequence(project, s.sequence));
   const bare = seqs.find((_, i) => sources[i].unlabelled);
@@ -76,7 +77,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   const mine = new Set<string>(seqs.map((s) => s.mediaRef.id));
   const refOf = new Map(findTaus(project, comp).map((t) => [t.id, t.audioSegment?.mediaRefId]));
   const notMine = new Set(map.words.flatMap((w, i) => (mine.has(refOf.get(w.tau) ?? "") ? [] : [i])));
-  const asPush = draftAsPush(draft, pulled.markdown, HESITATIONS, meant, { words: notMine, lines: new Set(pull ? saidApart(pull) : []), asText: new Set(pull?.asText) });
+  const asPush = draftAsPush(draft, pulled.markdown, HESITATIONS, meant, { words: notMine, lines: new Set(pull ? saidApart(pull) : []), asText: new Set(pull?.asText) }, recorded);
 
   // the text clips of lines that now play their recording
   const placed = new Set(asPush.added.map((a) => a.line));

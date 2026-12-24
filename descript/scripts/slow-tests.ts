@@ -20,6 +20,7 @@ export const SLOW: Record<string, string> = {
   "test/episode-apply-narration.test.ts": "the same questions, around one apply. Cheap: as episode-walk",
   "test/episode-pins.test.ts": "the same questions, around a clip played from another place. Cheap: as episode-walk",
   "test/episode-walk-random.test.ts": "the same questions, after two random edits for each of four seeds, one of each start. Cheap: as episode-walk, or fewer seeds",
+  "test/step-record.test.ts": "pull and apply run whole on an episode, one after another, for each way the two can have been edited. Cheap: as episode-walk",
   "test/episode-shapes.test.ts": "one build, pull, apply and sync of a short draft, for each of four shapes of episode, every reader asked. Cheap: as episode-walk",
   "test/episode-odd-edits.test.ts": "the smallest case of each edit the random walk broke a law with, one apply or pull of an episode each. Cheap: as episode-walk",
   "test/restore-keeps-text.test.ts": "a silence and its restore on the whole 120 episode. Cheap: the slice",

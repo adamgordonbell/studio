@@ -64,7 +64,7 @@ describe("narration recorded after the cut was finished by hand", () => {
     const ep = { ...bare, draft };
     const { after, plan } = await apply(ep);
     expect(plan.asPush.added.map((a) => a.words.join(" "))).toEqual([FRONT, END]);
-    expect(plan.asPush.restores.map((r) => r.words.join(" "))).toEqual([FRONT, END]); // so it asks for --restore
+    expect(plan.asPush.restores.map((r) => r.words.join(" "))).toEqual([FRONT, END]); // what asks for --restore when there is no record of the two in step
     const [front, end] = narration(after);
     expect(front.audioSegment!.offset).toBeCloseTo(2358.8, 0);
     expect(end.audioSegment!.offset).toBeCloseTo(2402.7, 0);

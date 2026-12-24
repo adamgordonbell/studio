@@ -1,0 +1,205 @@
+/**
+ * The record of the last time a draft and its composition were in step (lib/episode/step-record.ts), as the
+ * commands use it: `apply` and `pull` run whole, on episode 125 in a folder, against a store in memory.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ doc: undefined as unknown, dir: "", commits: vi.fn() }));
+vi.mock("../cli/shared.js", async (orig) => ({ ...(await orig<typeof import("../cli/shared.js")>()), resolveProjectId: async () => ({ jwt: "", projectId: "p" }) }));
+vi.mock("../lib/transport/fetch.js", () => ({ createBackup: async () => ({ doc: structuredClone(h.doc), project: { name: "sandbox" } }) }));
+vi.mock("../lib/transport/history.js", () => ({ fetchStageLog: h.commits }));
+vi.mock("../cli/open-live.js", () => ({
+  openLive: async (_jwt: string, _id: string, o: { resolve: (p: unknown, i: { name: string }) => unknown }) => {
+    const { resolveProject } = await import("../lib/doc-helpers.js");
+    const project = resolveProject(structuredClone(h.doc) as never);
+    o.resolve(project, { name: "sandbox" });
+    return { project, store: { commitLog: h.commits, discard: () => {} } };
+  },
+}));
+vi.mock("../cli/live-edit.js", () => ({
+  finishLiveEdit: async (e: { apply: boolean; refusals: string[]; project: { doc: unknown } }) => {
+    if (e.refusals.length) throw new Error(e.refusals.join("; "));
+    if (e.apply) h.doc = structuredClone(e.project.doc);
+    return e.apply;
+  },
+}));
+vi.mock("../lib/store/project-store.js", () => ({
+  ProjectStore: function ProjectStore() {
+    return { discard: () => {}, load: async () => ({ project: (await import("../lib/doc-helpers.js")).resolveProject(structuredClone(h.doc) as never) }) };
+  },
+}));
+
+import { applyDraft } from "../cli/comp-roundtrip.js";
+import { writePlayedWords } from "../cli/build-project.js";
+import { main as pullDraft } from "../cli/pull-draft.js";
+import { listCompTaus, findComp } from "../lib/comp-edits.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { appliedPlan, clipsListed, handCuts, lineOfOneClip, namesCut, withoutLine } from "../lib/episode/live-walk.js";
+import { readRecord, RECORDS, writeRecord } from "../lib/episode/step-record.js";
+import type { DescriptDocument } from "../lib/types.js";
+import { build, COMP, cutClip, episode125, type Episode } from "./episode-walk-harness.js";
+
+let ep: Episode, dir: string;
+const argv = process.argv;
+beforeAll(async () => { ep = await build(await episode125()); });
+
+const CUT = "It turns out that, yeah", NEW = "But yeah, I'm starting this new job at Temporal and I'm excited {@3081.24}";
+const draftFile = () => path.join(dir, "draft6.md");
+const draft = () => fs.readFileSync(draftFile(), "utf8");
+const at = () => ({ episodeDir: dir, projectId: "p" });
+const withLine = (text: string) => text.replace("# Outro\n", `# Outro\n\n${NEW}\n`);
+const without = (text: string) => text.split("\n\n").filter((b) => !b.includes(CUT)).join("\n\n");
+const cutByEar = () => { h.doc = cutClip({ ...ep, doc: h.doc as DescriptDocument }, CUT).doc; };
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "step-record-"));
+  h.doc = structuredClone(ep.doc);
+  h.commits.mockReset().mockResolvedValue({ commits: [], partial: false });
+  fs.writeFileSync(draftFile(), ep.draft);
+  ep.sources.forEach((s, i) => fs.writeFileSync(path.join(dir, `t${i}.md`), s.transcript));
+  fs.writeFileSync(path.join(dir, "data.toml"), ['[descript]\nproject_id = "p"', ...ep.sources.map((s, i) => `[[descript.sequence]]\nname = "${s.sequence}"\ntranscript = "t${i}.md"\nunlabelled = ${!!s.unlabelled}`), `[[descript.composition]]\nname = "${COMP}"\ndraft = "draft6.md"`].join("\n"));
+});
+afterEach(() => { process.argv = argv; vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true }); });
+afterAll(() => { h.doc = undefined; });
+
+/** A command run to its end: what it printed, and its exit code. */
+async function run(command: "apply" | "pull", ...flags: string[]): Promise<{ out: string; code: number }> {
+  const printed: string[] = [];
+  const spies = (["log", "warn", "error"] as const).map((m) => vi.spyOn(console, m).mockImplementation((...a) => void printed.push(a.join(" "))));
+  let code = 0;
+  spies.push(vi.spyOn(process, "exit").mockImplementation(((c: number) => { code = c; throw new Error("ended"); }) as never) as never);
+  process.argv = ["node", "", dir, ...flags];
+  try {
+    await (command === "apply" ? applyDraft([dir, ...flags]) : pullDraft());
+  } catch (e) {
+    if ((e as Error).message !== "ended") throw e;
+  } finally {
+    for (const s of spies) s.mockRestore();
+  }
+  return { out: `${printed.join("\n")}\n`, code };
+}
+
+describe("apply", () => {
+  it("a new line needs no flag once the two were in step; before that it is asked about, and told how a record comes to be", async () => {
+    fs.writeFileSync(draftFile(), withLine(ep.draft));
+    const first = await run("apply", "--apply");
+    expect(first).toMatchObject({ code: 1, out: expect.stringMatching(/pass --restore\.\nThere is no record of the two in step.*\.in-step\//) as string });
+
+    fs.writeFileSync(draftFile(), ep.draft);
+    expect((await run("apply")).out).toContain("In step already");
+    expect(readRecord(at(), COMP)).toBe(ep.draft);
+
+    fs.writeFileSync(draftFile(), withLine(ep.draft));
+    const r = await run("apply", "--apply");
+    expect([r.code, appliedPlan(r.out)?.created]).toEqual([0, 1]);
+    expect(readRecord(at(), COMP)).toBe(draft());
+    expect((await run("pull")).out).toContain("In step already");
+  });
+
+  it("a clip cut by ear is named, and nothing changes; --restore puts it back", async () => {
+    writeRecord(at(), COMP, ep.draft);
+    cutByEar();
+    const was = JSON.stringify(h.doc), r = await run("apply", "--apply");
+    expect(r.code).toBe(1);
+    expect(handCuts(r.out)).toEqual([{ line: expect.any(Number) as number, words: expect.stringContaining(CUT) as string }]);
+    expect([JSON.stringify(h.doc) === was, draft() === ep.draft, readRecord(at(), COMP) === ep.draft]).toEqual([true, true, true]);
+    expect((await run("apply", "--apply", "--restore")).code).toBe(0);
+    expect((await run("apply")).out).toContain("In step already");
+  });
+
+  it("both: each is named as whose it is; the pull takes the cut and keeps the line, and then it goes in", async () => {
+    writeRecord(at(), COMP, ep.draft);
+    cutByEar();
+    fs.writeFileSync(draftFile(), withLine(ep.draft));
+    const r = await run("apply", "--apply");
+    expect(r.code).toBe(1);
+    expect(handCuts(r.out).map((c) => c.words)).toEqual([expect.stringContaining(CUT)]);
+    expect(r.out).toMatch(/edits of the draft, ready to go in after that:\n {3}line \d+: added "But yeah, I'm starting/);
+
+    expect((await run("pull", "--dry-run")).code).toBe(0);
+    expect(draft()).toBe(withLine(ep.draft));
+    const p = await run("pull");
+    expect(p.code).toBe(0);
+    expect(draft()).toBe(withLine(without(ep.draft)));
+    expect(p.out).toMatch(/1 edit\(s\) of "draft6".*to take into the draft:\n.*It turns out[^]*1 edit\(s\) of the draft.*kept as they are/);
+    expect((await run("apply", "--apply")).code).toBe(0);
+    expect(draft()).toBe(withLine(without(ep.draft)));
+    expect((await run("pull")).out).toContain("In step already");
+  });
+});
+
+describe("pull", () => {
+  it("only the draft was edited: nothing to take, and it stays, though the composition is as it was built", async () => {
+    writeRecord(at(), COMP, ep.draft);
+    fs.writeFileSync(draftFile(), without(ep.draft));
+    const r = await run("pull");
+    expect([r.code, draft()]).toEqual([0, without(ep.draft)]);
+    expect(r.out).toMatch(/has no edit that draft6\.md has not\.[^]*cut "/);
+    expect(h.commits).not.toHaveBeenCalled();
+  });
+
+  it("a line that is cut on one side and reworded on the other: refused, with both; --force takes the composition's", async () => {
+    writeRecord(at(), COMP, ep.draft);
+    cutByEar();
+    const edited = ep.draft.replace(`${CUT}, `, "");
+    expect(edited).not.toBe(ep.draft);
+    fs.writeFileSync(draftFile(), edited);
+    const r = await run("pull");
+    expect([r.code, draft()]).toEqual([1, edited]);
+    expect(r.out).toMatch(/composition: \(cut\)[^]*Not written/);
+    expect((await run("pull", "--force")).code).toBe(0);
+    expect(draft()).toBe(without(ep.draft));
+    expect(readRecord(at(), COMP)).toBe(draft());
+  });
+
+  it("a paragraph that is on no tape yet does not stop it", async () => {
+    writeRecord(at(), COMP, ep.draft);
+    cutByEar();
+    const waiting = (text: string) => `${text}\nWords nobody has recorded yet at all.\n`;
+    fs.writeFileSync(draftFile(), waiting(ep.draft));
+    const r = await run("pull");
+    expect([r.code, draft()]).toEqual([0, waiting(without(ep.draft))]);
+    expect(r.out).toContain("1 piece(s) of the draft are not on its transcripts, as before");
+  });
+});
+
+it("a build is recorded as what it plays: a line it did not place is the draft's, and no cut", async () => {
+  const waiting = `${ep.draft}\nWords nobody has recorded yet at all.\n`;
+  fs.writeFileSync(draftFile(), waiting);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  await writePlayedWords(path.join(dir, "data.toml"), COMP, h.doc as DescriptDocument, waiting);
+  log.mockRestore();
+  expect([readRecord(at(), COMP)?.trimEnd(), draft()]).toEqual([ep.draft.trimEnd(), waiting]);
+  const r = await run("apply");
+  expect([r.code, handCuts(r.out)]).toEqual([1, []]);
+  expect(r.out).toContain("1 line(s) found nowhere on the tape");
+});
+
+it("no record: none there, another project's, another composition's by a like name, or one that cannot be read", () => {
+  expect(readRecord(at(), COMP)).toBeUndefined();
+  writeRecord({ ...at(), projectId: "q" }, COMP, "x");
+  expect(readRecord(at(), COMP)).toBeUndefined();
+  writeRecord(at(), "a/b", "y");
+  expect([readRecord(at(), "a/b"), readRecord(at(), "a")]).toEqual(["y", undefined]);
+  fs.writeFileSync(path.join(dir, RECORDS, `${COMP}.json`), "{");
+  expect(readRecord(at(), COMP)).toBeUndefined();
+});
+
+it("the live walk's hand cut: a clip of the list that is one line, named by the refusal, and gone after the pull", async () => {
+  const doc = h.doc as DescriptDocument;
+  const clips = clipsListed(`   #     clip      comp time\n${listCompTaus(findComp(resolveProject(structuredClone(doc)), COMP), undefined, () => "Adam and Gwyn").map((l) => `   ${l}`).join("\n")}\n`);
+  expect(clips.length).toBeGreaterThan(5);
+  const cut = lineOfOneClip(ep.draft, clips);
+  if (!cut) throw new Error("no line is one clip");
+  expect(findComp(resolveProject(structuredClone(doc)), COMP).taus.filter((t) => t.id.startsWith(cut.clip))).toHaveLength(1);
+  writeRecord(at(), COMP, ep.draft);
+  h.doc = cutClip(ep, cut.words).doc;
+  const refused = await run("apply", "--apply");
+  expect([refused.code, namesCut(refused.out, cut.words), handCuts(refused.out)[0].line]).toEqual([1, true, cut.line]);
+  expect(namesCut(refused.out, "some other line that was never there")).toBe(false);
+  await run("pull");
+  expect(draft()).toBe(withoutLine(ep.draft, cut.line));
+});

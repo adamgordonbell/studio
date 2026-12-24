@@ -10,6 +10,8 @@ import type { GuessedLine } from "../lib/episode/takes.js";
 import { takeTimes } from "../lib/build/repeats.js";
 import type { RepeatPin } from "../lib/episode/pin-repeats.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
+import { byHand, onlyPins, wordsChanged, type Change, type Conflict, type ThreeWay } from "../lib/episode/three-way.js";
+import { RECORDS } from "../lib/episode/step-record.js";
 
 export type Verdict = "ok" | "fail" | "warn" | "skip";
 export interface CheckRow { verdict: Verdict; link: string; detail: string; lines: string[] }
@@ -101,6 +103,36 @@ export const guessRows = (draft: string, guessed: readonly GuessedLine[]): Check
   guessed.length ? [row("warn", "places told", `${draft}: ${guessed.length} line(s) with no place near the lines around them`, guessNotes(guessed))] : [];
 
 const SHOW = 12;
+/** The first of a list, and how many more there are. */
+const some = <T>(xs: readonly T[], line: (x: T) => string): string[] => [...xs.slice(0, SHOW).map(line), ...(xs.length > SHOW ? [`   … and ${xs.length - SHOW} more`] : [])];
+
+/** A change since the draft and the composition were last in step, by its words: what it took out, what it
+ *  put in. The line is the draft's. (`handCuts` in lib/episode/live-walk.ts reads these.) */
+function changeLine(c: Change): string {
+  const { gone, added } = wordsChanged(c), quote = (ws: string[]) => ws.map((w) => `"${clip(w, 110)}"`).join(", ");
+  const what = [...(gone.length ? [`cut ${quote(gone)}`] : []), ...(added.length ? [`added ${quote(added)}`] : [])];
+  return `   line ${c.line}: ${what.join("; ") || (onlyPins(c) ? "another place on the tape ({@t})" : "written otherwise")}`;
+}
+export const changeLines = (changes: readonly Change[]): string[] => some(changes, changeLine);
+
+/** The lines both sides changed, with what each has. */
+export const conflictLines = (both: readonly Conflict[]): string[] =>
+  some(both, (c) => [`   line ${c.line}`, `     was:         ${c.before ? clip(c.before, 150) : "(nothing)"}`, `     draft:       ${c.mine ? clip(c.mine, 150) : "(cut)"}`, `     composition: ${c.theirs ? clip(c.theirs, 150) : "(cut)"}`].join("\n"));
+
+/** Why `apply` will not go on: the composition has changes the draft has not taken in. */
+export function editedByHand(s: Pick<ThreeWay, "mine" | "theirs" | "both">, names: { draft: string; comp: string }): string[] {
+  const cut = byHand(s);
+  return [
+    `\n"${names.comp}" was edited since it was last in step with ${names.draft}, and applying the draft would undo that:`,
+    ...(cut.length ? ["  edits of the composition:", ...changeLines(cut)] : []),
+    ...(s.both.length ? ["  edited in the draft and in the composition:", ...conflictLines(s.both)] : []),
+    ...(s.mine.length ? ["  edits of the draft, ready to go in after that:", ...changeLines(s.mine)] : []),
+    `Nothing changed. \`descript pull\` takes the composition's edits into the draft and leaves the draft's own; then apply again.\nTo undo them instead, and have the composition play the draft as it is: --restore.`,
+  ];
+}
+
+/** How there comes to be a record of the last time the two were in step. */
+export const NO_RECORD = `There is no record of the two in step, so nothing tells which. One is kept in ${RECORDS}/ from the next time \`build\`, \`pull\`, \`apply --apply\` or \`check\` leaves or finds them in step.`;
 
 const WHY: Record<ApartWhy, string> = {
   text: "text with no audio",

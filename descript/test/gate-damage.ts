@@ -46,7 +46,7 @@ export const DAMAGE: Readonly<Record<string, Damaged>> = {
   },
   "one layer on two cards": {
     rule: "doc-duplicate-id", old: "refused", mends: true,
-    make: but((d) => { const [, b, c] = compOf(d).timeline.cards!.components as { layers: { id: string }[] }[]; c.layers[0].id = b.layers[0].id; }),
+    make: but((d) => { const [, b, c] = compOf(d).timeline.cards!.components as { layers: { id: string }[]; layoutInfo: object }[]; c.layers[0].id = b.layers[0].id; c.layoutInfo = structuredClone(b.layoutInfo); }),
   },
   "two clips of one id": {
     rule: "doc-duplicate-id", old: "refused", mends: false,

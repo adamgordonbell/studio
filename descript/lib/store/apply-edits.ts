@@ -26,6 +26,7 @@ import * as sequence from "./handlers/sequence.js";
 import * as trackText from "./handlers/track-text.js";
 import { partialRebuildBase, type PartialRebuildBase } from "./partial-rebuild.js";
 import { noteStep } from "./steps.js";
+import { swapPartsIn } from "./swap-parts.js";
 import type { Edit } from "./types.js";
 
 export { resetWorkCounters, workCounters } from "./apply-context.js";
@@ -75,6 +76,7 @@ const HANDLERS: { readonly [T in Edit["type"]]: Entry<T> } = {
   setSequenceBreaks: { run: sequence.setSequenceBreaks },
   setSequenceWords: { run: sequence.setSequenceWords },
   setSceneEffects: { run: sequence.setSceneEffects },
+  swapParts: { run: repair.swapParts },
 };
 
 /** The entry of an edit's own type, which TypeScript cannot follow through an index by a union. */
@@ -82,6 +84,10 @@ const entryOf = <T extends Edit["type"]>(edit: Extract<Edit, { type: T }>): Entr
 
 /** Run the edits on a document that is the batch's own to write. */
 function runBatch(doc: DescriptDocument, edits: Edit[], how: ResolveOpts): void {
+  if (edits.length > 0 && edits.every((e) => e.type === "swapParts")) {
+    for (const e of edits) swapPartsIn(doc, e.parts); // each says the whole of what it leaves
+    return;
+  }
   const start = resolveCounted(doc, how);
   // Anchors are kept by the batch, not by the edit: each one's place in the recording is saved
   // once, before any clip changes, and found again once, after all have. Saved per edit, late

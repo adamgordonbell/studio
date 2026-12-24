@@ -108,7 +108,7 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
 
   // a sequence's text made again changes its compositions' beyond what is silenced: a word another speaker
   // said under it comes to light. So the texts are compared, and no stretch gives its words
-  const retold = edits.some((e) => e.type === "rebuildSequenceAlignment" || e.type === "setTrackWords" || e.type === "setSequenceWords");
+  const retold = edits.some((e) => e.type === "rebuildSequenceAlignment" || e.type === "setTrackWords" || e.type === "setSequenceWords" || (e.type === "swapParts" && e.parts.some((x) => x.at[0] === "mediaLibrary")));
   /** The words in `span` that `a` hold and `b` do not: a word goes with the clip that has most of it. */
   const said = (a: readonly HeardClip[], b: readonly HeardClip[], ref: string, span: Span): { words?: string } => {
     if (retold) return {};
@@ -217,6 +217,18 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
       case "setVideoCardSource": heading(e, "a card shows another picture"); break;
       case "sortCompositionComponents": heading(e, "its cards and headings put in order"); break;
       case "remintDuplicateEffectIds": case "remintDuplicateCardLayerIds": also.push("an id that several things had is one thing's now"); break;
+      case "swapParts": {
+        const inList = (list: string) => new Set(e.parts.flatMap(({ at: [a, b] }) => (a === list && typeof b === "object" && b.id !== undefined ? [b.id] : [])));
+        for (const id of inList("compositions")) {
+          const now = new Map(cur.get(id)?.taus.map((t) => [t.id, JSON.stringify(t)]));
+          cut(id);
+          for (const t of old.get(id)?.taus ?? []) if (now.get(t.id) !== JSON.stringify(t)) cut(id, t.id);
+        }
+        for (const id of inList("sequenceScenes")) silencedIn.add(id);
+        for (const { at: [a, b, c] } of e.parts) if (a === "mediaLibrary" && b === "mediaRefs" && typeof c === "object" && c.id !== undefined && seqIn(pre, c.id)) rewritten(c.id);
+        also.push("everything it changed or mended is as it was recorded");
+        break;
+      }
       // told of below, by its length
       case "addComposition": case "copyComposition": case "deleteComposition": case "addSequence": case "deleteSequence": break;
       default: e satisfies never;

@@ -39,7 +39,7 @@ export function recordOfWrite(op: string, { pre, edits }: Pick<AppliedWrite, "pr
 }
 
 /** Kinds of edit a row takes back by its stored inverse (`computeInverseEdits`). */
-const INVERTED: ReadonlySet<Edit["type"]> = new Set(["setTrackTrailings", "setSceneEffects", "setMarkerTexts", "addComposition", "setSequenceBreaks", "setSequenceWords"]);
+const INVERTED: ReadonlySet<Edit["type"]> = new Set(["setTrackTrailings", "setSceneEffects", "setMarkerTexts", "addComposition", "setSequenceBreaks", "setSequenceWords", "swapParts"]);
 /** The kinds of edit in a write that its record does not hold: undone, those stay. */
 export function notHeld(edits: readonly Edit[], { lanes, by }: WriteRecord): Edit["type"][] {
   if (by?.by === "spread" || by?.by === "respread") return [];

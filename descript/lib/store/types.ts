@@ -295,6 +295,13 @@ export type Edit =
       comps?: { tauId: string; from: string; to: string }[];
     }
   | {
+      /** Parts of the document as they were for parts as they are (swap-parts.ts): how a write that mended
+       *  something is taken back, and made again. Its own inverse, swapped. The document comes out as the
+       *  parts say and no other: a batch of these keeps no anchors and heals nothing. */
+      type: "swapParts";
+      parts: import("./swap-parts.js").SwapPart[];
+    }
+  | {
       /** Set separators of the stored sequence text, words untouched (no re-merge), and the
        *  same separators in composition text citing them. `descript edit reset-sequence-breaks`;
        *  its own inverse (lib/sequence-breaks.ts). */

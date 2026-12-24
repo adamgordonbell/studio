@@ -12,6 +12,7 @@
  * range delete, redact, restore, trim) produced, the recorded bands are what applied.
  */
 
+import { swapped } from "../store/swap-parts.js";
 import { asRef, between, earlier, later, plus, refAsSeq, refAsTrack, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
 import { isMarkerComponent, type ResolvedProject, type ResolvedTrack, type Tau, type TrackTau } from "../types.js";
@@ -576,6 +577,8 @@ export function computeInverseEdits(preProject: ResolvedProject, edits: Edit[]):
     } else if (ed.type === "setSequenceWords") {
       // Every change held from → to, addressed by stored word and clip id: swapped
       out.push(invertSetSequenceWords(ed));
+    } else if (ed.type === "swapParts") {
+      out.push({ type: "swapParts", parts: swapped(ed.parts) });
     }
   }
   out.push(...(invertContiguousMerge(preProject, edits) ?? invertUnmerge(preProject, edits) ?? []));

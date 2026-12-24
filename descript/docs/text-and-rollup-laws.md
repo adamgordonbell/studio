@@ -82,6 +82,21 @@ silence ends.
   what is behind the 25 is not traced. But the merge then matches the app's own texts (112, 116) less
   well. So this is the app's merge, and it stays.
 
+- *A second cause: silence is counted from the word before it.* The merge fills a pause with 0.25 s
+  pieces of silence, laid from the end of the track's last word. A new word moves every piece after it, up
+  to the track's next word, and so which step a later word is weighed in. Of 649 words put one at a
+  time into episode 122, 39 pushed something out, 13 of them more than 1 s away; the furthest was 17.8 s.
+  Pieces on a fixed grid would end that, but would change 42 words of that episode's text and leave the
+  app's own merge (on 124, from 3 and 2 differing words to 39 and 49). So it stays.
+
+**The louder copy does not always win.** Of two words over each other the louder is kept only when both
+are weighed in the same step and nobody holds the floor. A quieter word is kept when its speaker had
+the last step, is louder over the next 0.5 s and goes on within 1 s; or when it started first and is
+long, because every word that starts before it ends is passed over without a look at its level. The app's
+own texts have both (3 of 8 overlapping copies on 116, 5 of 18 on 124). It matters when a word is added
+to a track by hand: a long quiet word can push several loud ones out, which `insert-words` looks for
+(`descript help insert-words`).
+
 **A stored text is right when it is *a* merge of the tracks, not when it is ours.** The app and older
 rules of ours choose differently in crosstalk. So a stored text is judged by `mergeFaults`
 (`seq-stored-vs-rebuilt`): every word is on a track, and none is missing without a reason. A rebuild
@@ -89,6 +104,9 @@ after an edit (`spliceRebuild`, `lib/store/partial-rebuild.ts`) must leave anoth
 
 | Rule | Test |
 |---|---|
+| The same tracks give the same text; its words merged again as one track all come back | `rollup-laws` |
+| Each word of the text is one track word, used once | `rollup-laws` |
+| A silenced word never comes up | `rollup-laws` |
 | A text that is our merge is our merge again after any track edit, and after its undo | `rollup-laws` |
 | A text by another rule keeps its own separators wherever its words stay side by side | `rollup-laws` |
 | The result is a valid merge, by the check the stored one is judged by | `rollup-laws` |

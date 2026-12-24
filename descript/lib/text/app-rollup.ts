@@ -19,6 +19,7 @@
  *   - every pending word that starts before the pick ends is skipped — on every track. In the
  *     app that is how a solo word can vanish: a placeholder that wins the step swallows it. Our
  *     rule (3) differs here only: a placeholder never swallows a real word (`silenceSwallows`).
+ *     The app's build of 2026-12-18 no longer swallows either (docs/app-rollup.md).
  *
  * Pure: words and energy arrays in, picked words out.
  */

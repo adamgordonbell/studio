@@ -11,7 +11,7 @@ A multitrack sequence has one transcript per track and a combined transcript. De
 combined one from the tracks after any track edit made in the app.
 
 The port is `lib/text/app-rollup.ts`, the merge. Its input builder is `rollupInputs` in
-`lib/resolve-formatted-words.ts`. How the merge works:
+`lib/resolve-formatted-words.ts`. How the merge works, in the builds that wrote our fixtures:
 
 - **Gap fill:** each track's words get 0.25 s placeholder words in the gaps inside each clip.
 - **Positions:** words are placed by position along the track's timeline.
@@ -45,7 +45,8 @@ them on purpose and fixed the other (rule 3):
   B's "Okay" is on B's track but not in the text. Nearly all of these are backchannels ("yeah",
   "okay", "right") in the other person's pause. Leaving them out keeps the text in turns, instead of
   splitting A's paragraph at every "yeah", in the transcript and in every draft.
-- **Swallowed by silence (fixed in rule 3).** In the app, a silent 0.25 s placeholder that wins a step
+- **Swallowed by silence (fixed in rule 3).** In the app up to its build of 18 December 2026 (next
+  section), a silent 0.25 s placeholder that wins a step
   skips every word that starts before it ends, real words included. So silence beat speech. In one
   case the app dropped "You" in "Yeah, that's true. You have not been": it was in the pause after
   "true". On a fixture with no stored energy it dropped 99 words mid-sentence ("really upset cause he
@@ -65,6 +66,25 @@ them on purpose and fixed the other (rule 3):
 - `seq-solo-word-dropped` lists these words (info tier); under rule 3 they are the floor-holding ones. A fix run also watches its count
   (`REGRESSION_RULES`): an edit that adds track clips, a spread above all, gives the merge more
   placeholders. A rising count means an edit took words out of the text that were in it before.
+
+## What the app's build of 18 December 2026 changed
+
+Read from its code (build 157.0.13, `Ue` and `Ge` in chunk 5235), not yet seen in a text: we hold none
+written by that build. Until we do, take this section as a reading, not as a fact about documents.
+
+- **Silence no longer swallows a word.** A placeholder that wins a step is cut short at the next real
+  word on any track, so that word stays pending and gets its own step. That is what our rule 3 set out to
+  do, by another way: ours leaves the placeholder its length and does not let it cover a real word. The
+  two are nearly the same rule.
+- **A track's next word is looked up from the word it stands on**, not from the one after it. The old
+  look-up is why an edit can change a pick after a long pause
+  ([text-and-rollup-laws.md](text-and-rollup-laws.md)).
+- The rest is as it was: the choice between words, the floor, the energy layout.
+
+The port stays as it is. The texts it is checked against were written by earlier builds, and match those
+(`112`: 2 words in the text and 2 in the port, against 2 and 9 with the new steps; `124`: 0 and 0, against
+0 and 48). Once a text by the new build is at hand, check it both ways, and then move rule 3 to the
+app's own form.
 
 ## Mic bleed
 

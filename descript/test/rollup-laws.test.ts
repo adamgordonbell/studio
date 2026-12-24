@@ -1,7 +1,7 @@
 /**
  * The laws of the roll-up (docs/text-and-rollup-laws.md): what one edit of a track may do to the
  * sequence's text. Each is held over made-up conversations with a lot of crosstalk, for every kind
- * of track edit there is.
+ * of track edit there is. "the merge" holds what is true of the merge itself.
  */
 import { describe, expect, it } from "vitest";
 import { mergeFaults } from "../lib/lint/rules/seq-stored-vs-rebuilt.js";
@@ -10,8 +10,11 @@ import { storedWordKey } from "../lib/store/stored-word.js";
 import { asSeqWords, type SeqWord } from "../lib/text-layer.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { wordsToAlignment } from "../lib/text/resolve-formatted-words.js";
+import { pickedWords } from "../lib/resolve-formatted-words.js";
+import { recordedWordKey, unplayedWords } from "../lib/recording-words.js";
 import type { TrackReads } from "../lib/store/track-reads.js";
 import { clipOf, numbers, oneOf, replaceSpan, rolled, silence, speaker, tracksOf, type Next, type Speaker } from "./conversation.js";
+import { tierRolledUp } from "./ui-edit-slice.js";
 
 const LENGTH = 12;
 const CONVERSATIONS = 18;
@@ -93,6 +96,55 @@ describe.each(Object.keys(EDITS))("%s", (edit) => {
       const now = rebuilt(before, after);
       expect({ seed, faults: mergeFaults(trackWordsInSeqTime(reads(after)), wordsToAlignment(now), () => rolled(after)) }).toEqual({ seed, faults: null });
     }
+  });
+});
+
+/** Conversations with some words of every speaker silenced. */
+const hushed = Array.from({ length: CONVERSATIONS }, (_, seed) => {
+  const next = numbers(100 + seed);
+  const whole = ["a", "b", "c"].slice(0, seed % 4 === 0 ? 3 : 2).map((name) => speaker(next, name, LENGTH));
+  const gone: string[] = [];
+  const now = whole.map((s) => s.said.reduce((t, w) => {
+    if (next() > 0.2) return t;
+    gone.push(w.word);
+    return replaceSpan(t, w.start, w.end, [silence(w.end - w.start)]);
+  }, s));
+  return { seed, now, gone };
+});
+
+describe("the merge", () => {
+  it("is deterministic: the same tracks give the same text", () => {
+    for (const { seed, now } of hushed) expect({ seed, text: written(rolled(structuredClone(now))) }).toEqual({ seed, text: written(rolled(now)) });
+  });
+
+  it("is idempotent: its own words, merged again as one track, all come back", () => {
+    for (const { seed, now } of hushed) {
+      const once = rolled(now);
+      const alone: Speaker = { name: "all", level: new Array<number>(LENGTH * 10).fill(1000), taus: [], said: once.map((w) => ({ word: w.bare, text: `${w.formatted} `, start: w.startTime, end: w.endTime })) };
+      expect({ seed, text: rolled([{ ...alone, taus: [clipOf(alone, 0, LENGTH)] }]).map(storedWordKey) }).toEqual({ seed, text: once.map(storedWordKey) });
+    }
+  });
+
+  it("invents and repeats nothing: each word of the sequence is one track word, used once", () => {
+    for (const { seed, now } of hushed) {
+      // every made-up word is spelt once in its conversation
+      const text = rolled(now).map((w) => `${w.speaker?.speakerId} ${storedWordKey(w)}`);
+      const played = new Set(trackWordsInSeqTime(reads(now)).flat().map((w) => `${w.speaker?.speakerId} ${storedWordKey(w)}`));
+      expect({ seed, strays: text.filter((w) => !played.has(w)), twice: text.length - new Set(text).size }).toEqual({ seed, strays: [], twice: 0 });
+    }
+    const seq = tierRolledUp().sequences[0];
+    const { picked, strays } = pickedWords(seq);
+    expect(strays).toEqual([]);
+    expect(new Set(picked.map((w) => `${w.origin.track} ${w.origin.index}`)).size).toBe(seq.formattedWords.length);
+  });
+
+  it("never brings up a silenced word", () => {
+    expect(hushed.flatMap((h) => h.gone).length).toBeGreaterThan(50);
+    for (const { seed, now, gone } of hushed) expect({ seed, heard: rolled(now).filter((w) => gone.includes(w.bare)) }).toEqual({ seed, heard: [] });
+    const seq = tierRolledUp().sequences[0];
+    const silenced = new Set(seq.tracks.flatMap((t) => unplayedWords(t).map((w) => `${w.speaker?.speakerId} ${recordedWordKey(w)}`)));
+    expect(silenced.size).toBeGreaterThan(0);
+    expect(pickedWords(seq).picked.filter((w) => silenced.has(`${w.speaker?.speakerId} ${recordedWordKey(w)}`))).toEqual([]);
   });
 });
 

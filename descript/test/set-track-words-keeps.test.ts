@@ -56,6 +56,12 @@ describe("setTrackWords keeps what it does not change", () => {
     expect(taus.find((t) => t.id === "b")!.text.string).toBe("Three\n");
   });
 
+  it("a word in other capitals, in the same place, keeps them too", () => {
+    const p = resolveProject(doc());
+    const r = applyEdits(p, [setTrackWordsEdit(p.tracks[0], asTrackWords(p.tracks[0].formattedWords.map((w) => (w.bare === "one" ? { ...w, bare: "One", formatted: "One" } : w))))]);
+    expect(r.mediaRefById.get(REF)!.voiceover!.metadata!.alignment![0]).toMatchObject({ word: "One", attrs: 4, tag: "t1", extra: { k: 1 } });
+  });
+
   it.each([
     ["setTrackWordsEdit", (t: ResolvedTrack) => setTrackWordsEdit(t, t.formattedWords)],
     ["carryRecordingWordsEdit", (t: ResolvedTrack) => carryRecordingWordsEdit(t, t, (w) => w)],

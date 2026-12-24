@@ -1,7 +1,7 @@
 import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
-import { formattedWordsForTrack, remapToSequenceTime } from "../lib/resolve-formatted-words";
+import { formattedWordsForTrack, remapToSequenceTime, rollupInputs } from "../lib/resolve-formatted-words";
 import { makeTau } from "../lib/doc-helpers";
 import type { AlignmentWord, TrackTau } from "../lib/types";
 
@@ -130,6 +130,26 @@ describe("remapToSequenceTime", () => {
     const taus = [spacerTau(10), audioTau("one", "refA", 0, 5), ...(gap ? [spacerTau(gap)] : []), audioTau("two", "refA", 6, 4)];
     const said = asRawWords([word("one", 1, 2, "A"), word("um", 5.2, 5.6, "A"), word("two", 7, 8, "A")]);
     expect(remapToSequenceTime(said, taus).map((w) => [w.word, w.startTime])).toEqual(heard);
+  });
+
+  it("a word cut by a clip's edge is where the roll-up plays it: in the clip that holds most of it", () => {
+    const said = Array.from({ length: 12 }, (_, i) => word(`w${i}`, i * 0.5 + 0.05, i * 0.5 + 0.45, "A"));
+    // the recording cut in two through a word, at every tenth of it, and the later piece moved away
+    for (let i = 1; i < 11; i++) for (let tenth = 0; tenth <= 10; tenth++) {
+      const cut = said[i].startTime + 0.04 * tenth;
+      const held = Math.min(i + (tenth > 5 ? 1 : 0), 12);
+      const text = (from: number, to: number) => said.slice(from, to).map((w) => w.word).join(" ");
+      const taus = [spacerTau(3), audioTau(text(0, held), "refA", 0, cut), spacerTau(2), audioTau(text(held, 12), "refA", cut, 6 - cut)];
+      const placed = remapToSequenceTime(trackFW(taus, said), taus);
+      const rolled = rollupInputs([{ taus, alignment: asRawWords(said) }])[0].alignment.filter((w) => !w.placeholder);
+      expect(placed.map((w) => w.bare)).toEqual(rolled.map((w) => w.word));
+      // the roll-up cuts a word off at the clip's edge; here it may run on past it
+      for (const [k, w] of rolled.entries()) {
+        expect(placed[k].startTime).toBeLessThanOrEqual(w.startTime + 1e-5);
+        expect(placed[k].endTime).toBeGreaterThanOrEqual(w.endTime - 1e-5);
+        expect(placed[k].endTime - placed[k].startTime).toBeLessThanOrEqual(0.4 + 1e-5);
+      }
+    }
   });
 
   it("a track's first clip plays at 0 even when it starts partway into the recording", () => {

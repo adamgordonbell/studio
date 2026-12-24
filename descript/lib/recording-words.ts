@@ -4,7 +4,7 @@
  * The edit replaces the recording's whole stored word list, and a track's `formattedWords` are
  * only the words its clips PLAY. The rest (under a silence, past the clips' ends) are in the
  * stored list and nowhere else, and a restore reads them back from it. So a write that listed
- * the played words alone would lose every silenced word for good. The two builders below take
+ * the played words alone would lose every silenced word for good. The builders below take
  * the track itself and put those words in, so no caller has to remember them.
  */
 import type { ResolvedTrack } from "./types.js";
@@ -16,7 +16,9 @@ import { formattedWordsForTrack } from "./resolve-formatted-words.js";
 /** What a track says of its recording. */
 type RecordingOf = Pick<ResolvedTrack, "alignment" | "formattedWords"> & Partial<Pick<ResolvedTrack, "transcript">>;
 
-const key = (w: { bare: string; startTime: number; endTime: number }) => `${w.bare}|${w.startTime}|${w.endTime}`;
+/** Which word of a recording: its text and its times to the bit, as the one document holds them. */
+export const recordedWordKey = (w: { bare: string; startTime: number; endTime: number }): string => `${w.bare}|${w.startTime}|${w.endTime}`;
+const key = recordedWordKey;
 const byStart = (a: TrackWord, b: TrackWord) => a.startTime - b.startTime;
 
 /** `words` in time order. A track's last played word has no separator after it; where a word the
@@ -45,11 +47,18 @@ export function recordingWords(track: RecordingOf): TrackWord[] {
 
 /** A `setTrackWords` edit from the words a track plays (`words`, corrected, re-timed or added
  *  to). The words it does not play stay in the recording as stored. The words must be the track's
- *  own (lib/text-layer.ts): sequence words go back through distributeToTracks first. */
+ *  own (lib/text-layer.ts); a sequence's words are put back with `patchRecordingEdit`. */
 export function setTrackWordsEdit(track: ResolvedTrack, words: TrackWord[]): Edit {
   const have = new Set(words.map(key));
   const newWords = inOrder([...words, ...unplayedWords(track).filter((w) => !have.has(key(w)))]);
   return { type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords };
+}
+
+/** A `setTrackWords` edit that replaces some of a recording's words (`patch`: by `recordedWordKey`, what
+ *  stands in the word's place) and leaves every other as it is. A word two clips play is one word. */
+export function patchRecordingEdit(track: ResolvedTrack, patch: ReadonlyMap<string, readonly TrackWord[]>): Edit {
+  const once = new Map(recordingWords(track).map((w) => [key(w), w]));
+  return { type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords: [...once].flatMap(([k, w]) => patch.get(k) ?? [w]) };
 }
 
 /** A `setTrackWords` edit giving `track`'s recording every word of `from`'s, played there or

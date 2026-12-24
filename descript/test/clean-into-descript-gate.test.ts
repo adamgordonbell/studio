@@ -2,8 +2,8 @@
  * clean-into-descript-gate.test.ts — the pre-flight reject gate (preflightGate).
  *
  * Pure over a LiftResult: the pre-write decision the replace-sequence-transcript CLI makes
- * before touching Descript. Refuse on any insert (0:N, no audio) or a deletion flood
- * (discourse-repair leaked in); warn on redistribute (timing fallback fired). Synthetic lifts —
+ * before touching Descript. Refuse on any insert (0:N, no audio) or deletion (N:0, the audio
+ * still says it); warn on redistribute (a run rewritten as another number of words). Synthetic lifts —
  * no real diff needed; we're testing the gate's classification, not the lift.
  */
 import { describe, it, expect } from "vitest";
@@ -35,27 +35,13 @@ describe("preflightGate", () => {
     expect(v.errors.join(" ")).toMatch(/brand new/);
   });
 
-  it("rejects a deletion flood (discourse-repair) but accepts a handful in-scope", () => {
-    const flood = lift({ deletions: Array.from({ length: 40 }, () => ({ sources: [w("um")] })) });
-    expect(preflightGate(flood).ok).toBe(false);
-    expect(preflightGate(flood).errors.join(" ")).toMatch(/discourse-repair/);
-
-    const handful = lift({ deletions: Array.from({ length: 3 }, () => ({ sources: [w("a")] })) });
-    expect(preflightGate(handful).ok).toBe(true);
+  it("rejects a file that leaves out words the audio says, naming each with its time", () => {
+    const v = preflightGate(lift({ deletions: [{ sources: [w("um")] }, { sources: [w("you"), w("know")] }] }), { at: (x) => (x.bare === "um" ? 61.5 : 62) });
+    expect(v.ok).toBe(false);
+    expect(v.errors.join(" ")).toMatch(/2 place\(s\).*"um" at 1:01\.5; "you know" at 1:02\.0/);
   });
 
-  it("--allow-discourse bypasses the deletion flood", () => {
-    const flood = lift({ deletions: Array.from({ length: 40 }, () => ({ sources: [w("um")] })) });
-    expect(preflightGate(flood, { allowDiscourse: true }).ok).toBe(true);
-  });
-
-  it("respects a custom maxDeletions threshold", () => {
-    const l = lift({ deletions: Array.from({ length: 10 }, () => ({ sources: [w("a")] })) });
-    expect(preflightGate(l, { maxDeletions: 5 }).ok).toBe(false);
-    expect(preflightGate(l, { maxDeletions: 20 }).ok).toBe(true);
-  });
-
-  it("warns (does not reject) on redistribute — the timing fallback fired", () => {
+  it("warns (does not reject) on redistribute — a run rewritten as another number of words", () => {
     const v = preflightGate(lift({ lifted: [cell("equal"), cell("redistribute"), cell("redistribute")] }));
     expect(v.ok).toBe(true);
     expect(v.warnings.join(" ")).toMatch(/redistribute/);

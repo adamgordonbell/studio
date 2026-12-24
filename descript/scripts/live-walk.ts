@@ -40,7 +40,7 @@ import { unlabelledSource } from "../lib/episode/sources.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import {
   addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
-  fixWords, handCuts, headingChanges, clipsListed, lastLines, lineKinds, lineOfOneClip, namesCut, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
+  fixWords, handCuts, headingChanges, clipsListed, interviewEdits, lastLines, lineKinds, lineOfOneClip, namesCut, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
   STAGES, stagesBetween, timesSaid, TRANSCRIPT, withoutLine, withoutSecrets, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
 } from "../lib/episode/live-walk.js";
 import { onlyPins } from "../lib/episode/three-way.js";
@@ -313,12 +313,25 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
       fs.writeFileSync(clean, text);
       await done(w, /Committed to ".*" \(live\)/, "replace-sequence-transcript.ts", projectOf(w), clean, "--seq", NARRATION_SEQUENCE);
     }
+    const { interview: sequence } = memory(w);
+    if (!sequence) throw new StageFailed("the interview's sequence name is not known: create did not finish");
+    const interview = path.join(w.dir, TRANSCRIPT), more = interviewEdits(read(interview), read(w.draft));
+    if (more.made.length) {
+      const clean = path.join(w.dir, "transcript.clean.md");
+      fs.writeFileSync(clean, more.text);
+      const put = await done(w, /Committed to ".*" \(live\)/, "replace-sequence-transcript.ts", projectOf(w), clean, "--seq", sequence);
+      expect(put, !/NOT MADE/.test(put.out), "every edit of the interview made, none taken back");
+    }
     const synced = await done(w, undefined, "sync-episode.ts", w.dir);
-    const now = read(narration);
+    const now = read(narration), nowSaid = read(interview);
+    for (const { kind, from, to } of more.made) {
+      expect(synced, timesSaid(nowSaid, to) === 1 && timesSaid(nowSaid, from) === 0, `"${to}" in ${TRANSCRIPT} where "${from}" was (${kind})`);
+    }
     for (const { from, to } of made) {
       expect(synced, timesSaid(now, to) >= timesSaid(text, to) && timesSaid(now, from) <= timesSaid(text, from), `"${to}" in ${NARRATION} where "${from}" was`);
     }
-    return made.length ? made.map((f) => `"${f.from}" is now "${f.to}"`).join(", ") : "none of the words to fix is there";
+    const all = [...made, ...more.made];
+    return all.length ? all.map((f) => `"${f.from}" is now "${f.to}"`).join(", ") : "none of the words to fix is there";
   },
 
   async label(w) {

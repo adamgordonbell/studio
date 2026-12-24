@@ -26,11 +26,8 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import { asSeq } from "../lib/clock-types.js";
 import { pieceOf } from "../lib/clip-piece.js";
-import { distributeToTracks, keepUnplayableEdits, liftCleanToSTT, preflightGate } from "../lib/clean-into-descript.js";
-import { setTrackWordsEdit } from "../lib/recording-words.js";
+import { replaceTranscript } from "../lib/clean-into-descript.js";
 import { spreadEditsFromPlan } from "../lib/spread-edits.js";
-import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
-import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { pickSequence, sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { readingOf, unlabelledSource, type Source, type Sources } from "../lib/episode/sources.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence, Tau } from "../lib/types.js";
@@ -237,17 +234,10 @@ export function withNarration(ep: Episode, put: (doc: DescriptDocument) => void)
 /** `descript replace-sequence-transcript`: a transcript file's words put on its sequence. */
 export function pushTranscript(ep: Episode, source: Source, cleaned: string): Episode {
   const project = resolveProject(structuredClone(ep.doc));
-  const of = (p: ResolvedProject) => pickSequence(p, source.sequence);
-  rebuildSequenceFromTracks(project, of(project));
-  const rolled = resolveProject(project.doc);
-  const seq = of(rolled);
-  const ids = new Map([...rolled.voiceMap.byId].map(([id, name]) => [name.trim().toLowerCase(), id]));
-  const lift = keepUnplayableEdits(liftCleanToSTT(seq.formattedWords, cleaned, { resolveSpeaker: (l) => ids.get(l.trim().toLowerCase()) }), seq);
-  const { errors } = preflightGate(lift, {});
-  if (errors.length) throw new Error(errors.join("\n"));
-  const updates = distributeToTracks(lift, seq);
-  const { doc } = applyEdits(rolled, [...updates.map((u) => setTrackWordsEdit(u.track, u.words)), ...rebuildsForTracks(rolled, new Set(updates.map((u) => u.trackMediaRefId)))]);
-  return { ...ep, doc };
+  const { gate, misses, after } = replaceTranscript(project, pickSequence(project, source.sequence).mediaRef.id, cleaned);
+  const wrong = [...gate.errors, ...misses.map((m) => m.why)];
+  if (wrong.length) throw new Error(wrong.join("\n"));
+  return { ...ep, doc: after.doc };
 }
 
 /** `descript sync`: each transcript, and the draft, made to follow its sequence. */

@@ -73,7 +73,14 @@ function normalize(word: string): string {
   // Strip leading/trailing apostrophes (Descript does this)
   while (w.startsWith("'") || w.startsWith('"')) w = w.slice(1);
   while (w.endsWith("'") || w.endsWith('"')) w = w.slice(0, -1);
-  return w;
+  // a word with no ASCII letter in it ("日本", "à") is a word all the same
+  return w || word.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+}
+
+/** A word as an alignment holds it: punctuation at its edges off, apostrophes, hyphens and every
+ *  script's letters kept. */
+export function bareFromFormatted(token: string): string {
+  return token.replace(/^[^\p{L}\p{N}\p{M}_'’-]+/u, "").replace(/[^\p{L}\p{N}\p{M}_'’-]+$/u, "");
 }
 
 /** The words of a text, as `pairTextWithAlignment` counts them: a token with no word in it is none. */

@@ -10,7 +10,7 @@ import { draftModel } from "../lib/build/draft-model.js";
 import { whyUnplaced } from "../lib/build/unplaced.js";
 import {
   addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, editHeadings, firstToEnd, fixWords,
-  headingChanges, lastLines, lineKinds, notOurs, offeredTakes, pinOn, pinTake, removeEnds, restoreEnds, saidAgain, stagesBetween, STAGES, timesSaid,
+  headingChanges, interviewEdits, lastLines, lineKinds, notOurs, offeredTakes, pinOn, pinTake, removeEnds, restoreEnds, saidAgain, stagesBetween, STAGES, timesSaid,
   withoutSecrets,
 } from "../lib/episode/live-walk.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
@@ -113,6 +113,21 @@ describe("the episode's files", () => {
   it("words are fixed where they are there", () => {
     expect(fixWords("The Halft Factory. Halft Factory!", [{ from: "Halft Factory", to: "half the factory" }, { from: "gone", to: "x" }]))
       .toEqual({ text: "The half the factory. half the factory!", made: [{ from: "Halft Factory", to: "half the factory" }] });
+  });
+  describe("three edits of the interview", () => {
+    const long = "> Gwyn: One two three four five six seven eight nine purple monkey dishwasher and then something ten eleven twelve thirteen fourteen fifteen sixteen seventeen.";
+    const transcript = `# T\n\n> Sam: Tell me about the bicycle.\n\n> Gwyn: Yeah.\n\n> Sam: Go on.\n\n${long}\n\n${long.replace(/purple monkey dishwasher/, "orange giraffe refrigerator").replace("something", "different")}\n`;
+    it("a merge, a split and a word beside a short turn, one to a turn", () => {
+      const { text, made } = interviewEdits(transcript, "");
+      expect(made).toEqual([
+        { kind: "beside", from: "bicycle.", to: "bicyclee." }, { kind: "merge", from: "nine purple", to: "ninepurple" }, { kind: "split", from: "refrigerator", to: "refr igerator" },
+      ]);
+      expect(text).toBe(transcript.replace("bicycle.", "bicyclee.").replace("nine purple", "ninepurple").replace("refrigerator", "refr igerator"));
+    });
+    it("not of words the draft has, and none where there is no place", () => {
+      expect(interviewEdits(transcript, "> Gwyn: Eight, nine purple.\n").made.find((f) => f.kind === "merge")).toEqual({ kind: "merge", from: "purple monkey", to: "purplemonkey" });
+      expect(interviewEdits("> Sam: One.\n", "")).toEqual({ text: "> Sam: One.\n", made: [] });
+    });
   });
   it("words said are counted by the words", () => expect(timesSaid("Half the\nfactory, half the factory. Half the factories.", "half the factory")).toBe(2));
 });

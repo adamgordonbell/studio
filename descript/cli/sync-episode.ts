@@ -189,9 +189,8 @@ export async function main() {
   for (const { d, text, changed } of judged) if (changed) fs.writeFileSync(d.draft, text);
   records.forEach(({ name }, i) => writeRecord(ptr, name, texts[drafts.length + i]));
   console.log(`\nWritten. ${moved.map((m) => rel(m.path)).join(", ")} against the sequence: ${left === 0 ? "word for word and break for break" : `${left} difference(s) LEFT (a bug: report it)`}`);
-  for (const { d, changed, verdict } of judged) {
+  for (const { d, verdict } of judged) {
     console.log(`${rel(d.draft)}: ${verdict.line.split(" — ")[0]}`);
-    if (changed) console.log(`  its composition is still the old cut until the change is applied to it`);
   }
   const { length: recut } = judged.filter((j) => j.changed);
   console.log(`\nWritten: ${moved.length} transcript(s), ${recut} draft(s) re-cut${broken.length ? `; ${broken.length} not a clean cut (--force)` : ""}${left ? `; ${left} difference(s) LEFT` : ""}. ${say("check", ptr.episodeDir)} says whether a composition is still the old cut, and what to run.`);

@@ -72,7 +72,7 @@ const TABLE = {
   "pull-asset": { first: "other", saves: "read-only", exits: [0, 1], next: [] },
   validate: { first: "project-or-backup", saves: "read-only", exits: [0, 1, 2], next: [] },
   lint: { first: "project", saves: "saves-unless-dry-run", onlyWith: ["fix", "dry-run"], exits: [0, 1, 2, 4], next: ["edit", "sync", "pull", "check", "revert"] },
-  check: { first: "episode", saves: "read-only", exits: [0, 1, 2, 3], next: ["pull", "apply", "build", "sync", "pin", "pins", "label", "edit"] },
+  check: { first: "episode", saves: "read-only", exits: [0, 1, 2, 3], next: ["pull", "apply", "build", "sync", "replace-sequence-transcript", "pin", "pins", "label", "edit"] },
 
   // ── transcript round-trip ──
   sync: { first: "episode", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["check", "pull", "apply"] },

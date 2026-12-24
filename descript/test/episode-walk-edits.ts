@@ -1,9 +1,10 @@
 /** episode-walk-edits.ts — what a person does to a sequence, drawn at random, beside the edits of a draft and of a composition (lib/episode/walk-edits.ts). */
-import { onClip, pick, projectOf, type Step } from "../lib/episode/walk-edits.js";
+import { EDITS, onClip, pick, projectOf, type Step } from "../lib/episode/walk-edits.js";
 import { openSeam, pushTranscript, sync } from "./episode-walk-harness.js";
 
 /** Followed by `descript sync`, which carries the sequence's text into the transcript and the draft. */
 export const SEQUENCE: Record<string, Step> = {
+  ...Object.fromEntries(Object.entries<Step>(EDITS.sync).map(([name, step]): [string, Step] => [name, (ep, r) => sync(step(ep, r))])),
   "correct a word": (ep, r) => {
     const source = pick(r, ep.sources);
     const words = [...source.transcript.matchAll(/\b[a-z]{4,}\b/g)];

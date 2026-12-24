@@ -45,7 +45,7 @@ export function draftSays(draft: string): Said[] {
 
 /** What the composition plays, a word at a time. */
 export function compositionSays(doc: DescriptDocument, comp: string): Heard[] {
-  const project = resolveProject(structuredClone(doc));
+  const project = resolveProject(doc);
   const taus = doc.compositions.find((c) => c.name === comp)?.timeline.superTau.taus;
   if (!taus) throw new Error(`no composition ${comp}`);
   const tapes = new Map(project.sequences.map((s) => [s.mediaRef.id as string, s.formattedWords]));
@@ -63,13 +63,15 @@ export function compositionSays(doc: DescriptDocument, comp: string): Heard[] {
 }
 
 /** Longest common run of words in order, the plain table; `[i, j]` where the two are the same word. */
-function pairs(a: readonly Word[], b: readonly Word[]): [number, number][] {
+function pairs(a: readonly Word[], b: readonly Heard[]): [number, number][] {
   let from = 0, ends = 0;
-  while (from < a.length && from < b.length && a[from].key === b[from].key) from++;
-  while (ends < a.length - from && ends < b.length - from && a[a.length - 1 - ends].key === b[b.length - 1 - ends].key) ends++;
+  // not past text with no sound: the clip that says the same words may stand beside it
+  const plain = (w: Word, h: Heard) => w.key === h.key && h.apart !== "text";
+  while (from < a.length && from < b.length && plain(a[from], b[from])) from++;
+  while (ends < a.length - from && ends < b.length - from && plain(a[a.length - 1 - ends], b[b.length - 1 - ends])) ends++;
   const [n, m] = [a.length - from - ends, b.length - from - ends], best = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-  // of two ways as long, the one that keeps a line's words with the speaker who says them
-  const worth = (i: number, j: number) => (a[from + i].key !== b[from + j].key ? 0 : !a[from + i].who || !b[from + j].who || a[from + i].who === b[from + j].who ? 4 : 1);
+  // of two ways as long, the one that is heard, and that keeps a line's words with the speaker who says them
+  const worth = (i: number, j: number) => (a[from + i].key !== b[from + j].key ? 0 : b[from + j].apart === "text" ? 1 : !a[from + i].who || !b[from + j].who || a[from + i].who === b[from + j].who ? 4 : 1);
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], worth(i, j) && best[i + 1][j + 1] + worth(i, j));
   const out: [number, number][] = Array.from({ length: from }, (_, i) => [i, i]);
   for (let i = 0, j = 0; i < n && j < m; ) {

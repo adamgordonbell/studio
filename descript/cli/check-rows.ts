@@ -56,11 +56,17 @@ export const labelsRow = (notes: string[], tracks: number, projectId: string): C
     ? row("warn", "labels current", `${notes.join(", ")}. A build makes them again; so does ${say("label", projectId)}`, [], `${say("label", projectId)} makes them again; so does a build`)
     : row("ok", "labels current", `${tracks} track(s)`);
 
-/** `name`: the pair as shown. `notRun`: what the comparison lacked, when it could not run. */
-export const sequenceRow = (name: string, differences: string[], notRun?: Missing[], link = SEQUENCE_LINK): CheckRow =>
+/** `name`: the pair as shown. `notRun`: what the comparison lacked, when it could not run. `fix`: `fixSequence`. */
+export const sequenceRow = (name: string, differences: string[], notRun: Missing[] | undefined, link: string, fix: string): CheckRow =>
   notRun ? row("skip", link, `${name}: not compared, ${missingText(notRun)}`)
-  : differences.length ? row("fail", link, `${name}: ${differences.length} difference(s)`, differences.map((d) => `  ${d}`))
+  : differences.length ? row("fail", link, `${name}: ${differences.length} difference(s). ${fix}`, differences.map((d) => `  ${d}`), fix)
   : row("ok", link, name);
+
+/** What puts a sequence and its transcript right. Nothing tells which of them was edited, so both ways are said. */
+export const fixSequence = (at: { episode: string; projectId: string; transcript: string; sequence: string }): string =>
+  `If words were corrected or moved in Descript, ${say("sync", at.episode)} takes them into the transcript and the drafts. If the transcript was edited, that would undo it: ${say("replace-sequence-transcript", at.projectId, { more: [at.transcript], flags: { sequence: at.sequence } })} puts it on the tracks`;
+/** What to run for a composition whose draft cannot be judged yet: neither a pull nor an apply goes through. */
+export const fixStale = (episode: string): string => `A transcript is not its sequence's text, and that comes first: ${say("sync", episode)}`;
 
 export interface CompositionFacts {
   at: PairNamed;
@@ -101,7 +107,7 @@ export function compositionRow(f: CompositionFacts): CheckRow {
   }
   if (f.missing.length) return row("fail", link, `${name}: ${f.missing.length} place(s) where the draft has words the composition does not play. ${f.fix}`, [...f.missing.map((m) => `  ${m}`), ...(typeof f.pull === "object" ? f.pull.headings.map((h) => `  ${describeHeading(h)}`) : [])], f.fix);
   if (typeof f.pull === "object" && headings) return row("fail", link, `${name}: ${headings} heading(s) differ. ${f.fix}`, pullNotes(f.pull, f.at), f.fix);
-  if (f.pull === "transcript differs") return row("skip", link, `${name}: draft words are all played; extra words not checked until sequence = transcript holds`);
+  if (f.pull === "transcript differs") return row("skip", link, `${name}: not checked until ${SEQUENCE_LINK} holds. ${f.fix}`);
   return row("ok", link, name, typeof f.pull === "object" ? pullNotes(f.pull, f.at) : []);
 }
 
@@ -183,7 +189,7 @@ export function pullNotes(p: Pick<Pull, "asText" | "bareIsText" | "unpinned" | "
   const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.asText.includes(l)));
   return [
     ...p.headings.map((h) => `  ${describeHeading(h)}`),
-    ...apart.slice(0, SHOW).map((a) => `  clip ${WHY[a.why]}: "${clip(a.text, 100)}" ${a.lines.length ? `(line ${a.lines.join(", ")} of the draft says it)` : "(not in the draft)"}`),
+    ...apart.slice(0, SHOW).map((a) => `  clip ${WHY[a.why]}: "${clip(a.text, 100)}" ${a.lines.length ? `(line ${a.lines.join(", ")} of the draft says it)` : a.why === "text" ? "(no line of the draft waits for it)" : "(not in the draft)"}`),
     ...(apart.length > SHOW ? [`  … and ${apart.length - SHOW} more such clips. If they play a sequence of the episode, name it in data.toml ([[descript.sequence]])`] : []),
     ...(p.asText.length ? [`  line ${p.asText.join(", ")}: text in the composition, so not heard. ${say("apply", at.episode, { flags: comp(at) })} puts its recording in. If a build found no place for it, reword it to words its transcript says in a row, or take it out`] : []),
     ...(p.bareIsText ? ["  bare paragraphs of the draft are text only (no sequence in data.toml is unlabelled): one added, cut or moved is not noticed here, and not applied"] : []),

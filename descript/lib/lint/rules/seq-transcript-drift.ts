@@ -89,8 +89,11 @@ export const seqTranscriptDriftRule = defineRule({
         if (inFile.length && inSeq.length && squash(inFile) === squash(inSeq) && inFile[0].split(":")[0] === inSeq[0].split(":")[0]) continue; // spelling only
         const seqStart = at[h.b0] ?? end;
         const who = (inSeq[0] ?? inFile[0]).split(":")[0];
+        const whose = (toks: string[]) => [...new Set(toks.map((t) => t.split(":")[0] || "nobody named"))].join(" and ");
         const what =
-          inFile.length && inSeq.length
+          inFile.length && inSeq.length && squash(inFile) === squash(inSeq)
+            ? `“${show(inSeq)}” is said by ${whose(inSeq)} in the sequence, and by ${whose(inFile)} in the transcript`
+          : inFile.length && inSeq.length
             ? `the transcript has “${show(inFile)}” where the sequence has “${show(inSeq)}”`
             : inFile.length
               ? `the transcript has “${show(inFile)}” and the sequence does not`

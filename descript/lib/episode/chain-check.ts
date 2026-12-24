@@ -109,6 +109,18 @@ export async function chainLinks(doc: DescriptDocument, files: ChainFiles): Prom
 /** Where a source's transcript is not `markdown`, its sequence's text. */
 export const sourceDrift = (source: Source, markdown: string) => syncText(source.transcript, markdown, undefined, readingOf(source));
 
+/** Where a source's transcript is not its sequence's text in the project; undefined when it cannot be read. */
+export function driftIn(doc: DescriptDocument, source: Source): ReturnType<typeof sourceDrift> | undefined {
+  const md = seqMarkdown(doc, source);
+  return md instanceof Error ? undefined : sourceDrift(source, md);
+}
+/** The first source whose transcript is not its sequence's text, in words or in who says them: until a `sync`
+ *  nothing can be told of a draft cut from it. */
+export const staleSource = (doc: DescriptDocument, sources: Sources<string>): Source | undefined =>
+  sources.find((s) => sourceDrift(s, sourceMarkdown(structuredClone(doc), s)).differences > 0);
+/** Said by a command that then stops. `sync`: the line that runs it. */
+export const staleText = (s: Source, sync: string): string => `The transcript of ${s.sequence ? `"${s.sequence}"` : "the sequence"} is not its text any more: run ${sync} first.`;
+
 /** Is a draft a clean cut of its sources (lib/episode/legal-cut.ts `legalCut`)? Passed in, so tests
  *  and callers without the episode-format tool can stand in for it. `said`: lines a clip of no
  *  source is heard saying. */

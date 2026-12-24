@@ -18,18 +18,20 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { legalCut } from "../lib/episode/legal-cut.js";
 import { countWords } from "../lib/episode/step-words.js";
-import { getOrMake } from "../lib/maps.js";
-import { COMPOSITION, type Step } from "../lib/episode/walk-edits.js";
+import { getOrMake, must } from "../lib/maps.js";
+import { wordKeys } from "../lib/word-key.js";
+import { makeTextTau } from "../lib/store/make.js";
+import { COMPOSITION, EDITS, heardClips, type Step } from "../lib/episode/walk-edits.js";
 import { SEQUENCE } from "./episode-walk-edits.js";
-import { build, episode125, pull, type Episode } from "./episode-walk-harness.js";
+import { build, episode125, pull, sync, tausOf, type Episode } from "./episode-walk-harness.js";
 import { checkIsSound, heardOtherwise, pullHeld } from "./episode-walk-laws.js";
 import { interrupted, oneInTwo, twoConversations } from "./episode-shapes.js";
 import { randomDraft, soundOf } from "./random-drafts.js";
 import { mulberry32 } from "./seeded-rng.js";
 
 const [FIRST, END = FIRST + 1] = (process.env.HEARD_SEEDS ?? "0-2").split("-").map(Number);
-const EDITS = Number(process.env.HEARD_EDITS ?? 0);
-const EVERY: Record<string, Step> = { ...COMPOSITION, ...SEQUENCE };
+const DRAWS = Number(process.env.HEARD_EDITS ?? 0);
+const EVERY: Record<string, Step> = { ...COMPOSITION, ...SEQUENCE, ...EDITS.sync };
 const SHAPES = [interrupted, episode125, twoConversations, () => oneInTwo(true)];
 
 const drawn = async (seed: number): Promise<Episode> => {
@@ -65,6 +67,29 @@ describe("every edit, of a composition built and not pulled", () => {
     expect(countWords((await pull(ep)).places)).toMatch(/^\d+ word\(s\): \d+ said by the other speaker inside a line/);
   });
 
+  /** A clip that is one whole bare paragraph of the draft. */
+  const wholeNarration = (on: Episode) => {
+    const bare = on.draft.split("\n\n").filter((b) => !/^[>#<]/.test(b)).map((b) => wordKeys(b).join(" "));
+    return must(heardClips(on).find((t) => bare.includes(wordKeys(t.text.string).join(" "))), "a narration clip");
+  };
+  it("words typed beside the clip that says them, before or after it, are not taken for what is heard", async () => {
+    const held: Episode = { ...ep, draft: (await pull(ep)).draft }, clip = wholeNarration(held);
+    for (const after of [0, 1]) {
+      const doc = structuredClone(held.doc), taus = tausOf(doc), at = taus.findIndex((t) => t.id === clip.id);
+      taus.splice(at + after, 0, makeTextTau({ id: "typed", text: clip.text.string }));
+      expect(heardOtherwise({ ...held, doc })).toEqual([]);
+      expect(await pull({ ...held, doc })).toMatchObject({ asText: [], changes: [], draft: held.draft }); // the line plays: it waits for nothing
+      taus.splice(at + 1 - after, 1); // and with its clip gone, it is only text
+      expect(heardOtherwise({ ...held, doc }).map((d) => d.what)).toContain("still text");
+    }
+  });
+
+  /** What is corrected in the script waits for a sync: one is run for all of a row of such edits. */
+  const synced = (on: Episode, names: readonly string[], seed: number): Episode =>
+    names.reduce((to, name, i) => {
+      const after = edited(to, name, seed);
+      return name in EDITS.sync && !(names[i + 1] in EDITS.sync) ? sync(after) : after;
+    }, on);
   /** The edit as the first draw from `seed` on that finds something to do it to. */
   const edited = (on: Episode, name: string, seed: number): Episode => {
     for (let k = 0; k < 20; k++) {
@@ -73,9 +98,9 @@ describe("every edit, of a composition built and not pulled", () => {
     }
     throw new Error(`nothing to ${name}`);
   };
-  const names = Object.keys(EVERY), size = EDITS ? 1 : 8;
+  const names = Object.keys(EVERY), size = DRAWS ? 1 : 8;
   const groups = Array.from({ length: Math.ceil(names.length / size) }, (_, i) => names.slice(i * size, (i + 1) * size));
   it.each(groups.map((g) => [g.join(", "), g] as const))("%s", async (_, group) => {
-    for (let seed = 1; seed <= (EDITS || 1); seed++) await pullHeld(group.reduce((on, name) => edited(on, name, seed), ep));
+    for (let seed = 1; seed <= (DRAWS || 1); seed++) await pullHeld(synced(ep, group, seed));
   }, 120_000);
 });

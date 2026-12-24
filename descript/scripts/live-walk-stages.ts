@@ -12,11 +12,18 @@ import { api, getDescriptJWT } from "../lib/descript-api.js";
 import { unlabelledSource } from "../lib/episode/sources.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import {
-  addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
+  addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, commandNamed, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
   fixWords, handCuts, headingChanges, clipsListed, interviewEdits, lastLines, lineKinds, lineOfOneClip, namesCut, namesPull, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
   STAGES, timesSaid, TRANSCRIPT, withoutLine, withoutSecrets, wordsOff, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
 } from "../lib/episode/live-walk.js";
 import type { ProjectInfo } from "../lib/types.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { sourceTexts } from "../lib/episode/comp-plays.js";
+import { differences, type Difference } from "../lib/episode/heard-oracle.js";
+import { inApp, TYPED, type Follow, type WalkedEpisode } from "../lib/episode/walk-edits.js";
+import { Refused } from "../lib/refused.js";
+import { mulberry32 } from "../lib/seeded-rng.js";
+import { ProjectStore } from "../lib/store/project-store.js";
 import { onlyPins } from "../lib/episode/three-way.js";
 
 const NARRATION_SEQUENCE = "Narration";
@@ -189,6 +196,87 @@ async function inStep(w: Walk): Promise<string> {
 
 const describeFound = (f: SaidAgain): string => `"${f.words}"${f.speaker ? `, by ${f.speaker}` : ""}, said ${f.times} times${f.inDraft ? " (the draft has it already)" : ""}`;
 const seconds = (times: readonly number[]): string => times.map((t) => t.toFixed(2)).join(", ");
+
+// ─── the project as the app leaves it ────────────────────────────────────────
+
+/** What `act` prints goes to the stage's log. */
+async function logged<T>(w: Walk, act: () => Promise<T>): Promise<T> {
+  const { log, warn } = console, to = (...said: unknown[]) => writeLog(w, said.map(String).join(" "));
+  Object.assign(console, { log: to, warn: to });
+  try {
+    return await act();
+  } finally {
+    Object.assign(console, { log, warn });
+  }
+}
+
+/** The episode as it is now: the project as Descript has it, and the files. */
+export async function episodeNow(w: Walk): Promise<WalkedEpisode> {
+  const ptr = loadEpisodePointers(path.join(w.dir, "data.toml")), sources = sourceTexts(ptr);
+  if (!sources || ptr.compositions.length !== 1) throw new StageFailed("the episode has no transcripts, or not one composition: run build first");
+  const store = new ProjectStore(getDescriptJWT());
+  const { stored } = await logged(w, () => store.load(projectOf(w), { force: true }));
+  store.discard(projectOf(w));
+  return { doc: stored, sources, draft: fs.readFileSync(w.draft, "utf8"), comp: ptr.compositions[0].name };
+}
+
+/** Save the composition as edited, as the app would: a commit that is no command's. Why not, when the save gate refuses it. */
+export async function saveComposition(w: Walk, after: WalkedEpisode): Promise<string | undefined> {
+  const store = new ProjectStore(getDescriptJWT());
+  try {
+    await logged(w, async () => {
+      await store.load(projectOf(w), { force: true });
+      await store.save(projectOf(w), resolveProject(structuredClone(after.doc)), { note: { ops: ["live-walk"] } });
+    });
+    return undefined;
+  } catch (e) {
+    if (e instanceof Refused) return e.message;
+    throw e;
+  }
+}
+
+/** Commands in a row before the two have to be in step: a pull that leaves a line for an apply, and what that leaves. */
+const MOST = 3;
+/** `descript check`, whatever it says. */
+export const ask = (w: Walk): Promise<Ran> => run(w, "check-episode.ts", w.dir);
+
+const describe = (d: Difference): string => `line ${d.line}, ${d.what}: the draft has "${d.draft}", heard is "${d.plays}"${d.at === undefined ? "" : ` at ${d.at.toFixed(2)}`}`;
+
+/** What `check` may name, run. */
+export const COMMAND: Record<Follow, (w: Walk) => Promise<Ran>> = {
+  pull: (w: Walk) => run(w, "pull-draft.ts", w.dir),
+  sync: (w: Walk) => run(w, "sync-episode.ts", w.dir),
+  apply: (w: Walk) => run(w, "comp-roundtrip.ts", "apply", w.dir, "--apply"),
+};
+
+/** Run what `check` names until it holds: the commands that took. */
+export async function settle(w: Walk, first: Ran): Promise<string[]> {
+  const ran: string[] = [];
+  for (let checked = first; checked.code !== 0; checked = await ask(w)) {
+    const next = commandNamed(checked.out);
+    expect(w, checked, next !== undefined && ran.length < MOST, `check to hold, or to name a command that helps${ran.length ? ` (${ran.join(", ")} did not)` : ""}`);
+    if (!next) break;
+    const did = await COMMAND[next](w);
+    expect(w, did, did.code === EXIT.done, `the ${next} that check named to go through`);
+    ran.push(next);
+  }
+  return ran;
+}
+
+async function heardAsWritten(w: Walk): Promise<void> {
+  const ep = await episodeNow(w);
+  // two people over each other: the draft has them one after the other, and the clip plays both
+  const other = differences(ep.doc, ep.comp, ep.draft).filter((d) => d.what !== "over each other");
+  if (other.length) throw new StageFailed(`check holds, and what is heard is not what the draft says:\n${other.map(describe).join("\n")}`);
+}
+
+/** After `check` holds: a pull and a dry apply have nothing to do, and the draft says what is heard. */
+export async function settled(w: Walk): Promise<string> {
+  await done(w, IN_STEP, "pull-draft.ts", w.dir);
+  await done(w, IN_STEP, "comp-roundtrip.ts", "apply", w.dir);
+  await heardAsWritten(w);
+  return "check holds, and the draft says what is heard";
+}
 
 // ─── the stages ──────────────────────────────────────────────────────────────
 
@@ -418,6 +506,25 @@ export const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const clips = clipsPulled(pulled.out);
     note(w, `${plan.moves} move(s) for one line, in a composition of ${clips ?? "?"} clips`);
     return `the first interview line is the last: ${plan.moves} move(s), of ${clips ?? "?"} clips; ${held}`;
+  },
+
+  async "typed-text"(w) {
+    await draftBefore(w);
+    const said: string[] = [];
+    for (const [i, { kind, names }] of TYPED.entries()) {
+      const ep = await episodeNow(w), after = inApp[kind](ep, mulberry32(i));
+      if (JSON.stringify(after.doc) === JSON.stringify(ep.doc)) throw new StageFailed(`there is nothing in the composition to do this to: ${kind}`);
+      note(w, kind);
+      const why = await saveComposition(w, after);
+      if (why) throw new StageFailed(`the save gate refuses what the app writes (${kind}): ${lastLines(why, 1)}`);
+      const checked = await ask(w), named = checked.code === 0 ? undefined : commandNamed(checked.out);
+      expect(w, checked, named === names && (names === undefined) === (checked.code === 0), `check to ${names ? `name ${names}` : "hold"} after this: ${kind}`);
+      const ran = await settle(w, checked);
+      if (!names && read(w.draft) !== ep.draft) throw new StageFailed(`the draft changed after this: ${kind}`);
+      await settled(w);
+      said.push(`${kind}: ${ran.join(", ") || "nothing to run"}`);
+    }
+    return `${said.join("; ")}; check holds after each`;
   },
 };
 

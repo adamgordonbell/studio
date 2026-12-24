@@ -46,8 +46,7 @@ import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { episodeComposition, openEpisode } from "./open-episode.js";
 import { cutFromSources } from "../lib/episode/pointers.js";
-import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
-import { sourceDrift } from "../lib/episode/chain-check.js";
+import { staleSource, staleText } from "../lib/episode/chain-check.js";
 import { legalCut, pullDecision } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
 import { readRecord, sinceRecord, writeRecord } from "../lib/episode/step-record.js";
@@ -80,9 +79,9 @@ export async function main(): Promise<void> {
   const { doc, project: info } = await createBackup(jwt, projectId, {});
   console.log(`Project: "${info.name}"  composition "${pair.name}" → ${rel(pair.draft)}`);
 
-  for (const s of sources) {
-    if (sourceDrift(s, sourceMarkdown(doc, s)).differences === 0) continue;
-    console.error(`The transcript of ${s.sequence ? `"${s.sequence}"` : "the sequence"} is not its text any more: run ${say("sync", at.episode)} first.`);
+  const stale = staleSource(doc, sources);
+  if (stale) {
+    console.error(staleText(stale, say("sync", at.episode)));
     process.exit(EXIT.error);
   }
   const draft = fs.readFileSync(pair.draft, "utf8");

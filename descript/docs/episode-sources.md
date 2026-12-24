@@ -164,6 +164,23 @@ descript check <episode>
 | with no sequence unlabelled, a bare paragraph added, cut or moved in the draft | nothing: it is text in both, and has no place on the tape to compare. Each command says so |
 | the draft's headings replaced by published ones (`descript markers --set-from`) | the composition's headings are then the published ones: `check` fails until a `pull` writes them into the draft, or an `apply --restore` puts the draft's back |
 
+## Typing in the script
+
+What typing in the script of a composition does, by what the app writes for it:
+
+| Typed | What the app writes | What follows |
+|---|---|---|
+| new words, between clips or inside one | a clip of text with no audio; inside a clip, the clip is cut in two around it | nothing. They are not heard, so they are no part of the draft: `check`, `pull` and `apply` list them, and `apply` leaves them where they are |
+| a bare paragraph of the draft, in place of the clip that said it | the same | the line waits for its recording: `check` names `apply`, which puts it back in |
+| an interview line of the draft, in place of its clip | the same; a build's text clip starts with `[Name]`, and typed words do not | it is not heard: `check` names `pull`, which takes the line out of the draft |
+| a line of the draft that also plays | the same | nothing: a line that is heard waits for no recording |
+| a comma, a capital or a paragraph break | the text of the one clip | nothing: the draft keeps the transcript's |
+| a word corrected, while the app aligns it | the word's clip on its own, let off the recording's words (`ignoreAlignment`) | nothing: the recording still has the old word, and so do the transcript and the draft |
+| a word corrected, two made one, one made two, or words given to another speaker, once aligned | the words of the recording and its sequence, and every clip that plays them | `check` names `sync`, which carries them into the transcript and the draft. Until then `pull` and `apply` stop |
+| words deleted | the clip cut in two around them | `check` names `pull` |
+
+`check` cannot tell a word corrected in Descript from one corrected in the transcript file, and says what to run for each: `sync` would undo the second. New words as a clip of text are as a stored project has them. The other shapes are read from the app's code (`UPDATE_ALIGNMENT` and the correct-text mode), and no stored project is known to hold one the app made.
+
 ## Walking it for real
 
 `test/episode-walk.test.ts` takes an episode through its life in memory, `test/episode-walk-random.test.ts` through edits drawn at random, and `test/episode-heard-laws.test.ts` builds legal drafts drawn at random. The last two are judged by what the clips are heard to say (`lib/episode/heard-oracle.ts`), which shares no code with `check`; each file says how to run it over more seeds. `descript live-walk` does the same against Descript, with the commands themselves:
@@ -184,10 +201,11 @@ It makes a project from the source project's recordings, spreads it, dumps and c
 | `pin-interview` | an interview line that is said more than once, not near the lines around it: `apply` names the place it chose and the others; it is pinned to one, then to another |
 | `hand-cut` | the clip of one interview line removed with `edit-comp`, as by ear: `apply` refuses and names it, and `pull` takes it out of the draft |
 | `reorder` | the first interview line moved to the end |
+| `typed-text` | typing in the script, each kind saved as the app writes it ("Typing in the script", above): what is not heard leaves the draft as it was, and the rest is put right by the command `check` names |
 
-All but the last must move no clip. `reorder` only tells how many moves it took. `pick-take` and `pin-interview` are skipped, with the reason, when the recordings have nothing said twice that would do, and `hand-cut` when no clip is one whole interview line. All the stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`; what each does is in `scripts/live-walk-stages.ts`.
+All but `reorder` must move no clip, and `typed-text` asks nothing of the plan. `reorder` only tells how many moves it took. `pick-take` and `pin-interview` are skipped, with the reason, when the recordings have nothing said twice that would do, and `hand-cut` when no clip is one whole interview line. All the stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`; what each does is in `scripts/live-walk-stages.ts`.
 
-`--fuzz <seed> [--steps N]` goes from `in-step` to N edits drawn at random (10 when not said), of the draft or of the composition, in place of the stages above. After each it runs `apply` or `pull`, and then the command `check` names, until `check` holds; and what is heard has to be what the draft says by `lib/episode/heard-oracle.ts` too. An edit may be refused, with a reason, if nothing was changed. Each step prints its seed, its number and the edit, and keeps what it started from in `fuzz/<step>/` of the episode folder.
+`--fuzz <seed> [--steps N]` goes from `in-step` to N edits drawn at random (10 when not said), of the draft or of the composition, in place of the stages above. After each it runs `apply` or `pull`, and then the command `check` names (`sync` too), until `check` holds; then a `pull` and a dry `apply` have nothing to do; and what is heard has to be what the draft says by `lib/episode/heard-oracle.ts` too. An edit may be refused, with a reason, if nothing was changed. Each step prints its seed, its number and the edit, and keeps what it started from in `fuzz/<step>/` of the episode folder.
 
 The same stages and the same steps run with no Descript, on episode 125, against a Descript in memory:
 

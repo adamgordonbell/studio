@@ -15,7 +15,11 @@ import { findComp } from "../comp-edits.js";
 import { markersByTau } from "../comp-roundtrip/pull.js";
 import type { Sources } from "./sources.js";
 import { isAudioTau, type AudioTau, type DescriptDocument, type FormattedWord, type ResolvedProject, type Tau } from "../types.js";
-import { getOrMake } from "../maps.js";
+import { getOrMake, must } from "../maps.js";
+import { patchRecordingEdit, recordedWordKey } from "../recording-words.js";
+import { pickedWords, type PickedWord } from "../resolve-formatted-words.js";
+import type { TrackWord } from "../text-layer.js";
+import { rebuildsForTracks } from "../track-sequences.js";
 import { tokenKey, wordKeys } from "../word-key.js";
 
 /** An episode in memory: its project, its sequences' transcripts, and the draft of composition `comp`. */
@@ -123,7 +127,7 @@ export const DRAFT: Record<string, Step> = {
 const clipsOf = (ep: Pick<WalkedEpisode, "doc" | "comp">): Tau[] => ep.doc.compositions.find((c) => c.name === ep.comp)?.timeline.superTau.taus ?? [];
 
 export function editClips(ep: WalkedEpisode, edits: (project: ResolvedProject) => Edit[]): WalkedEpisode {
-  const project = resolveProject(structuredClone(ep.doc));
+  const project = projectOf(ep);
   return { ...ep, doc: applyEdits(project, edits(project)).doc };
 }
 
@@ -140,7 +144,7 @@ export const editMarkers = (ep: WalkedEpisode, change: (markers: MarkerAt[]) => 
 export const heardClips = (ep: WalkedEpisode): AudioTau[] => clipsOf(ep).filter(isAudioTau).filter(isActiveAudioTau) as AudioTau[];
 const resolved = new WeakMap<DescriptDocument, ResolvedProject>();
 /** The project of a document no step writes to: each makes its own. */
-export const projectOf = (ep: WalkedEpisode): ResolvedProject => getOrMake(resolved, ep.doc, () => resolveProject(structuredClone(ep.doc)));
+export const projectOf = (ep: WalkedEpisode): ResolvedProject => getOrMake(resolved, ep.doc, () => resolveProject(ep.doc));
 const tapeOf = (ep: WalkedEpisode, t: AudioTau): FormattedWord<RefT>[] => projectOf(ep).sequences.find((s) => s.mediaRef.id === t.audioSegment.mediaRefId)?.formattedWords ?? [];
 const endOf = ({ audioSegment: a }: AudioTau): RefT => plus(a.offset, a.duration);
 const middle = (w: FormattedWord<RefT>): RefT => between(w.startTime, w.endTime);
@@ -150,9 +154,9 @@ export const recut = (ep: WalkedEpisode, t: AudioTau, spans: [RefT, RefT][]): Wa
 /** The cut between word `k - 1` and word `k` of a clip; its own edge at either end. */
 const cutAt = (t: AudioTau, ws: FormattedWord<RefT>[], k: number): RefT => (k <= 0 ? t.audioSegment.offset : k >= ws.length ? endOf(t) : between(ws[k - 1].endTime, ws[k].startTime));
 
-/** One clip that says at least `n` words, changed. */
-export const onClip = (n: number, change: (ep: WalkedEpisode, t: AudioTau, ws: FormattedWord<RefT>[], r: Rand) => WalkedEpisode): Step => (ep, r) => {
-  const clips = heardClips(ep).filter((t) => wordsOf(ep, t).length >= n);
+/** One clip that says at least `n` words, and `fits`, changed. */
+export const onClip = (n: number, change: (ep: WalkedEpisode, t: AudioTau, ws: FormattedWord<RefT>[], r: Rand) => WalkedEpisode, fits: (ep: WalkedEpisode, t: AudioTau) => boolean = () => true): Step => (ep, r) => {
+  const clips = heardClips(ep).filter((t) => wordsOf(ep, t).length >= n && fits(ep, t));
   if (!clips.length) return ep;
   const t = pick(r, clips);
   return change(ep, t, wordsOf(ep, t), r);
@@ -178,7 +182,37 @@ const somewhere = (ep: WalkedEpisode, r: Rand): { tauId: string; location: numbe
 const onMarker = (change: (at: number, ms: Parameters<Parameters<typeof editMarkers>[1]>[0], ep: WalkedEpisode, r: Rand) => ReturnType<Parameters<typeof editMarkers>[1]>): Step => (ep, r) =>
   editMarkers(ep, (ms) => (ms.length ? change(upTo(r, ms.length), ms, ep, r) : ms));
 
-export const COMPOSITION: Record<string, Step> = {
+// Typing in the script. A clip with no audio is as a stored document has it (125, 2026-11-04); that a corrected
+// word's clip is let off its recording's words until the app has aligned it is read from the app's code.
+const NEW_WORDS = ["A line nobody has recorded yet", "We should talk about the weather here"];
+const plainWords = (line: string): string => line.replace(PIN, "").replace(/^>[^:]*: */, "").replace(/~~[^~]*~~/g, "");
+/** The episode with its clips its own to write; the rest of the document is shared, and no step writes to it. */
+const ownClips = (ep: WalkedEpisode): WalkedEpisode => ({ ...ep, doc: { ...ep.doc, compositions: structuredClone(ep.doc.compositions) } });
+/** Words typed where no recording says them: a clip with no audio, as the app writes one. */
+function putTyped(ep: WalkedEpisode, at: number, text: string, r: Rand, who?: string): WalkedEpisode {
+  const own = ownClips(ep), taus = clipsOf(own), speakerId = who ?? pick(r, [...projectOf(ep).voiceMap.byId.keys()]);
+  taus.splice(at, 0, { id: `typed-${upTo(r, 1e9)}`, text: { string: text, attributes: [] }, ignoreAlignment: false, isBlocked: false, defaultSpeaker: { speakerId } });
+  return own;
+}
+/** The words of a clip that is one whole paragraph of the draft, of those `on` takes, typed in its place. */
+const typeOver = (on: (block: string) => boolean): Step => (ep, r) => {
+  const lines = new Set(blocksOf(ep.draft).filter((b) => speaks(b) && on(b)).map((b) => wordKeys(plainWords(b)).join(" ")));
+  const whole = heardClips(ep).filter((t) => lines.has(wordKeys(t.text.string).join(" ")) && wordsOf(ep, t).length > 5);
+  if (!whole.length) return ep;
+  const t = pick(r, whole), typed = putTyped(ep, clipsOf(ep).findIndex((x) => x.id === t.id), t.text.string.trim(), r, wordsOf(ep, t)[0].speaker?.speakerId);
+  return recut(typed, t, []);
+};
+/** One place in the text of one clip written otherwise, and nothing else of the clip. */
+const onText = (places: RegExp, write: (was: string) => string): Step => onClip(4, (ep, { id }, _, r) => {
+  const own = ownClips(ep), text = clipsOf(own).find((t) => t.id === id)?.text;
+  const found = [...(text?.string.matchAll(places) ?? [])];
+  if (!text || !found.length) return ep;
+  const { index, 0: was } = pick(r, found);
+  text.string = `${text.string.slice(0, index)}${write(was)}${text.string.slice(index + was.length)}`;
+  return own;
+});
+
+export const COMPOSITION = {
   "cut a clip": onClip(0, (ep, t) => recut(ep, t, [])),
   "split a clip": onClip(4, (ep, t, ws, r) => { const at = cutAt(t, ws, 1 + upTo(r, ws.length - 1)); return recut(ep, t, [[t.audioSegment.offset, at], [at, endOf(t)]]); }),
   "drag an edge in": onClip(7, (ep, t, ws, r) => recut(ep, t, [[cutAt(t, ws, upTo(r, 3)), cutAt(t, ws, ws.length - upTo(r, 3))]])),
@@ -231,16 +265,104 @@ export const COMPOSITION: Record<string, Step> = {
     const after = pick(r, heardClips(ep));
     return editClips(ep, () => [{ type: "insertTaus", afterTauId: after.id, newTaus: [{ ...pieceOf(a, a.offset, a.duration), mediaRefId: a.mediaRefId }] }]);
   }),
-  "type a text clip": onClip(0, (ep, t, _, r) => {
-    const doc = structuredClone(ep.doc), taus = clipsOf({ ...ep, doc });
-    const rest = structuredClone(t) as Partial<Tau>;
-    delete rest.audioSegment;
-    const words = pick(r, ["A line nobody has recorded yet", "We should talk about the weather here"]);
-    taus.splice(upTo(r, taus.length + 1), 0, { ...rest, id: `typed-${upTo(r, 1e9)}`, text: { ...t.text, string: `${words}\n` } } as unknown as Tau);
-    return { ...ep, doc };
+  "type a text clip": (ep, r) => putTyped(ep, upTo(r, clipsOf(ep).length + 1), pick(r, NEW_WORDS), r),
+  "type words inside a clip": onClip(4, (ep, t, ws, r) => {
+    const at = cutAt(t, ws, 1 + upTo(r, ws.length - 1)), cut = recut(ep, t, [[t.audioSegment.offset, at], [at, endOf(t)]]);
+    return putTyped(cut, clipsOf(cut).findIndex((x) => x.id === t.id) + 1, pick(r, NEW_WORDS), r);
+  }),
+  "type over a narration clip": typeOver((b) => !b.startsWith(">")),
+  "type over an interview clip": typeOver((b) => b.startsWith(">")),
+  "type words the draft says": (ep, r) => {
+    const lines = blocksOf(ep.draft).filter(speaks);
+    return lines.length ? putTyped(ep, upTo(r, clipsOf(ep).length + 1), plainWords(pick(r, lines)), r) : ep;
+  },
+  "type words the tape says": (ep, r) => {
+    const line = tapeLine(ep, r, false, true);
+    return line === undefined ? ep : putTyped(ep, upTo(r, clipsOf(ep).length + 1), plainWords(line), r);
+  },
+  "type a paragraph break": onText(/ /g, () => "\n"),
+  "correct a word's case and punctuation": onText(/[a-z]+(?=\s)/g, (word) => `${word.toUpperCase()},`),
+  "correct a word, not aligned yet": onClip(3, (ep, t, ws, r) => {
+    const k = upTo(r, ws.length), ends = [0, k, k + 1, ws.length].map((i) => cutAt(t, ws, i));
+    const spans = [0, 1, 2].filter((i) => ends[i + 1] > ends[i]), others = new Set(clipsOf(ep).map((x) => x.id).filter((id) => id !== t.id));
+    const cut = recut(ep, t, spans.map((i) => [ends[i], ends[i + 1]]));
+    const corrected = clipsOf(cut).filter((x) => !others.has(x.id))[spans.indexOf(1)];
+    corrected.text.string = `${ws[k].bare}ly `;
+    corrected.ignoreAlignment = true;
+    return cut;
   }),
   "add a marker": (ep, r) => editMarkers(ep, (ms) => [...ms, { ...somewhere(ep, r), text: `By hand ${upTo(r, 100)}` }]),
   "take a marker out": onMarker((at, ms) => ms.filter((_, i) => i !== at)),
   "move a marker": onMarker((at, ms, ep, r) => { const to = somewhere(ep, r); return ms.map((m, i) => (i === at ? { ...m, ...to } : m)); }),
   "reword a marker": onMarker((at, ms, _, r) => ms.map((m, i) => (i === at ? { ...m, text: `${m.text} ${upTo(r, 100)}` } : m))),
-};
+} satisfies Record<string, Step>;
+
+// ─── what follows an edit ────────────────────────────────────────────────────
+
+/** The words of clip `t`'s sequence changed where they are recorded, on their track: what each is now, undefined for one that stays. */
+function onRecording(ep: WalkedEpisode, t: AudioTau, change: (w: PickedWord) => TrackWord[] | undefined): WalkedEpisode {
+  const seq = must(projectOf(ep).sequences.find((s) => s.mediaRef.id === t.audioSegment.mediaRefId), "the clip's sequence");
+  const patches = new Map<number, Map<string, TrackWord[]>>();
+  for (const w of pickedWords(seq).picked) {
+    const now = change(w);
+    if (now) getOrMake(patches, w.origin.track, () => new Map<string, TrackWord[]>()).set(recordedWordKey(w.own), now);
+  }
+  const tracks = new Set<string>([...patches.keys()].map((i) => seq.tracks[i].mediaRef.id));
+  return editClips(ep, (p) => [...[...patches].map(([i, patch]) => patchRecordingEdit(seq.tracks[i], patch)), ...rebuildsForTracks(p, tracks)]);
+}
+const voicesOf = (ep: WalkedEpisode, t: AudioTau): string[] => [...new Set(tapeOf(ep, t).flatMap((w) => w.speaker?.speakerId ?? []))];
+const isWord = (w: PickedWord, at: FormattedWord<RefT>): boolean => w.at === at.startTime && w.bare === at.bare;
+const spelt = (w: TrackWord, text: string): TrackWord => ({ ...w, formatted: text, bare: text });
+
+/**
+ * Typing that changes the words of the recording itself, as the app leaves it once it has aligned them: on
+ * the track, in the sequence and in every clip that plays them. The transcript is then not the sequence's
+ * text any more, and `descript sync` carries the words into it and into the draft.
+ */
+const RETYPED = {
+  "correct a word in the script": onClip(1, (ep, t, ws, r) => {
+    const at = pick(r, ws);
+    return onRecording(ep, t, (w) => (isWord(w, at) ? [spelt(w.own, `${w.own.bare}ly`)] : undefined));
+  }),
+  "make two words one": onClip(2, (ep, t, ws, r) => {
+    const pairs = ws.slice(1).flatMap((b, i) => (b.speaker?.speakerId === ws[i].speaker?.speakerId && b.startTime >= ws[i].endTime ? [[ws[i], b]] : []));
+    if (!pairs.length) return ep;
+    const [a, b] = pick(r, pairs);
+    return onRecording(ep, t, (w) => (isWord(w, a) ? [{ ...spelt(w.own, a.bare + b.bare), endTime: plus(w.own.endTime, b.endTime - a.endTime) }] : isWord(w, b) ? [] : undefined));
+  }),
+  "make one word two": onClip(1, (ep, t, ws, r) => {
+    const long = ws.filter((w) => /^[a-z]{4,}$/i.test(w.bare));
+    if (!long.length) return ep;
+    const at = pick(r, long), k = Math.floor(at.bare.length / 2);
+    return onRecording(ep, t, (w) => {
+      if (!isWord(w, at)) return undefined;
+      const { own } = w, middle = between(own.startTime, own.endTime);
+      return [{ ...spelt(own, own.bare.slice(0, k)), endTime: middle, trailing: " " }, { ...spelt(own, own.bare.slice(k)), startTime: middle }];
+    });
+  }),
+  "change who says some words": onClip(2, (ep, t, ws, r) => {
+    const a = upTo(r, ws.length - 1), run = ws.slice(a, a + 1 + upTo(r, 6));
+    const others = voicesOf(ep, t).filter((id) => id !== ws[a].speaker?.speakerId);
+    const speaker = { speakerId: pick(r, others), confidence: 1 };
+    return onRecording(ep, t, (w) => (run.some((x) => isWord(w, x)) ? [{ ...w.own, speaker }] : undefined));
+  }, (ep, t) => voicesOf(ep, t).length > 1),
+} satisfies Record<string, Step>;
+
+/** Every kind of edit, by the command that makes the other side follow it. */
+export const EDITS = { apply: DRAFT, pull: COMPOSITION, sync: RETYPED } satisfies Record<string, Record<string, Step>>;
+export type Follow = keyof typeof EDITS;
+
+/** Typing in the script of a composition in step with its draft, and the command `check` names after it: none where
+ *  the draft still says all that is heard. */
+export const TYPED = [
+  { kind: "type words inside a clip", names: undefined },
+  { kind: "correct a word, not aligned yet", names: undefined },
+  { kind: "cut inside a clip", names: "pull" },
+  { kind: "type over a narration clip", names: "apply" },
+  { kind: "type over an interview clip", names: "pull" },
+  { kind: "correct a word in the script", names: "sync" },
+  { kind: "make two words one", names: "sync" },
+  { kind: "change who says some words", names: "sync" },
+] as const satisfies readonly { kind: keyof typeof COMPOSITION | keyof typeof RETYPED; names: Follow | undefined }[];
+/** The edit of the app of that name. */
+export const inApp: Readonly<Record<(typeof TYPED)[number]["kind"], Step>> = { ...COMPOSITION, ...RETYPED };

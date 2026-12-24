@@ -137,7 +137,7 @@ export const tausOf = (doc: DescriptDocument): Tau[] => doc.compositions.find((c
 
 /** `descript pull`: the draft made to follow the composition. */
 export async function pull(ep: Episode): Promise<Pull> {
-  return pullComposition(structuredClone(ep.doc), ep.sources, COMP, ep.draft);
+  return pullComposition(ep.doc, ep.sources, COMP, ep.draft);
 }
 
 export const planOf = (ep: Episode): Promise<DraftPlan> => planDraft(resolveProject(structuredClone(ep.doc)), ep.sources, COMP, ep.draft);

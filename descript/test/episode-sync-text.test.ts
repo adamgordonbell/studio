@@ -110,6 +110,17 @@ describe("syncText", () => {
     expect(r.draft).toBe(md("> don: sounds very different from what people do now, honestly."));
   });
 
+  it.each([
+    ["a word of it corrected", "all of them.", "all of those.", "> adam: rule down by hand, all of those. It was. And then the second"],
+    ["two words of it made one", "It was. And then", "It was. Andthen", "> adam: rule down by hand, all of them. It was. Andthen the second"],
+    ["words that are not its own", "what people do today", "what people did today", undefined],
+  ])("a piece that runs on past what another speaker says in between: %s", (_, from, to, line) => {
+    const draft = md("> adam: rule down by hand, all of them. It was. And then the second"), seq = OLD.replace(/^## .*\n\n/gm, "").replace(from, to);
+    const r = syncText(OLD, seq, draft);
+    expect(r.draft).toBe(line === undefined ? draft : md(line));
+    expect(legalCut(r.draft!, oneSource(r.transcript)).ok).toBe(true);
+  });
+
   it("a short piece whose words moved a little (the spread put them after the other speaker's phrase) stays as written", () => {
     const old = md("> adam: I think the answer is going to be", "> don: No way.", "> adam: forty two, and that is the whole joke.");
     const seq = md("> adam: I think the answer is going to be forty two, and that is the whole joke.", "> don: No way.");

@@ -17,6 +17,10 @@ export const LOUD_FLOOR = NOTCH_LOUD_DB;
 export const EDGE_QUIET_DB = -45;
 /** s — an edge move smaller than this is not made by the last stage of either edge. */
 export const EDGE_MIN_MOVE = 0.05;
+/** s — two words' marks this near each other are one after the other: times are sums, and off by rounding. */
+export const SAME_TIME = 1e-6;
+/** s — how far inside the clip its first and last word's middle is kept at the least. */
+export const TEXT_SLACK = 0.001;
 /** s — how much of the kept word is listened to, to tell which track says it. */
 export const SEL_INT = 0.12;
 /** s — the farthest a walk over the mixed level may move an edge from the word. */

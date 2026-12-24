@@ -47,7 +47,7 @@ export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips:
       offset,
       duration: match.endTime - offset,
       continuesAsParagraph: seg.continuesAsParagraph,
-      first: { onset: match.startTime, prevEnd: alignment.filter((w) => w.endTime <= match.startTime + EDGE_SLACK).at(-1)?.endTime ?? null },
+      first: { onset: match.startTime, end: match.endTime, prevEnd: alignment.filter((w) => w.endTime <= match.startTime + EDGE_SLACK).at(-1)?.endTime ?? null },
       last: {
         onset: match.startTime,
         end: match.endTime,
@@ -88,7 +88,7 @@ export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips:
       // intermediate runs of a length-split segment.
       prependText: i === 0 && isQuote(seg) && seg.text.startsWith(CONTINUATION) ? CONTINUATION : undefined,
       continuesAsParagraph: seg.continuesAsParagraph || !isLastRun,
-      first: { speaker: first.speaker?.speakerId, onset: first.startTime, prevEnd: prevSrcWord ? prevSrcWord.endTime : null },
+      first: { speaker: first.speaker?.speakerId, onset: first.startTime, end: first.endTime, prevEnd: prevSrcWord ? prevSrcWord.endTime : null },
       last: { speaker: last.speaker?.speakerId, onset: last.startTime, end: last.endTime, nextOnset: nextSrcWord ? nextSrcWord.startTime : null },
     };
   });

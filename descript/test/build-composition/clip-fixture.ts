@@ -13,7 +13,7 @@ export function audioClip(from: number, to: number, more: Partial<AudioClip> = {
     mediaRefId: "tape",
     offset: asRef(from),
     duration: to - from,
-    first: { speaker: "sam", onset: from, prevEnd: null },
+    first: { speaker: "sam", onset: from, end: from, prevEnd: null },
     last: { speaker: "sam", onset: (from + to) / 2, end: to, nextOnset: null },
     end: "cut",
     ...more,

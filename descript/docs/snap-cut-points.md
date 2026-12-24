@@ -36,6 +36,7 @@ Each stage reads the edge the one before it left. The lists `START_STAGES` and `
 | `slide` | still loud: on to the nearest breath |
 | `refill` | after a slide: out through the pause at that breath |
 | `next-sound` | back before another track's sound, when the word was over well before the edge |
+| `says-word` | on to the middle of the word, if it is still before that |
 
 | Start of a clip | |
 |---|---|
@@ -44,7 +45,10 @@ Each stage reads the edge the one before it left. The lists `START_STAGES` and `
 | `retreat` | off the last frames of that word |
 | `slide` | still loud: back to the nearest breath |
 | `at-word` | in to the word, off a breath or noise that its tile starts on |
+| `says-word` | back to the middle of the word, if it is past that |
 
-The last stage of each list is there because a tile follows the transcript's times, which can stretch a word over the pause after it or the noise before it ([word-boundary-tiling.md](word-boundary-tiling.md#limits)).
+`says-word` moves few edges. A clip's text is the words whose middle, by the transcript, it plays. Where the transcript and the sound disagree, an edge on the sound can leave its own word out of the text: the word is heard, and the composition does not say it.
+
+`next-sound` and `at-word` are there because a tile follows the transcript's times, which can stretch a word over the pause after it or the noise before it ([word-boundary-tiling.md](word-boundary-tiling.md#limits)).
 
 `slide` is on by default. `--no-refine-loud-cuts` turns it off; `resolveRefineOpts` in `cli/plan-build.ts` has the flags that tune it.

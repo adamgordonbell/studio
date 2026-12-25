@@ -7,6 +7,8 @@ import { test, expect } from "./fst-offline-server.js";
 
 /** an edit is on the page at once; this only has to outlast a busy machine */
 const SETTLE = 15_000;
+/** ⌘Z right after an edit waits for the server to list that edit: 2 s, 10 s on a machine running every suite. */
+const UNDO = 40_000;
 
 interface Seg { type: string; tauId?: string; sourceStart: number; sourceEnd: number; outStart: number; outEnd: number; x: number; w: number }
 interface Snap { scrollX: number; pxps: number; total: number; headC: number; segs: Seg[]; foldSel: { t0: number; t1: number } | null;
@@ -65,7 +67,7 @@ for (const [key, edge] of [["[", "start"], ["]", "end"]] as const) {
     const after = await snap(page);
     expect(kept(after), "trimmed, not split").toBe(kept(before));
     await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(async () => (await snap(page)).total, { timeout: SETTLE }).toBeCloseTo(before.total, 2);
+    await expect.poll(async () => (await snap(page)).total, { timeout: UNDO }).toBeCloseTo(before.total, 2);
   });
 }
 
@@ -91,7 +93,7 @@ test("↓ picks the next edge, ← ← moves it two words as one edit, Space pla
   expect(trims).toBe(1);
   expect(await edgeOf(page), "still picked, for the next arrow").toEqual({ tauId: c.id, edge: "end" });
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(async () => (await snap(page)).total, { timeout: SETTLE }).toBeCloseTo(before.total, 2);
+  await expect.poll(async () => (await snap(page)).total, { timeout: UNDO }).toBeCloseTo(before.total, 2);
 });
 
 test("a run of arrows saves itself when it pauses; ⌥ moves a hair", async ({ page }) => {
@@ -101,6 +103,18 @@ test("a run of arrows saves itself when it pauses; ⌥ moves a hair", async ({ p
   await page.keyboard.press("Alt+ArrowLeft");
   await page.keyboard.press("Alt+ArrowLeft");
   await expect.poll(async () => c.seg.sourceEnd - clipOf(await snap(page), c.id)!.sourceEnd, { timeout: SETTLE }).toBeCloseTo(0.06, 2);
+});
+
+test("← then ↓ at once: the move is saved, and the next edge has the pick and the listen", async ({ page }) => {
+  const c = await wideClip(page);
+  await page.mouse.click(c.right - 60, c.y);
+  await page.keyboard.press("ArrowDown");
+  await page.evaluate(() => { for (const key of ["ArrowLeft", "ArrowDown"]) document.body.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true })); });
+  await expect.poll(async () => clipOf(await snap(page), c.id)!.sourceEnd, { timeout: SETTLE }).toBeLessThan(c.seg.sourceEnd - 0.02);
+  await expect.poll(async () => (await edgeOf(page))!.edge, { timeout: SETTLE }).toBe("start");
+  await page.waitForTimeout(500);
+  const s = await snap(page), e = (await edgeOf(page))!, [a, b] = s.aud.range!;
+  expect((a + b) / 2).toBeCloseTo(clipOf(s, e.tauId)!.outStart, 1);
 });
 
 test("esc puts a run back unsaved, then lets go of the edge", async ({ page }) => {

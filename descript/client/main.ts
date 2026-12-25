@@ -643,7 +643,7 @@ const problems = createProblems({ queueRow, EDIT, projectId: () => SY.page.proje
 // in on this deps object (audition + the isRedact/probKey classifiers).
 const preview = createPreviewAB({ audition, isRedact, probKey });
 // The picked edge and its arrow keys (widgets/edge-pick.ts).
-const edgePick = createEdgePick({ showEdge: fold.showEdge, dropEdge: fold.dropEdge, draw, EDIT });
+const edgePick = createEdgePick({ showEdge: fold.showEdge, dropEdge: fold.dropEdge, draw, drawn: ()=>edits.drawn(), EDIT });
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.

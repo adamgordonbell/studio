@@ -21,6 +21,8 @@ export interface EdgePickDeps {
   /** save the edge IX.drag holds; `play`: then play across it */
   dropEdge: (play: boolean) => void;
   draw: () => void;
+  /** settles when the last edit is on the timeline */
+  drawn: () => Promise<unknown>;
   EDIT: boolean;
 }
 
@@ -28,7 +30,7 @@ export interface EdgePickDeps {
 const RUN_MS = 450;
 const MODIFIERS = new Set(["Shift", "Alt", "Meta", "Control"]);
 
-export function createEdgePick({ showEdge, dropEdge, draw, EDIT }: EdgePickDeps): Widget {
+export function createEdgePick({ showEdge, dropEdge, draw, drawn, EDIT }: EdgePickDeps): Widget {
   const V = store.state.view, SEL = store.state.selection, IX = store.state.interaction, PB = store.state.playback, SY = store.state.sync;
   /** the timer of a run not saved yet */
   let run: ReturnType<typeof setTimeout> | null = null;
@@ -61,7 +63,11 @@ export function createEdgePick({ showEdge, dropEdge, draw, EDIT }: EdgePickDeps)
     showEdge(t);
   }
 
+  /** After the last edit is drawn: until then the edge is where it was, and landing re-arms the listen on it. */
+  const onceDrawn = (f: () => void): void => void drawn().then(f, f);
+
   function go(dir: 1 | -1): void {
+    if (run !== null) { save(); onceDrawn(() => go(dir)); return; }
     const to = nextEdge(V.segs, picked(), PB.headC, dir);
     if (to) pick(to);
     else showHint(dir > 0 ? "that was the last cut" : "that was the first cut");
@@ -93,8 +99,8 @@ export function createEdgePick({ showEdge, dropEdge, draw, EDIT }: EdgePickDeps)
     },
     commands: [
       { id: "edge.pick", run: pick },
-      { id: "edge.go", run: go },
-      { id: "edge.move", run: move },
+      { id: "edge.go", run(dir) { onceDrawn(() => go(dir)); } },
+      { id: "edge.move", run(arg) { onceDrawn(() => move(arg)); } },
       { id: "edge.clear", run() { if (run !== null) { putBack(); return; } SEL.edge = null; exec("aud.disarm"); draw(); } },
     ],
   };

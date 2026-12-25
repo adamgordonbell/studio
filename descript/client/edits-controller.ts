@@ -61,6 +61,7 @@ import { OTHER_PROJECT } from "../lib/fst/refusal.js";
 import type { EditAvail, EditConfirmed, EditPath, EditQueued, EditReply, HeadRef, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
 import { showHint } from "./hint.js";
+import { headSpan } from "./trim-drag.js";
 import { changesAudio } from "./edit-effects.js";
 import { apiGet, apiPost, ApiError } from "./api.js";
 import { trackById } from "../lib/id-types.js";
@@ -507,6 +508,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // edit.trim — the trim COMMIT (fold's winDragUp dispatches it). arg = {tauId,edge,
       // toSrcTime,orig,speed} (TrimArg); the direction and the words come from trimCommand.
       { id:"edit.trim", run(arg){ run(trimCommand(arg,V.comp)); } },
+      // edit.trimToHead — [ and ]: a delete of that stretch, so the view sits on the splice with a listen armed.
+      { id:"edit.trimToHead", run(edge){ if(!EDIT||SY.frozen) return; const span=headSpan(V.segs,PB.headC,edge);
+        if(typeof span==="string"){ showHint(span,true); return; } deleteRange(...span); } },
       // edit.row — a Problems row's action, already planned (widgets/problems.ts act).
       { id:"edit.row", run(arg){ run(arg.cmd,arg.failed); } },
       // edit.redactTrack — the source-panel cut-line drag (sequence/x-axis time).

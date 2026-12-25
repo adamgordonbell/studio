@@ -5,7 +5,7 @@
 import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { layoutSegments } from "../lib/fst/layout.js";
-import { atTrimFloor, dragPreview, dragSource, edgeCands, handleHalf, outwardRoom, pickEdge, TRIM_MIN, type TrimView } from "../client/trim-drag.js";
+import { atTrimFloor, dragPreview, dragSource, edgeCands, handleHalf, headSpan, outwardRoom, pickEdge, TRIM_MIN, type TrimView } from "../client/trim-drag.js";
 import type { ViewSegment } from "../lib/fst/types.js";
 import { keptSeg as clip, removedSeg as cut } from "./view-segments.js";
 
@@ -24,6 +24,10 @@ describe("which edge a press grabs", () => {
   it("offers the edges in reach, nearest first", () => {
     expect(edgeCands(view(gap), 196)).toEqual([{ segIdx: 0, edge: "end", d: 4 }]);
     expect(edgeCands(view(gap), 250)).toEqual([]);
+  });
+
+  it("reaches further when asked", () => {
+    expect(edgeCands(view(gap), 170, 40)).toEqual([{ segIdx: 0, edge: "end", d: 30 }]);
   });
 
   it("offers no edge of a sped clip", () => {
@@ -135,5 +139,17 @@ describe("the view drawn during a drag", () => {
 
   it("has nothing to draw for a segment with no source", () => {
     expect(dragPreview(view([{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(1), dur: 1 }]), { segIdx: 0, edge: "end" }, asRef(1))).toBeNull();
+  });
+});
+
+describe("trimming to the playhead", () => {
+  it("takes out what lies between it and the edge, in the clip it is in", () => {
+    expect([headSpan(gap, asComp(0.5), "start"), headSpan(gap, asComp(0.5), "end")]).toEqual([[0, 0.5], [0.5, 2]]);
+    expect(headSpan(gap, asComp(2.5), "start")).toEqual([2, 2.5]);
+  });
+  it("says why there is nothing to take", () => {
+    expect(headSpan(gap, asComp(0.01), "start")).toBe("the playhead is already at the clip's start");
+    expect(headSpan(gap, asComp(99), "end")).toBe("the playhead is not on a clip");
+    expect(headSpan([clip(10, 12, 0, { speed: 1.5 })], asComp(0.5), "end")).toEqual(expect.any(String));
   });
 });

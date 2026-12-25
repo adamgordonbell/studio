@@ -24,6 +24,8 @@ import { createLabels } from "../label-painter.js";
 import { DPR, WORD_MIN_PXPS } from "../paint.js";
 import { foldFrame, foldHitAt, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
 import { paintFold } from "../fold-paint.js";
+import { zoomFactor } from "../wheel-zoom.js";
+import type { EdgeLane } from "../edge-lane.js";
 import { SEL_MIN, type Marquee } from "../marquee-drag.js";
 import { A, context2d, pointIn } from "../dom.js";
 import { foldClicks } from "../click-guard.js";
@@ -67,6 +69,8 @@ export interface FoldWidget {
   updateZoomLabel: () => void;
   /** the last frame drawn (fold-frame.ts), null before the first */
   frame: () => FoldFrame | null;
+  /** a clip edge, for the key that moves it (widgets/key-drag.ts) */
+  keyEdge: EdgeLane;
 }
 
 export function createFold(deps: FoldDeps): FoldWidget {
@@ -203,10 +207,12 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // edits-controller.ts.
   // Which edge is client/fold-frame.ts; how far and where to is client/trim-drag.ts.
   function clientContentX(e: MouseEvent){ const rect=A("#fold").getBoundingClientRect(); return (e.clientX-rect.left)+V.scrollX; }
+  /** px from the pointer to the edge it holds: T takes one from further off, and it must not jump */
+  let grabDx=0;
   function winDragMove(e: MouseEvent){ const d=IX.drag&&seated(V.segs,IX.drag); if(!d)return;
-    IX.drag={...d,previewSrc:dragSource(V,d,clientContentX(e),e.altKey)}; draw(); }   // ⌥ = free drag, no word snap
-  function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp);
-    const held=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!held)return;
+    IX.drag={...d,previewSrc:dragSource(V,d,clientContentX(e)+grabDx,e.altKey)}; draw(); }   // ⌥ = free drag, no word snap
+  function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp); dropEdge(); }
+  function dropEdge(){ const held=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!held)return;
     foldClicks.released();   // let go past the edge's limit, the pointer is over another clip
     const d=seated(V.segs,held);
     if(!d){ showHint("that clip is no longer in the timeline",true); draw(); return; }
@@ -265,8 +271,23 @@ export function createFold(deps: FoldDeps): FoldWidget {
 
   /** Follow the pointer with `move` until the button comes up, then `up`. */
   function follow(move: (e: MouseEvent)=>void,up: ()=>void){ window.addEventListener("mousemove",move); window.addEventListener("mouseup",up); }
+  /** T: the nearest edge, from further off than a press reaches (widgets/key-drag.ts) */
+  const KEY_REACH=40;
+  function lift(e: MouseEvent){ if(!frame||!EDIT||SY.frozen) return false;
+    if(frame.view.pxps<WORD_MIN_PXPS){ showHint(TOO_FAR_OUT,true); return false; }
+    const {x,y}=at(e), h=trimEdgeAt(frame,x,y,KEY_REACH); if(!h){ showHint("no clip edge by the pointer",true); return false; }
+    const s=keptAt(V.segs,h.segIdx);
+    grabDx=layout.edgeX(V.layout,h.segIdx,h.edge)-clientContentX(e);
+    IX.drag={...h,tauId:s.tauId,previewSrc:h.edge==="start"?s.sourceStart:s.sourceEnd}; IX.hoverEdge=h; A("#fold").style.cursor="ew-resize"; draw(); return true; }
+  const TOO_FAR_OUT="zoom in to edit here (⇧ scroll, or pinch)";
+  const keyEdge: EdgeLane={ canvas:"fold", lift, move:winDragMove, drop:dropEdge,
+    cancel(){ IX.drag=null; A("#fold").style.cursor=""; draw(); } };
+
   function press(e: MouseEvent){ if(!frame) return;
     const {x,y}=at(e), hit=foldHitAt(frame,x,y), startX=clientContentX(e), canEdit=EDIT&&!SY.frozen;
+    if(e.shiftKey&&!inStrips(hit)){ if(!canEdit) return; e.preventDefault();
+      if(frame.view.pxps<WORD_MIN_PXPS){ foldClicks.pressed(); showHint(TOO_FAR_OUT,true); return; }
+      marquee.extend(e,{kind:"fold"},PB.headC,timeHeldAt(frame,x)); return; }
     switch(hit.kind){
       // A click selects that finding in the panel, through the command a row click fires, so
       // selection, scroll-into-view and arming are the same from the list and the timeline.
@@ -286,7 +307,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       case "selectionEdge": if(!canEdit) return; e.preventDefault();
         marquee.begin(e,{kind:"fold"},hit.fixed,true); return;
       case "trim": { if(!canEdit) return; e.preventDefault(); const {segIdx,edge,tauId}=hit;
-        IX.drag={tauId,edge,segIdx,previewSrc:hit.at}; IX.hoverEdge={segIdx,edge}; follow(winDragMove,winDragUp); return; }
+        grabDx=0; IX.drag={tauId,edge,segIdx,previewSrc:hit.at}; IX.hoverEdge={segIdx,edge}; follow(winDragMove,winDragUp); return; }
       // clip body: arm a marquee — becomes a selection after 4px of movement, else a plain click
       // (seek). Same zoom gate as the trim handles: further out it would not be drawn.
       case "clip": case "empty": if(!canEdit||frame.view.pxps<WORD_MIN_PXPS) return;
@@ -318,10 +339,11 @@ export function createFold(deps: FoldDeps): FoldWidget {
       A("#fold").addEventListener("wheel",(e: WheelEvent)=>{ e.preventDefault();
         if(e.shiftKey||e.ctrlKey||e.metaKey){
           const rect=A("#fold").getBoundingClientRect(); const cssX=e.clientX-rect.left; const contentPx=V.scrollX+cssX;
-          const np=Math.max(2,Math.min(6000,V.pxps*Math.exp(-e.deltaY*0.0015))); const f=np/V.pxps; V.pxps=np;
+          const np=Math.max(2,Math.min(6000,V.pxps*zoomFactor(e))); const f=np/V.pxps; V.pxps=np;
           document.querySelectorAll(".zoom").forEach(x=>x.classList.remove("on"));
           relayout(); V.scrollX=contentPx*f-cssX; clampScroll(); draw(); drawSrc();
         } else { V.scrollX+=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY); clampScroll(); draw(); drawSrc(); }
+        if(IX.drag) winDragMove(e);   // the lane moved under a held edge
       },{passive:false});
       const c=A("#fold");
       c.addEventListener("click",click);
@@ -340,5 +362,5 @@ export function createFold(deps: FoldDeps): FoldWidget {
   };
   return { widget, draw, relayout, clampScroll, compToX, ensureVisible, jumpTo,
     segAtBiasAfter,
-    updateZoomLabel, frame: ()=>frame };
+    updateZoomLabel, frame: ()=>frame, keyEdge };
 }

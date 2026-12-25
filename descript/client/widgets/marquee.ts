@@ -12,7 +12,7 @@
 import { foldClicks, srcClicks } from "../click-guard.js";
 import { A, pointIn } from "../dom.js";
 import { timeHeldAt, type FoldFrame } from "../fold-frame.js";
-import { DRAG_PX, marqueeSpan, SEL_MIN, selectionBar, type Marquee } from "../marquee-drag.js";
+import { DRAG_PX, farEnd, marqueeSpan, SEL_MIN, selectionBar, type Marquee } from "../marquee-drag.js";
 import { exec, type Widget } from "../registry.js";
 import { timeAt, type SourceFrame } from "../source-frame.js";
 import { store, type MarqueeOn } from "../store.js";
@@ -114,7 +114,15 @@ export function createMarquee({ foldFrame, sourceFrame, draw, drawSrc, EDIT }: M
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   }
 
+  function extend(e: MouseEvent, on: MarqueeOn, head: number, to: number): void {
+    const f = SEL.foldSel, l = SEL.laneSel;
+    const was: [number, number] | null = on.kind === "fold" ? f && [f.t0, f.t1]
+      : l && l.lane === on.track.lane && l.ref === on.track.ref ? [l.s0, l.s1] : null;
+    begin(e, on, farEnd(was, head, to), true);
+    move(e);
+  }
+
   // sel.deleteOrSilence, what the bar and ⌫ run, is registered by edits-controller.ts.
   const widget: Widget = { id: "marquee", mount() {}, commands: [{ id: "sel.clear", run() { clear(); } }] };
-  return { widget, begin, place, clear };
+  return { widget, begin, extend, place, clear };
 }

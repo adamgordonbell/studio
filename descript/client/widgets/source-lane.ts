@@ -20,6 +20,8 @@ import { createLabels } from "../label-painter.js";
 import { labelKey } from "../layers.js";
 import { fmt } from "../util.js";
 import { SRC_MIN } from "../lane-geometry.js";
+import { zoomFactor } from "../wheel-zoom.js";
+import type { EdgeLane } from "../edge-lane.js";
 import type { Marquee } from "../marquee-drag.js";
 import { laneSet, NO_TRACK, sourceFrame, sourceHitAt, sourceHoverAt, sourceWordsAt, timeAt, trackOf, type SourceFrame, type SourceTarget } from "../source-frame.js";
 import { paintSource } from "../source-paint.js";
@@ -57,6 +59,8 @@ export interface SourceLaneWidget {
   drawSrc: () => void;
   /** the last frame drawn (source-frame.ts), null before the first */
   frame: () => SourceFrame | null;
+  /** a cut line, for the key that moves it (widgets/key-drag.ts) */
+  keyEdge: EdgeLane;
 }
 
 export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
@@ -152,8 +156,17 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     const hit=sourceHitAt(frame,x,y);   // after the redraw: a hovered band has just got its ✕
     c.style.cursor=hit?CURSOR[hit.kind]||(IX.hoverSrcEdge?"ew-resize":""):""; }
 
+  const keyEdge: EdgeLane={ canvas:"src", move:srcEdgeMove, drop:srcEdgeUp,
+    lift(e){ if(frame?.kind!=="lanes"||!EDIT||SY.frozen) return false; const {x,y}=at(e), hit=sourceHitAt(frame,x,y);
+      if(hit?.kind!=="cut"){ showHint("no cut line under the pointer",true); return false; }
+      IX.srcEdge={...hit.edge,pos:hit.edge.cut,moved:false}; drawSrc(); return true; },
+    cancel(){ IX.srcEdge=null; IX.hoverSrcEdge=null; drawSrc(); } };
+
   function press(e: MouseEvent){ if(frame?.kind!=="lanes") return;
     const {x,y}=at(e), hit=sourceHitAt(frame,x,y), canEdit=EDIT&&!SY.frozen; if(!hit) return;
+    if(e.shiftKey&&hit.kind!=="overview"&&hit.kind!=="ruler"){ if(!canEdit) return; e.preventDefault();
+      if(!PB.srcFocus){ srcClicks.pressed(); showHint("click where the silence starts first, then ⇧ click where it ends",true); return; }
+      marquee.extend(e,{kind:"lane",track:trackOf(frame,hit.kind==="cut"?hit.edge.lane:hit.lane)},PB.srcHead,hit.t); return; }
     switch(hit.kind){
       // jump there, and drag along the strip to sweep the window
       case "overview": { e.preventDefault(); srcClicks.pressed(); overviewSeek(hit.t);
@@ -193,7 +206,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     const {x}=at(e), tAt=timeAt(frame,x), f=x/frame.w;
     if(!PB.srcFocus) focusSrc(null);
     if(e.shiftKey||e.ctrlKey||e.metaKey){
-      PB.srcPxps=Math.max(0.25,Math.min(6000,PB.srcPxps*Math.exp(-e.deltaY*0.0015)));   // floor 0.25 px/s: ~90 min across a 1400px lane (was 2 = ~12 min); peaks bottom out at 1 bin/s, plenty at that width
+      PB.srcPxps=Math.max(0.25,Math.min(6000,PB.srcPxps*zoomFactor(e)));   // floor 0.25 px/s: ~90 min across a 1400px lane (was 2 = ~12 min); peaks bottom out at 1 bin/s, plenty at that width
       const span=Math.max(0.5,(A("#src").clientWidth||1000)/PB.srcPxps); PB.srcCenter=asSeq(Math.max(0,tAt-(f-0.5)*span));   // zoom around cursor (tAt on the seq clock)
     } else { const d=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY); PB.srcCenter=asSeq(Math.max(0,PB.srcCenter+d/PB.srcPxps)); }
     drawSrc(); }
@@ -212,5 +225,5 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         const lit=IX.hoverSrcEdge||IX.hoverBand; IX.hoverSrcEdge=null; IX.hoverBand=null; c.style.cursor=""; if(lit) drawSrc(); });
     },
   };
-  return { widget, drawSrc, frame: ()=>frame };
+  return { widget, drawSrc, frame: ()=>frame, keyEdge };
 }

@@ -9,9 +9,9 @@
 
 import { outOf } from "../lib/coordinate-clock.js";
 import { earlier, later, plus, playedLen } from "../lib/clock-types.js";
-import type { RefT, SeqT } from "../lib/clock-types.js";
+import type { CompT, RefT, SeqT } from "../lib/clock-types.js";
 import { edgeX, layoutSegments, srcAtX, type LaidOut, type LayoutOptions, type Slot, pieceIn } from "../lib/fst/layout.js";
-import { isSped } from "../lib/fst/sped-clips.js";
+import { isSped, SPED_WHY } from "../lib/fst/sped-clips.js";
 import { keptAt, type KeptSegment, type RemovedSegment, type ViewSegment } from "../lib/fst/types.js";
 
 /** What the drag reads of the view (the store's view slice is one). */
@@ -37,15 +37,15 @@ export const TRIM_MIN = 0.03;
 
 const editable = (s: ViewSegment): boolean => s.type === "kept" && !isSped(s);
 
-/** Every clip edge within reach of `cx`, nearest first. At a cut two edges share an x, so both
+/** Every clip edge within `reach` px of `cx`, nearest first. At a cut two edges share an x, so both
  *  come back and pickEdge chooses. */
-export function edgeCands({ segs, layout }: LaidOut<ViewSegment>, cx: number): EdgeCand[] {
+export function edgeCands({ segs, layout }: LaidOut<ViewSegment>, cx: number, reach = HANDLE_PX): EdgeCand[] {
   const out: EdgeCand[] = [];
   segs.forEach((s, segIdx) => {
     if (!editable(s)) return;
     for (const edge of ["start", "end"] as const) {
       const d = Math.abs(cx - edgeX(layout, segIdx, edge));
-      if (d <= HANDLE_PX) out.push({ segIdx, edge, d });
+      if (d <= reach) out.push({ segIdx, edge, d });
     }
   });
   return out.sort((a, b) => a.d - b.d);
@@ -178,6 +178,16 @@ export function dragSource(v: TrimView, at: EdgeAt, cx: number, free: boolean): 
 /** Dragged all the way across: the release removes the clip instead of leaving a TRIM_MIN stub. */
 export function atTrimFloor(s: Pick<KeptSegment, "sourceStart" | "sourceEnd">, edge: Edge, src: number): boolean {
   return edge === "end" ? src <= s.sourceStart + TRIM_MIN + 1e-6 : src >= s.sourceEnd - TRIM_MIN - 1e-6;
+}
+
+/** The stretch between the playhead and one edge of the clip it is in: what trimming that edge to
+ *  the playhead takes out. A string is why there is none. */
+export function headSpan(segs: readonly ViewSegment[], head: CompT, edge: Edge): [CompT, CompT] | string {
+  const s = segs.find((c) => c.type === "kept" && head >= c.outStart && head < c.outEnd);
+  if (s?.type !== "kept") return "the playhead is not on a clip";
+  if (isSped(s)) return SPED_WHY;
+  const span: [CompT, CompT] = edge === "start" ? [s.outStart, head] : [head, s.outEnd];
+  return span[1] - span[0] < TRIM_MIN ? `the playhead is already at the clip's ${edge}` : span;
 }
 
 /** What the fold lane draws. */

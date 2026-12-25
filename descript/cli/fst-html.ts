@@ -166,6 +166,9 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   .krow .kdot{color:#6ea8ff;width:10px;flex:none}   /* blue dot + brightness = availability (colourblind-safe) */
   .krow.koff{opacity:.38}
   .krow.koff .kdot{color:#555}
+  .khow{margin:0 0 12px}
+  .khowto{color:var(--mut);line-height:1.45;padding:3px 2px}
+  .khowto b{color:var(--fg,#ddd);font-weight:600}
   .kstatic .gh{font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin:10px 0 4px}
   .lgroup{padding:8px 12px 4px}
   .lgroup .gh{font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin:2px 0 6px}

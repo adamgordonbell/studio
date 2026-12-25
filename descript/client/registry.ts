@@ -87,6 +87,8 @@ export interface PreviewABArg { td: HTMLElement; tr: HTMLElement; i: LintRowLike
 // id and every exec() call site is checked against this map.
 export interface CommandArgs {
   "edit.trim": TrimArg;
+  /** take out what lies between the playhead and that edge of the clip it is in */
+  "edit.trimToHead": "start" | "end";
   "edit.row": RowEditArg;
   "edit.redactTrack": RedactTrackArg;
   "edit.restoreTrack": RestoreTrackArg;
@@ -105,6 +107,9 @@ export interface CommandArgs {
   "sel.deleteOrSilence": void;
   "problems.actArmed": void;
   "sel.clear": void;
+  // T: move an edge without the button (widgets/key-drag.ts)
+  "edge.grab": void;
+  "edge.cancel": void;
   "fold.showRange": ShowRangeArg;
   /** repaint the fold lane — problems.ts fires it after republishing PR.markers */
   "fold.repaint": void;

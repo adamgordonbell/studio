@@ -25,6 +25,8 @@ import { sounds } from "./transport-tick.js";
 import { createSourceLane } from "./widgets/source-lane.js";
 import { createFold } from "./widgets/fold.js";
 import { createMarquee } from "./widgets/marquee.js";
+import { createKeyDrag } from "./widgets/key-drag.js";
+import { headSpan } from "./trim-drag.js";
 import { mountLaneResizers } from "./widgets/lane-resize.js";
 import { createEditsController } from "./edits-controller.js";
 // The composition-by-name matcher is shared with fst-serve (server) — one copy in lib/pick-comp.ts.
@@ -519,8 +521,21 @@ buildSidebar();
 // Renders straight from KEYMAP — every row with a `hint`, lit or dimmed by its `when`
 // state gate (blue dot + brightness, never colour-pair-coded). Refreshes on a light
 // interval only while open, so arming a range / selecting a marquee updates it live.
+const HOW_TO: readonly (readonly [string, string])[] = [
+  ["Cut out a stretch:","click where it starts, ⇧ click where it ends, then ⌫. ⇧ click again to move the nearer end."],
+  ["Trim by ear:","play, press Space at the spot, then [ to drop everything in the clip before it, or ] to drop everything after. Space plays the join."],
+  ["Move an edge:","point near it, hold T and move; let go to drop it. Or tap T, move, then click. Where two clips meet, the top half of the lane moves the left one, the bottom half the right one."],
+  ["Silence one mic:","the same ⇧ click in that mic's lane below, then ⌫."],
+  ["Changed your mind:","esc before you drop it, ⌘Z after."],
+];
 function buildKeysPanel(){
   const root=A("#keylist"); root.innerHTML="";
+  // First, because it is what someone fighting the trackpad opens this panel for.
+  if(EDIT){ const how=document.createElement("div"); how.className="kstatic khow";
+    const h=document.createElement("div"); h.className="gh"; h.textContent="cutting without dragging"; how.appendChild(h);
+    for(const [name,steps] of HOW_TO){ const p=document.createElement("div"); p.className="khowto";
+      const b=document.createElement("b"); b.textContent=name; p.append(b," "+steps); how.appendChild(p); }
+    root.appendChild(how); }
   for(const b of KEYMAP){ if(!b.hint) continue;
     const on=b.when?b.when():true;
     const row=document.createElement("div"); row.className="krow"+(on?"":" koff");
@@ -538,7 +553,10 @@ function buildKeysPanel(){
     r.appendChild(d); r.appendChild(kb); r.appendChild(tx); g.appendChild(r); };
   const gh=document.createElement("div"); gh.className="gh"; gh.textContent="pointer"; g.appendChild(gh);
   st("click","seek · a lint row click arms its finding");
-  st("⇧ scroll","zoom the lanes");
+  st("⇧ click","select from the playhead to here");
+  st("scroll","move along the lanes");
+  st("⇧ scroll / pinch","zoom the lanes");
+  st("⌥ drag","trim without snapping to words (works with T too)");
   st("a / s / d","A/B preview while hovering its ▶ row");
   root.appendChild(g);
   // Where else you can go. One entry, and it is here because this panel is where you look
@@ -622,6 +640,8 @@ const problems = createProblems({ queueRow, EDIT, projectId: () => SY.page.proje
 // (pvRecheckHint from onOptimisticConfirm; the __previewAB hook below). Its main-resident needs ride
 // in on this deps object (audition + the isRedact/probKey classifiers).
 const preview = createPreviewAB({ audition, isRedact, probKey });
+// T moves an edge on either lane without the button (widgets/key-drag.ts).
+const keyDrag = createKeyDrag([fold.keyEdge, sourceLane.keyEdge]);
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.
@@ -645,6 +665,8 @@ const WIDGETS: Widget[] = [
   fold.widget,
   // marquee: the selection on either lane and its bar; registers sel.clear.
   marquee.widget,
+  // key-drag: registers edge.grab and edge.cancel.
+  keyDrag.widget,
 ];
 for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // ── the keyboard surface, as a TABLE ──────────────────────────────────
@@ -701,6 +723,12 @@ const KEYMAP: KeyBinding[] = [
   // ⌫ with no marquee removes the CLICKED clip (V.pick) — never the one playback is on.
   { key:"⌫", hint:"remove the clicked clip", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, not:typesText, prevent:true,
     run:()=>{ const tauId=V.pick; V.pick=null; if(tauId) exec("edit.removeClip",{tauId}); } },
+  // Repeats of a held T are the same press.
+  { key:"t (hold)", hint:"move the nearest edge with the pointer; let go to drop it", when:()=>EDIT&&!SY.frozen, match:e=>!e.metaKey&&!e.ctrlKey&&!e.altKey&&(e.key==="t"||e.key==="T"), not:takesLetters,
+    run:e=>{ if(!e.repeat) exec("edge.grab"); } },
+  { key:"[  ]", hint:"trim this clip's start / end to the playhead", when:()=>EDIT&&!SY.frozen&&typeof headSpan(V.segs,PB.headC,"end")!=="string", match:e=>!e.metaKey&&!e.ctrlKey&&(e.key==="["||e.key==="]"), not:takesLetters,
+    run:e=>{ if(!e.repeat) exec("edit.trimToHead",e.key==="["?"start":"end"); } },
+  { key:"esc", hint:"put a held edge back", when:()=>keyDrag.held(), match:e=>e.code==="Escape"&&keyDrag.held(), run:()=>exec("edge.cancel") },
   // The three Escape rows ARE the documented precedence: marquee → source focus → audition
   // disarm. One Esc peels one layer; row order here is that rule.
   { key:"esc", hint:"clear the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>e.code==="Escape"&&!!(SEL.foldSel||SEL.laneSel), run:()=>exec("sel.clear") },

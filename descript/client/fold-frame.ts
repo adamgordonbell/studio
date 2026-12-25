@@ -338,10 +338,10 @@ export function segmentAt(f: FoldFrame, x: number): { segIdx: number; comp: Comp
 /** The content x the overview strip stands for at x, held to the composition. */
 export const overviewPx = (f: FoldFrame, x: number): number => Math.max(0, Math.min(1, x / f.w)) * f.view.totalPx;
 
-/** The clip edge a press at x would drag; null over the strips, or when edges are not on offer. */
-export function trimEdgeAt(f: FoldFrame, x: number, y: number): EdgeAt | null {
+/** The clip edge a press at x would drag, or one within `reach` px; null over the strips, or when edges are not on offer. */
+export function trimEdgeAt(f: FoldFrame, x: number, y: number, reach?: number): EdgeAt | null {
   if (!f.edit || f.view.pxps < WORD_MIN_PXPS || y < RB) return null;
-  const hit = pickEdge(f.view.layout, edgeCands(f.view, contentX(f, x)), y < (RB + f.h) / 2);
+  const hit = pickEdge(f.view.layout, edgeCands(f.view, contentX(f, x), reach), y < (RB + f.h) / 2);
   return hit && { segIdx: hit.segIdx, edge: hit.edge };
 }
 

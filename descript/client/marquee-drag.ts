@@ -22,6 +22,9 @@ export interface Marquee {
    *  fold lane, sequence time on a source lane. `armed` = an end of the marquee already there was
    *  grabbed; otherwise it starts after DRAG_PX, and a plain click clears the selection. */
   begin: (e: MouseEvent, on: MarqueeOn, fixed: number, armed: boolean) => void;
+  /** ⇧ press: the selection now reaches the pointer, from the playhead or from the far end of one
+   *  already on that lane. Then it follows the pointer like any other. */
+  extend: (e: MouseEvent, on: MarqueeOn, head: number, to: number) => void;
   /** put the bar where the selection is now, or away when there is none */
   place: () => void;
   clear: () => void;
@@ -36,6 +39,12 @@ export const SEL_MIN = 0.05;
 export function marqueeSpan(sped: readonly [number, number][], fixed: number, to: number): [number, number] {
   const room = roomAround(sped, fixed), end = room ? Math.max(room[0], Math.min(room[1], to)) : fixed;
   return [Math.min(fixed, end), Math.max(fixed, end)];
+}
+
+/** The end that stays when a ⇧ click reaches for `to`: the one farther from it, or the playhead. */
+export function farEnd(sel: readonly [number, number] | null, head: number, to: number): number {
+  if (!sel) return head;
+  return Math.abs(to - sel[0]) < Math.abs(to - sel[1]) ? sel[1] : sel[0];
 }
 
 /** The floating bar: over which canvas, where on it (CSS px; x is its middle), and its button. */

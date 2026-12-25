@@ -1,7 +1,7 @@
 /** client-marquee-drag.test.ts — what a marquee selects, and what its bar says and where. */
 import { describe, expect, it } from "vitest";
 import type { FoldFrame } from "../client/fold-frame.js";
-import { marqueeSpan, selectionBar } from "../client/marquee-drag.js";
+import { farEnd, marqueeSpan, selectionBar } from "../client/marquee-drag.js";
 import type { SourceFrame } from "../client/source-frame.js";
 import { asComp, asSeq } from "../lib/clock-types.js";
 import { layoutSegments } from "../lib/fst/layout.js";
@@ -17,6 +17,15 @@ describe("the span", () => {
   });
   it("is empty from a place inside a sped clip", () => {
     expect(marqueeSpan([[4, 8]], 5, 20)).toEqual([5, 5]);
+  });
+});
+
+describe("a ⇧ click", () => {
+  it("reaches from the playhead when nothing is selected", () => {
+    expect(farEnd(null, 4, 9)).toBe(4);
+  });
+  it("moves the nearer end of what is selected, from inside it or outside", () => {
+    expect([farEnd([2, 8], 0, 9), farEnd([2, 8], 0, 7), farEnd([2, 8], 0, 3), farEnd([2, 8], 0, 1)]).toEqual([2, 2, 8, 8]);
   });
 });
 

@@ -28,7 +28,7 @@ export interface HeldEdge extends EdgeAt { tauId: string }
 export interface EdgeCand extends EdgeAt { /** px from the pointer */ d: number }
 
 /** Grab radius of an edge handle (px). */
-export const HANDLE_PX = 7;
+export const HANDLE_PX = 10;
 /** Word snap: this many px, and never more than this many seconds, so it is subtle at every zoom. */
 const SNAP_SEC = 0.12;
 const SNAP_PX = 6;
@@ -37,15 +37,15 @@ export const TRIM_MIN = 0.03;
 
 const editable = (s: ViewSegment): boolean => s.type === "kept" && !isSped(s);
 
-/** Every clip edge within `reach` px of `cx`, nearest first. At a cut two edges share an x, so both
+/** Every clip edge within reach of `cx`, nearest first. At a cut two edges share an x, so both
  *  come back and pickEdge chooses. */
-export function edgeCands({ segs, layout }: LaidOut<ViewSegment>, cx: number, reach = HANDLE_PX): EdgeCand[] {
+export function edgeCands({ segs, layout }: LaidOut<ViewSegment>, cx: number): EdgeCand[] {
   const out: EdgeCand[] = [];
   segs.forEach((s, segIdx) => {
     if (!editable(s)) return;
     for (const edge of ["start", "end"] as const) {
       const d = Math.abs(cx - edgeX(layout, segIdx, edge));
-      if (d <= reach) out.push({ segIdx, edge, d });
+      if (d <= HANDLE_PX) out.push({ segIdx, edge, d });
     }
   });
   return out.sort((a, b) => a.d - b.d);

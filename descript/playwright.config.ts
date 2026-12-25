@@ -6,7 +6,7 @@ import { defineConfig } from "@playwright/test";
 // Descript. The live smoke tests have their own config: playwright.live.config.ts.
 //
 //   fst-edit-ui.spec.ts       — real drag / click / key affordances in the editor
-//   fst-no-drag.spec.ts       — ⇧ click, [ ] and T: edits with no button held
+//   fst-no-drag.spec.ts       — ⇧ click, [ ] and the arrow keys: edits with no button held
 //   fst-server-http.spec.ts   — the server over a port (no page); its routes are tested in node, fst-server-api.test.ts
 //   fst-reality-audio.spec.ts — the browser's audio matches /audio (read-only)
 //   fst-offline-hooks.spec.ts — failure injection: lost race, slow persist, foreign head

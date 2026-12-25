@@ -25,7 +25,7 @@ import { sounds } from "./transport-tick.js";
 import { createSourceLane } from "./widgets/source-lane.js";
 import { createFold } from "./widgets/fold.js";
 import { createMarquee } from "./widgets/marquee.js";
-import { createKeyDrag } from "./widgets/key-drag.js";
+import { createEdgePick } from "./widgets/edge-pick.js";
 import { headSpan } from "./trim-drag.js";
 import { mountLaneResizers } from "./widgets/lane-resize.js";
 import { createEditsController } from "./edits-controller.js";
@@ -39,7 +39,7 @@ import { u } from "./mount.js";
 import { showHint } from "./hint.js";
 import { FINDING_KEYS, findingCommand, type FindingKey, type FindingState } from "./finding-keys.js";
 import { changesAudio } from "./edit-effects.js";
-import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
+import { dispatchKey, focusOf, takesArrows, takesLetters, typesText, type KeyBinding } from "./keymap.js";
 import { apiGet, apiPost, apiPostQuery, apiUrl, ApiError, listen, PAGE_ID, type SseHandlers } from "./api.js";
 import type { ResolvedProject, DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import { DAMAGE_NOTE, type BannerNote, type RouteResponse } from "../lib/fst/routes.js";
@@ -522,11 +522,13 @@ buildSidebar();
 // state gate (blue dot + brightness, never colour-pair-coded). Refreshes on a light
 // interval only while open, so arming a range / selecting a marquee updates it live.
 const HOW_TO: readonly (readonly [string, string])[] = [
+  ["Fix a cut:","↓ goes to the next cut (or click its edge), ← → move it a word, Space plays across it. Option with ← → moves it a hair."],
+  ["Which side:","each cut has two stops: the end of the clip on the left, then the start of the one on the right. The label by the line says which."],
   ["Cut out a stretch:","click where it starts, Shift-click where it ends, then Delete. Shift-click again to move the nearer end."],
-  ["Trim by ear:","play, press Space at the spot, then [ to drop everything in the clip before it, or ] to drop everything after. Space plays the join."],
-  ["Move an edge:","point near it, hold T and move; let go to drop it. Or tap T, move, then click. Where two clips meet, the top half of the lane moves the left one, the bottom half the right one."],
-  ["Silence one mic:","the same Shift-click in that mic's lane below, then Delete."],
-  ["Changed your mind:","esc before you drop it, ⌘Z after."],
+  ["Mute one mic:","the same in that mic's lane below."],
+  ["Trim by ear:","stop at the spot, then [ drops everything in the clip before it, ] everything after."],
+  ["Get around:","two fingers to scroll, pinch to zoom."],
+  ["Changed your mind:","Esc before it saves, ⌘Z after. A run of arrows is one undo."],
 ];
 function buildKeysPanel(){
   const root=A("#keylist"); root.innerHTML="";
@@ -556,7 +558,7 @@ function buildKeysPanel(){
   st("⇧ click","select from the playhead to here");
   st("scroll","move along the lanes");
   st("⇧ scroll / pinch","zoom the lanes");
-  st("⌥ drag","trim without snapping to words (works with T too)");
+  st("⌥ drag","trim without snapping to words");
   st("a / s / d","A/B preview while hovering its ▶ row");
   root.appendChild(g);
   // Where else you can go. One entry, and it is here because this panel is where you look
@@ -640,8 +642,8 @@ const problems = createProblems({ queueRow, EDIT, projectId: () => SY.page.proje
 // (pvRecheckHint from onOptimisticConfirm; the __previewAB hook below). Its main-resident needs ride
 // in on this deps object (audition + the isRedact/probKey classifiers).
 const preview = createPreviewAB({ audition, isRedact, probKey });
-// T moves an edge on either lane without the button (widgets/key-drag.ts).
-const keyDrag = createKeyDrag([fold.keyEdge, sourceLane.keyEdge]);
+// The picked edge and its arrow keys (widgets/edge-pick.ts).
+const edgePick = createEdgePick({ showEdge: fold.showEdge, dropEdge: fold.dropEdge, draw, EDIT });
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.
@@ -665,8 +667,8 @@ const WIDGETS: Widget[] = [
   fold.widget,
   // marquee: the selection on either lane and its bar; registers sel.clear.
   marquee.widget,
-  // key-drag: registers edge.grab and edge.cancel.
-  keyDrag.widget,
+  // edge-pick: the picked edge; registers edge.pick, edge.go, edge.move and edge.clear.
+  edgePick,
 ];
 for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // ── the keyboard surface, as a TABLE ──────────────────────────────────
@@ -682,6 +684,7 @@ function findingKey(k: FindingKey): KeyBinding { return { key:k.key, hint:()=>k.
   match:e=>findingCommand(k,e,findingState())!==null, run:e=>{ const c=findingCommand(k,e,findingState()); if(!c) return;
     if("solo" in c){ const sp=soloSpan(); if(!sp) return; if(PB.soloTrack!==c.solo) toggleSolo(c.solo); focusSrc(sp[0]); srcStartAt(sp[0]); }
     else if(c.id==="problems.answerMark") exec(c.id,c.choice); else exec(c.id); } }; }
+const plain=(e: KeyboardEvent)=>!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey;
 const KEYMAP: KeyBinding[] = [
   // ⌘Z/⌃Z undo · ⇧⌘Z/⇧⌃Z or ⌃Y redo — the standard pair. preventDefault keeps the browser's
   // own text-field undo from firing; doUndo/doRedo self-guard on SY.editAvail (and the server
@@ -723,15 +726,16 @@ const KEYMAP: KeyBinding[] = [
   // ⌫ with no marquee removes the CLICKED clip (V.pick) — never the one playback is on.
   { key:"⌫", hint:"remove the clicked clip", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, not:typesText, prevent:true,
     run:()=>{ const tauId=V.pick; V.pick=null; if(tauId) exec("edit.removeClip",{tauId}); } },
-  // Repeats of a held T are the same press.
-  { key:"t (hold)", hint:"move the nearest edge with the pointer; let go to drop it", when:()=>EDIT&&!SY.frozen, match:e=>!e.metaKey&&!e.ctrlKey&&!e.altKey&&(e.key==="t"||e.key==="T"), not:takesLetters,
-    run:e=>{ if(!e.repeat) exec("edge.grab"); } },
+  { key:"↑ ↓", hint:"go to the previous / next cut and pick its edge", when:()=>EDIT, match:e=>EDIT&&plain(e)&&(e.key==="ArrowUp"||e.key==="ArrowDown"), not:takesArrows, prevent:true,
+    run:e=>exec("edge.go",e.key==="ArrowDown"?1:-1) },
+  { key:"← →", hint:"move the picked edge a word (⌥ a hair)", when:()=>!!SEL.edge&&!SY.frozen, match:e=>EDIT&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&(e.key==="ArrowLeft"||e.key==="ArrowRight"), not:takesArrows, prevent:true,
+    run:e=>exec("edge.move",{dir:e.key==="ArrowRight"?1:-1,fine:e.altKey}) },
   { key:"[  ]", hint:"trim this clip's start / end to the playhead", when:()=>EDIT&&!SY.frozen&&typeof headSpan(V.segs,PB.headC,"end")!=="string", match:e=>!e.metaKey&&!e.ctrlKey&&(e.key==="["||e.key==="]"), not:takesLetters,
     run:e=>{ if(!e.repeat) exec("edit.trimToHead",e.key==="["?"start":"end"); } },
-  { key:"esc", hint:"put a held edge back", when:()=>keyDrag.held(), match:e=>e.code==="Escape"&&keyDrag.held(), run:()=>exec("edge.cancel") },
   // The three Escape rows ARE the documented precedence: marquee → source focus → audition
   // disarm. One Esc peels one layer; row order here is that rule.
   { key:"esc", hint:"clear the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>e.code==="Escape"&&!!(SEL.foldSel||SEL.laneSel), run:()=>exec("sel.clear") },
+  { key:"esc", hint:"put the edge back, or let go of it", when:()=>!!SEL.edge, match:e=>e.code==="Escape"&&!!SEL.edge, run:()=>exec("edge.clear") },
   { key:"esc", hint:"deselect the clicked clip", when:()=>!!V.pick, match:e=>e.code==="Escape"&&!!V.pick, run:()=>{ V.pick=null; exec("fold.repaint"); } },
   { key:"esc", hint:"unfocus the source lane", when:()=>PB.srcFocus, match:e=>e.code==="Escape"&&PB.srcFocus, run:()=>exec("focus.comp") },
   { key:"esc", hint:"disarm the audition range", when:()=>!!PB.audRange, match:e=>e.code==="Escape"&&!!PB.audRange, run:()=>exec("aud.disarm") },
@@ -808,7 +812,7 @@ window.addEventListener("resize",()=>{relayout();drawSrc();placeLaneResizers();}
 const placeLaneResizers=mountLaneResizers({ PF, relayout, drawSrc, laneCount:()=>{ const f=sourceLane.frame(); return !f?1:f.kind==="lanes"?f.lanes.NT:f.NT; } });
 // test hook — exposes the canvas layout so the Playwright suite can compute an edge's
 // screen pixel for a real drag (read-only snapshot; harmless in normal use).
-window.__fst=function(){ return {comp:V.comp, scrollX:V.scrollX, pxps:V.pxps, total:V.total, foldSel:SEL.foldSel, laneSel:SEL.laneSel,
+window.__fst=function(){ return {comp:V.comp, scrollX:V.scrollX, pxps:V.pxps, total:V.total, foldSel:SEL.foldSel, laneSel:SEL.laneSel, edge:SEL.edge,
   // audition-range state (additive — docs/audition-design.md): the Playwright bounded-stop
   // + re-arm specs read these alongside the frozen fields above.
   playing:sounds(PB.going,"comp"), headC:PB.headC,

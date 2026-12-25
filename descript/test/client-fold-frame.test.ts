@@ -109,7 +109,7 @@ describe("what is under the pointer", () => {
     expect([5, OVERB, OVERB + MARKB, RB].map((y) => foldHitAt(f, 200, y).kind)).toEqual(["overview", "markerLane", "gutter", "clip"]);
   });
   it("a clip's edges, its middle, the removed part, and past the end", () => {
-    expect(kinds(frame(GAP), BODY, 3, 100, 197, 250, 303, 493, 510)).toEqual(["trim", "clip", "trim", "clip", "trim", "trim", "empty"]);
+    expect(kinds(frame(GAP), BODY, 3, 100, 197, 250, 303, 493, 513)).toEqual(["trim", "clip", "trim", "clip", "trim", "trim", "empty"]);
   });
   it("a trim names the clip, the edge and where that edge is now", () => {
     expect(foldHitAt(frame(GAP), 304 * DPR, BODY)).toEqual({ kind: "trim", segIdx: 2, edge: "start", tauId: "t13@2", at: 13 });

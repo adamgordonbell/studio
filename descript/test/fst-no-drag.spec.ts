@@ -1,6 +1,6 @@
 /**
  * fst-no-drag.spec.ts — editing without holding the button: ⇧ click to select, [ and ] to trim to the
- * playhead, and T to move an edge. Each is driven in a real browser on the offline fixture.
+ * playhead, and the arrow keys on a picked edge. Each is driven in a real browser on the offline fixture.
  */
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
@@ -10,10 +10,10 @@ const SETTLE = 15_000;
 
 interface Seg { type: string; tauId?: string; sourceStart: number; sourceEnd: number; outStart: number; outEnd: number; x: number; w: number }
 interface Snap { scrollX: number; pxps: number; total: number; headC: number; segs: Seg[]; foldSel: { t0: number; t1: number } | null;
+  edge: { tauId: string; edge: string } | null; playing: boolean; aud: { range: [number, number] | null };
   laneSel: { lane: number; s0: number; s1: number } | null }
 type Win = Window & { __fst(): Snap; __srcFocusAt(t: number, px?: number): unknown;
-  __src(): { w0: number; w1: number; rect: { left: number; top: number; width: number; height: number }; lanes: { NT: number; cssH: number; rulerCss: number; taus: [number, number][][] } };
-  __state(): { interaction: { drag: unknown } } };
+  __src(): { w0: number; w1: number; rect: { left: number; top: number; width: number; height: number }; lanes: { NT: number; cssH: number; rulerCss: number; taus: [number, number][][] } } };
 
 const snap = (page: Page): Promise<Snap> => page.evaluate(() => (window as unknown as Win).__fst());
 const kept = (s: Snap): number => s.segs.filter((c) => c.type === "kept").length;
@@ -69,53 +69,71 @@ for (const [key, edge] of [["[", "start"], ["]", "end"]] as const) {
   });
 }
 
-test("T held: the nearest edge follows the pointer with no button down, and drops when T is let go", async ({ page }) => {
+/** the fold lane's picked edge, and the clip it is on */
+const edgeOf = (page: Page): Promise<{ tauId: string; edge: string } | null> => page.evaluate(() => (window as unknown as Win).__fst().edge);
+
+test("↓ picks the next edge, ← ← moves it two words as one edit, Space plays across it, ⌘Z takes both back", async ({ page }) => {
+  const c = await wideClip(page), before = await snap(page);
+  await page.mouse.click(c.right - 60, c.y);
+  await page.keyboard.press("ArrowDown");
+  expect(await edgeOf(page)).toEqual({ tauId: c.id, edge: "end" });
+  let trims = 0;
+  page.on("request", (r) => { if (r.url().includes("/edit/trim")) trims++; });
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Space");   // before the run would save itself
+  await expect.poll(async () => clipOf(await snap(page), c.id)!.sourceEnd, { timeout: SETTLE }).toBeLessThan(c.seg.sourceEnd - 0.05);
+  await expect.poll(async () => (await snap(page)).playing, { timeout: SETTLE }).toBe(true);
+  const s = await snap(page), join = clipOf(s, c.id)!.outEnd;
+  expect(s.aud.range![0]).toBeLessThan(join);
+  expect(s.aud.range![1]).toBeGreaterThan(join);
+  await page.keyboard.press("Space");
+  expect(trims).toBe(1);
+  expect(await edgeOf(page), "still picked, for the next arrow").toEqual({ tauId: c.id, edge: "end" });
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await snap(page)).total, { timeout: SETTLE }).toBeCloseTo(before.total, 2);
+});
+
+test("a run of arrows saves itself when it pauses; ⌥ moves a hair", async ({ page }) => {
   const c = await wideClip(page);
-  const sent = page.waitForResponse((r) => r.url().includes("/edit/trim"));
-  await page.mouse.move(c.right - 25, c.y);   // near the edge, out of a press's reach
-  await page.keyboard.down("t");
-  await page.mouse.move(c.right - 85, c.y, { steps: 10 });
-  await page.keyboard.up("t");
-  expect((await sent).ok()).toBeTruthy();
-  const want = c.seg.sourceEnd - 60 / (await snap(page)).pxps;
-  await expect.poll(async () => Math.abs((clipOf(await snap(page), c.id)?.sourceEnd ?? 1e9) - want), { timeout: SETTLE }).toBeLessThan(0.2);
+  await page.mouse.click(c.right - 60, c.y);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Alt+ArrowLeft");
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect.poll(async () => c.seg.sourceEnd - clipOf(await snap(page), c.id)!.sourceEnd, { timeout: SETTLE }).toBeCloseTo(0.06, 2);
 });
 
-test("at a join, the lower half of the lane takes the right clip's start", async ({ page }) => {
-  const c = await wideClip(page);
-  await page.mouse.move(c.right + 3, c.y + 100);
-  await page.keyboard.down("t");
-  const drag = await page.evaluate(() => (window as unknown as Win).__state().interaction.drag) as { edge: string; tauId: string };
-  await page.keyboard.press("Escape");
-  await page.keyboard.up("t");
-  expect(drag.edge).toBe("start");
-  expect(drag.tauId).not.toBe(c.id);
-});
-
-test("T tapped: the edge stays held, a click drops it without seeking", async ({ page }) => {
-  const c = await wideClip(page), head = (await snap(page)).headC;
-  await page.mouse.move(c.right - 10, c.y);
-  await page.keyboard.press("t");
-  await page.mouse.move(c.right - 70, c.y, { steps: 10 });
-  const sent = page.waitForResponse((r) => r.url().includes("/edit/trim"));
-  await page.mouse.click(c.right - 70, c.y);
-  expect((await sent).ok()).toBeTruthy();
-  expect((await snap(page)).headC).toBeCloseTo(head, 3);
-});
-
-test("T then esc puts the edge back and writes nothing", async ({ page }) => {
+test("esc puts a run back unsaved, then lets go of the edge", async ({ page }) => {
   const c = await wideClip(page);
   let writes = 0;
   page.on("request", (r) => { if (r.url().includes("/edit/")) writes++; });
-  await page.mouse.move(c.right - 10, c.y);
-  await page.keyboard.down("t");
-  await page.mouse.move(c.right - 70, c.y, { steps: 5 });
+  await page.mouse.click(c.right - 60, c.y);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Escape");
-  await page.keyboard.up("t");
-  await page.mouse.move(c.right - 90, c.y);
-  expect(await page.evaluate(() => (window as unknown as Win).__state().interaction.drag)).toBeNull();
+  await page.waitForTimeout(700);   // longer than a run waits
   expect(clipOf(await snap(page), c.id)!.sourceEnd).toBe(c.seg.sourceEnd);
+  expect(await edgeOf(page)).not.toBeNull();
+  await page.keyboard.press("Escape");
+  expect(await edgeOf(page)).toBeNull();
   expect(writes).toBe(0);
+});
+
+test("a click on an edge picks it, one on the clip lets go; from far out ↓ zooms in to where edges show", async ({ page }) => {
+  const c = await wideClip(page);
+  await page.mouse.click(c.right, c.y);
+  expect(await edgeOf(page)).toEqual({ tauId: c.id, edge: "end" });
+  await page.keyboard.press("Escape");
+  await page.mouse.click(c.right - 60, c.y);
+  expect(await edgeOf(page)).toBeNull();
+  await page.evaluate(() => { const f = document.querySelector("#fold")!, r = f.getBoundingClientRect();
+    f.dispatchEvent(new WheelEvent("wheel", { deltaY: 3000, shiftKey: true, clientX: r.left + 200, clientY: r.top + 130, bubbles: true, cancelable: true })); });
+  expect((await snap(page)).pxps).toBeLessThan(14);
+  await page.keyboard.press("ArrowDown");
+  const s = await snap(page), e = (await edgeOf(page))!, on = clipOf(s, e.tauId)!, x = (e.edge === "end" ? on.x + on.w : on.x) - s.scrollX;
+  expect(s.pxps).toBeGreaterThan(14);
+  expect(x).toBeGreaterThan(0);
+  expect(x).toBeLessThan((await page.locator("#fold").boundingBox())!.width);
 });
 
 test("⇧ click on a microphone's lane selects from its playhead", async ({ page }) => {
@@ -139,6 +157,6 @@ test("⇧ click on a microphone's lane selects from its playhead", async ({ page
 });
 
 test("the keys panel opens with how to cut without dragging", async ({ page }) => {
-  await expect(page.locator("#keylist .khow")).toContainText("hold T and move");
+  await expect(page.locator("#keylist .khow")).toContainText("↓ goes to the next cut");
   await expect(page.locator("#keylist .krow").filter({ hasText: "start / end to the playhead" })).toBeVisible();
 });

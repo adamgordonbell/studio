@@ -21,7 +21,6 @@ import { labelKey } from "../layers.js";
 import { fmt } from "../util.js";
 import { SRC_MIN } from "../lane-geometry.js";
 import { zoomFactor } from "../wheel-zoom.js";
-import type { EdgeLane } from "../edge-lane.js";
 import type { Marquee } from "../marquee-drag.js";
 import { laneSet, NO_TRACK, sourceFrame, sourceHitAt, sourceHoverAt, sourceWordsAt, timeAt, trackOf, type SourceFrame, type SourceTarget } from "../source-frame.js";
 import { paintSource } from "../source-paint.js";
@@ -59,8 +58,6 @@ export interface SourceLaneWidget {
   drawSrc: () => void;
   /** the last frame drawn (source-frame.ts), null before the first */
   frame: () => SourceFrame | null;
-  /** a cut line, for the key that moves it (widgets/key-drag.ts) */
-  keyEdge: EdgeLane;
 }
 
 export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
@@ -156,12 +153,6 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     const hit=sourceHitAt(frame,x,y);   // after the redraw: a hovered band has just got its ✕
     c.style.cursor=hit?CURSOR[hit.kind]||(IX.hoverSrcEdge?"ew-resize":""):""; }
 
-  const keyEdge: EdgeLane={ canvas:"src", move:srcEdgeMove, drop:srcEdgeUp,
-    lift(e){ if(frame?.kind!=="lanes"||!EDIT||SY.frozen) return false; const {x,y}=at(e), hit=sourceHitAt(frame,x,y);
-      if(hit?.kind!=="cut"){ showHint("no cut line under the pointer",true); return false; }
-      IX.srcEdge={...hit.edge,pos:hit.edge.cut,moved:false}; drawSrc(); return true; },
-    cancel(){ IX.srcEdge=null; IX.hoverSrcEdge=null; drawSrc(); } };
-
   function press(e: MouseEvent){ if(frame?.kind!=="lanes") return;
     const {x,y}=at(e), hit=sourceHitAt(frame,x,y), canEdit=EDIT&&!SY.frozen; if(!hit) return;
     if(e.shiftKey&&hit.kind!=="overview"&&hit.kind!=="ruler"){ if(!canEdit) return; e.preventDefault();
@@ -225,5 +216,5 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         const lit=IX.hoverSrcEdge||IX.hoverBand; IX.hoverSrcEdge=null; IX.hoverBand=null; c.style.cursor=""; if(lit) drawSrc(); });
     },
   };
-  return { widget, drawSrc, frame: ()=>frame, keyEdge };
+  return { widget, drawSrc, frame: ()=>frame };
 }

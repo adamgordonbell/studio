@@ -522,10 +522,10 @@ buildSidebar();
 // state gate (blue dot + brightness, never colour-pair-coded). Refreshes on a light
 // interval only while open, so arming a range / selecting a marquee updates it live.
 const HOW_TO: readonly (readonly [string, string])[] = [
-  ["Cut out a stretch:","click where it starts, ⇧ click where it ends, then ⌫. ⇧ click again to move the nearer end."],
+  ["Cut out a stretch:","click where it starts, Shift-click where it ends, then Delete. Shift-click again to move the nearer end."],
   ["Trim by ear:","play, press Space at the spot, then [ to drop everything in the clip before it, or ] to drop everything after. Space plays the join."],
   ["Move an edge:","point near it, hold T and move; let go to drop it. Or tap T, move, then click. Where two clips meet, the top half of the lane moves the left one, the bottom half the right one."],
-  ["Silence one mic:","the same ⇧ click in that mic's lane below, then ⌫."],
+  ["Silence one mic:","the same Shift-click in that mic's lane below, then Delete."],
   ["Changed your mind:","esc before you drop it, ⌘Z after."],
 ];
 function buildKeysPanel(){

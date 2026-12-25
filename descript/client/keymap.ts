@@ -24,6 +24,11 @@ export function takesLetters(t: FocusTarget | null): boolean {
   return typesText(t) || t?.tagName === "SELECT";
 }
 
+/** An arrow moves the caret, or changes what a list, a slider or a radio group says. */
+export function takesArrows(t: FocusTarget | null): boolean {
+  return takesLetters(t) || (t?.tagName === "INPUT" && (t.type === "range" || t.type === "radio"));
+}
+
 export const focusOf = (e: Event): FocusTarget | null => e.target as FocusTarget | null;
 
 export interface KeyBinding {

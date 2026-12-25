@@ -187,6 +187,8 @@ export interface PlaybackSlice {
 export interface SelectionSlice {
   foldSel: { t0: CompT; t1: CompT } | null;
   laneSel: { lane: number; name: string; ref: string | null; trackRef: TrackRefId | null; s0: SeqT; s1: SeqT } | null;
+  /** the picked clip edge, what ← → move (widgets/edge-pick.ts); by clip, so it outlives an edit */
+  edge: { tauId: string; edge: "start" | "end" } | null;
 }
 
 /** The Problems panel: authoritative lint rows + filter/sort/cursor state. Row objects
@@ -361,7 +363,7 @@ function initialState(): ClientState {
       srcFocus: false, srcPxps: 32, srcCenter: asSeq(0), srcHead: asSeq(0), soloTrack: null, srcWinS0: null, srcWinS1: null, srcLoadingNext: false, spectroLane: -1,
       audRange: null, audCoreC: null, stopAtC: null, stoppedAtEnd: false, audLoop: false,
       audSource: null, audFinding: null },
-    selection: { foldSel: null, laneSel: null },
+    selection: { foldSel: null, laneSel: null, edge: null },
     problems: { rows: [], markers: [], ignored: 0, sort: { key: "time", dir: 1 }, view: "todo", tier: "fix", typeSel: "",
       probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false, lintError: null, notRun: [],
       qOnly: false, qSet: "", qOpen: false, questionSets: [] },

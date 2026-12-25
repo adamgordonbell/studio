@@ -51,7 +51,7 @@ export function farEnd(sel: readonly [number, number] | null, head: number, to: 
 export interface SelectionBar { over: "fold" | "src"; x: number; y: number; label: string; title: string }
 
 /** Null when the lane it belongs to is not on screen; the bar then stays as it was. */
-export function selectionBar({ foldSel, laneSel }: SelectionSlice, fold: FoldFrame | null, source: SourceFrame | null): SelectionBar | null {
+export function selectionBar({ foldSel, laneSel }: Pick<SelectionSlice, "foldSel" | "laneSel">, fold: FoldFrame | null, source: SourceFrame | null): SelectionBar | null {
   if (foldSel) {
     if (!fold) return null;
     const x0 = compToX(fold.view, foldSel.t0), x1 = compToX(fold.view, foldSel.t1), mid = x0 >= 0 && x1 >= 0 ? (x0 + x1) / 2 : Math.max(x0, x1);

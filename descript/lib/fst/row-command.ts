@@ -33,8 +33,8 @@ export type After =
   | { kind: "listen"; c0: number; c1: number }
   /** arm the splice a cut left, found again in the edited clips by its place on the recording */
   | { kind: "splice"; s0: number; s1: number; sourceId?: string }
-  /** arm this instant */
-  | { kind: "reseat"; t: number }
+  /** arm this instant, and play it when `play` */
+  | { kind: "reseat"; t: number; play?: boolean }
   /** bring this instant into view */
   | { kind: "show"; t: number }
   /** put back the clip edges a spread left on the wrong audio (row-policy.ts afterSpread), then listen;

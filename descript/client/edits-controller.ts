@@ -325,7 +325,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       case "none": return;
       case "listen": armResolveListen(asComp(a.c0),asComp(a.c1)); return;
       case "splice": reseatAtSeam(seamCompForCut(V.segs,a.s0,a.s1,a.sourceId)); return;
-      case "reseat": reseatAtSeam(asComp(a.t)); return;
+      case "reseat": reseatAtSeam(asComp(a.t)); if(a.play) exec("play.toggle"); return;
       case "show": ensureVisible(asComp(a.t)); draw(); drawSrc(); return;
       case "follow-spread": return followSpread(a,own); } }
   // ── marquee selection (both lanes) ──
@@ -507,7 +507,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     commands: [
       // edit.trim — the trim COMMIT (fold's winDragUp dispatches it). arg = {tauId,edge,
       // toSrcTime,orig,speed} (TrimArg); the direction and the words come from trimCommand.
-      { id:"edit.trim", run(arg){ run(trimCommand(arg,V.comp)); } },
+      { id:"edit.trim", run(arg){ run({...trimCommand(arg,V.comp),after:{kind:"reseat",...arg.listen}}); } },
       // edit.trimToHead — [ and ]: a delete of that stretch, so the view sits on the splice with a listen armed.
       { id:"edit.trimToHead", run(edge){ if(!EDIT||SY.frozen) return; const span=headSpan(V.segs,PB.headC,edge);
         if(typeof span==="string"){ showHint(span,true); return; } deleteRange(...span); } },
@@ -573,7 +573,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
           const g=arg?.tauId?V.segs.find(s=>s.type==="kept"&&s.tauId===arg.tauId):V.segs[V.sel];
           if(!g?.playable||!(g.outEnd>g.outStart)){
             showHint("that clip is no longer in the timeline",true); V.sel=-1; return; }
-          V.sel=-1; V.pick=null;
+          V.sel=-1; V.pick=null; SEL.edge=null;
           deleteRange(g.outStart,g.outEnd); } },
     ],
   };

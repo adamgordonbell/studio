@@ -33,7 +33,9 @@ import type { FillerPool, PoolBand } from "../lib/remove-fillers-edits.js";
 // Small interfaces near the contract (kept here, not scattered) — each is exactly what its
 // exec() callers pass and its registration handler consumes.
 /** edit.trim — the fold trim-drag commit (widgets/fold.ts winDragUp). */
-export interface TrimArg { tauId: string; edge: "start" | "end"; toSrcTime: number; orig: number; speed: number | undefined; }
+export interface TrimArg { tauId: string; edge: "start" | "end"; toSrcTime: number; orig: number; speed: number | undefined;
+  /** where the edge will be on the composition: the listen is armed across it, and played when `play` */
+  listen: { t: CompT; play: boolean }; }
 /** edit.redactTrack — a per-track silence from a drag on the source panel (sequence time); `label` is the lane's, to say. A finding's
  *  mute is an edit.row. */
 export interface RedactTrackArg { label: string; track: TrackTarget; s0: SeqT; s1: SeqT; okMsg?: string; }
@@ -107,9 +109,14 @@ export interface CommandArgs {
   "sel.deleteOrSilence": void;
   "problems.actArmed": void;
   "sel.clear": void;
-  // T: move an edge without the button (widgets/key-drag.ts)
-  "edge.grab": void;
-  "edge.cancel": void;
+  // a picked clip edge (widgets/edge-pick.ts)
+  "edge.pick": { tauId: string; edge: "start" | "end" };
+  /** to the next edge that way */
+  "edge.go": 1 | -1;
+  /** the picked edge, a word that way, or a hair */
+  "edge.move": { dir: 1 | -1; fine: boolean };
+  /** put back a run of arrows not saved yet, else let go of the edge */
+  "edge.clear": void;
   "fold.showRange": ShowRangeArg;
   /** repaint the fold lane — problems.ts fires it after republishing PR.markers */
   "fold.repaint": void;

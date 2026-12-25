@@ -26,10 +26,6 @@ describe("which edge a press grabs", () => {
     expect(edgeCands(view(gap), 250)).toEqual([]);
   });
 
-  it("reaches further when asked", () => {
-    expect(edgeCands(view(gap), 170, 40)).toEqual([{ segIdx: 0, edge: "end", d: 30 }]);
-  });
-
   it("offers no edge of a sped clip", () => {
     expect(edgeCands(view([clip(10, 12, 0, { speed: 1.5 })]), 0)).toEqual([]);
   });

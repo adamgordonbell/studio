@@ -54,6 +54,8 @@ export interface FoldInputs {
   size: { w: number; h: number };
   drag: DragState | null;
   hoverEdge: EdgeAt | null;
+  /** the edge the arrow keys move, by the clip it is on */
+  pickedEdge?: { tauId: string; edge: Edge } | null;
   /** the playhead, composition time */
   head: CompT;
   /** the armed listening range; `core` is the finding itself where the range was widened */
@@ -133,7 +135,7 @@ export interface FoldFrame {
   head: number | null;
   wordsHidden: boolean;
   handles: Handle[];
-  /** the edge being dragged */
+  /** the edge being dragged, or the picked one */
   trim: { x: number; side: Edge; text: string } | null;
   selection: { t0: CompT; t1: CompT; x0: number; x1: number; text: string } | null;
 }
@@ -264,7 +266,7 @@ function overviewStrip(v: FoldCamera, markers: readonly Marker[], width: number)
   return { ticks: [...ticks].map(([x, err]) => ({ x, err })), x0: at(v.scrollX), x1: at(v.scrollX + width / DPR) };
 }
 
-function handlesOnScreen(v: FoldCamera, { w: width, h }: FoldInputs["size"], hover: EdgeAt | null, canvasX: (px: number) => number): Handle[] {
+function handlesOnScreen(v: FoldCamera, { w: width, h }: FoldInputs["size"], lit: readonly (EdgeAt | null)[], canvasX: (px: number) => number): Handle[] {
   const mid = (RB + h) / 2, out: Handle[] = [];
   v.segs.forEach((s, segIdx) => {
     if (s.type !== "kept" || isSped(s)) return;
@@ -274,7 +276,7 @@ function handlesOnScreen(v: FoldCamera, { w: width, h }: FoldInputs["size"], hov
       const half = handleHalf(v, segIdx, edge);
       out.push({
         segIdx, edge, x, half, y0: half === "bottom" ? mid + 2 : RB + 2, y1: half === "top" ? mid - 2 : h - 6,
-        hot: hover?.segIdx === segIdx && hover.edge === edge, dir: edge === "end" ? -1 : 1,
+        hot: lit.some((l) => l?.segIdx === segIdx && l.edge === edge), dir: edge === "end" ? -1 : 1,
         reach: Math.min(60 * DPR, v.layout[segIdx].w * DPR),
       });
     }
@@ -307,6 +309,7 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
   const headPx = compToX(v, head), headX = canvasX(headPx);
   const tools = edit && v.pxps >= WORD_MIN_PXPS;   // too far out to aim at an edge
   const sel = tools && selection ? { ...selection, at: ends(compToX, [selection.t0, selection.t1]) } : null;
+  const picked = settled.pickedEdge ? seated(v.segs, { ...settled.pickedEdge, segIdx: v.sel }) : null;
   return {
     w: size.w, h: size.h, edit, headC: head, bucket: zoomBucket(v.pxps),
     view: { segs: v.segs, layout: v.layout, scrollX: v.scrollX, pxps: v.pxps, totalPx: v.totalPx },
@@ -318,8 +321,8 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
     overview: lints ? overviewStrip(v, markers, size.w) : null,
     head: headPx >= 0 && headX >= 0 && headX <= size.w ? headX : null,
     wordsHidden: v.pxps < WORD_MIN_PXPS && v.words.length > 0,
-    handles: tools ? handlesOnScreen(v, size, settled.hoverEdge, canvasX) : [],
-    trim: tools && drag ? trimLine(v, drag, canvasX) : null,
+    handles: tools ? handlesOnScreen(v, size, [settled.hoverEdge, picked], canvasX) : [],
+    trim: !tools ? null : drag ? trimLine(v, drag, canvasX) : picked && { x: canvasX(edgeX(v.layout, picked.segIdx, picked.edge)), side: picked.edge, text: `◂ ▸ ${picked.edge} of clip` },
     selection: sel?.at ? { t0: sel.t0, t1: sel.t1, x0: sel.at[0], x1: sel.at[1], text: (sel.t1 - sel.t0).toFixed(2) + "s selected" } : null,
   };
 }
@@ -338,10 +341,10 @@ export function segmentAt(f: FoldFrame, x: number): { segIdx: number; comp: Comp
 /** The content x the overview strip stands for at x, held to the composition. */
 export const overviewPx = (f: FoldFrame, x: number): number => Math.max(0, Math.min(1, x / f.w)) * f.view.totalPx;
 
-/** The clip edge a press at x would drag, or one within `reach` px; null over the strips, or when edges are not on offer. */
-export function trimEdgeAt(f: FoldFrame, x: number, y: number, reach?: number): EdgeAt | null {
+/** The clip edge a press at x would drag; null over the strips, or when edges are not on offer. */
+export function trimEdgeAt(f: FoldFrame, x: number, y: number): EdgeAt | null {
   if (!f.edit || f.view.pxps < WORD_MIN_PXPS || y < RB) return null;
-  const hit = pickEdge(f.view.layout, edgeCands(f.view, contentX(f, x), reach), y < (RB + f.h) / 2);
+  const hit = pickEdge(f.view.layout, edgeCands(f.view, contentX(f, x)), y < (RB + f.h) / 2);
   return hit && { segIdx: hit.segIdx, edge: hit.edge };
 }
 

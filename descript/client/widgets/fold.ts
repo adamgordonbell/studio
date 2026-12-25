@@ -12,7 +12,7 @@
 // edits, which it only ever dispatches (exec "edit.trim", "edit.removeClip", "sel.deleteOrSilence").
 // It never imports another widget; main.ts wires what crosses.
 
-import { srcOf } from "../../lib/coordinate-clock.js";
+import { outOf, srcOf } from "../../lib/coordinate-clock.js";
 import { between, earlier, later, refAsSeq } from "../../lib/clock-types.js";
 import type { CompT, RefT } from "../../lib/clock-types.js";
 import { store, type LintRowLike } from "../store.js";
@@ -25,7 +25,6 @@ import { DPR, WORD_MIN_PXPS } from "../paint.js";
 import { foldFrame, foldHitAt, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
 import { paintFold } from "../fold-paint.js";
 import { zoomFactor } from "../wheel-zoom.js";
-import type { EdgeLane } from "../edge-lane.js";
 import { SEL_MIN, type Marquee } from "../marquee-drag.js";
 import { A, context2d, pointIn } from "../dom.js";
 import { foldClicks } from "../click-guard.js";
@@ -69,8 +68,10 @@ export interface FoldWidget {
   updateZoomLabel: () => void;
   /** the last frame drawn (fold-frame.ts), null before the first */
   frame: () => FoldFrame | null;
-  /** a clip edge, for the key that moves it (widgets/key-drag.ts) */
-  keyEdge: EdgeLane;
+  /** save the edge IX.drag holds, and pick it; `play`: then play across it */
+  dropEdge: (play: boolean) => void;
+  /** bring an instant into view, close enough in to see its edges */
+  showEdge: (t: CompT) => void;
 }
 
 export function createFold(deps: FoldDeps): FoldWidget {
@@ -91,9 +92,13 @@ export function createFold(deps: FoldDeps): FoldWidget {
   const FOLDH = 260;
   /** smallest fold height (CSS px) the resize strip may set: the strips above the clips + a usable clip band */
   const FOLD_MIN = 160;
+  /** the zoom a picked edge gets from further out than edges are drawn */
+  const EDGE_PXPS = 80;
   // The layout and its maps are lib/fst/layout.ts; these read the settled view, never a trim's preview.
   const compToX=(t: CompT)=>layout.compToX(V,t);
   const segAtBiasAfter=(t: CompT)=>layout.segAtBiasAfter(V.segs,t);
+  function showEdge(t: CompT){ if(V.pxps<WORD_MIN_PXPS){ V.pxps=EDGE_PXPS; document.querySelectorAll(".zoom").forEach(x=>x.classList.remove("on")); relayout(); V.scrollX=compToX(t)-A("#fold").clientWidth/2; clampScroll(); }
+    ensureVisible(t); draw(); drawSrc(); }
   // Post-edit reseats use this instead of unconditional centering: recentering moves EVERY
   // pixel on screen and costs the user their bearings, even when the seat was already in
   // view. If the target is comfortably visible, the viewport does not move at all; only an
@@ -128,7 +133,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     zv.textContent="top "+Math.round(V.pxps)+" · src "+Math.round(src)+" px/s"; }
   // jump from the Problems table: zoom both timelines in + center on the problem
   function jumpToProblem(t: CompT,tEnd?: number,arm?: boolean,finding?: LintRowLike){
-    const W=A("#fold").clientWidth;
+    const W=A("#fold").clientWidth; SEL.edge=null;
     const listen=findingListen(t,tEnd,finding?.rule), end=listen.end;
     // A lint click ARMS the audition band on the finding's comp span, exactly — the band is
     // the whole play region (a point finding widens to ±AUD_ROLL inside aud.arm). The fold
@@ -193,7 +198,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   let frame: FoldFrame | null = null;
   function draw(){
     const c=A("#fold"); if(!c.width) return; const ctx=context2d(c);
-    frame=foldFrame({ view:V, size:{w:c.width,h:c.height}, drag:IX.drag, hoverEdge:IX.hoverEdge, head:PB.headC,
+    frame=foldFrame({ view:V, size:{w:c.width,h:c.height}, drag:IX.drag, hoverEdge:IX.hoverEdge, pickedEdge:EDIT?SEL.edge:null, head:PB.headC,
       band:PB.audRange&&{range:PB.audRange,core:PB.audCoreC,loop:PB.audLoop}, markers:PR.markers, cursor:PR.probIdx,
       selection:SEL.foldSel, layers:PF.layerOn, edit:EDIT,
       measure:(font,text)=>{ ctx.font=font; return ctx.measureText(text).width; } });
@@ -207,21 +212,21 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // edits-controller.ts.
   // Which edge is client/fold-frame.ts; how far and where to is client/trim-drag.ts.
   function clientContentX(e: MouseEvent){ const rect=A("#fold").getBoundingClientRect(); return (e.clientX-rect.left)+V.scrollX; }
-  /** px from the pointer to the edge it holds: T takes one from further off, and it must not jump */
-  let grabDx=0;
   function winDragMove(e: MouseEvent){ const d=IX.drag&&seated(V.segs,IX.drag); if(!d)return;
-    IX.drag={...d,previewSrc:dragSource(V,d,clientContentX(e)+grabDx,e.altKey)}; draw(); }   // ⌥ = free drag, no word snap
-  function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp); dropEdge(); }
-  function dropEdge(){ const held=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!held)return;
+    IX.drag={...d,previewSrc:dragSource(V,d,clientContentX(e),e.altKey)}; draw(); }   // ⌥ = free drag, no word snap
+  function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp); dropEdge(false); }
+  function dropEdge(play: boolean){ const held=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!held)return;
     foldClicks.released();   // let go past the edge's limit, the pointer is over another clip
     const d=seated(V.segs,held);
     if(!d){ showHint("that clip is no longer in the timeline",true); draw(); return; }
     const s=keptAt(V.segs,d.segIdx), orig=d.edge==="start"?s.sourceStart:s.sourceEnd;
-    if(Math.abs(d.previewSrc-orig)<0.02){ draw(); return; }   // negligible move = no-op
+    if(Math.abs(d.previewSrc-orig)<0.02){ exec("edge.pick",{tauId:d.tauId,edge:d.edge}); if(play) exec("play.toggle"); return; }   // a click: pick it
     if(atTrimFloor(s,d.edge,d.previewSrc)){ exec("edit.removeClip",{tauId:s.tauId}); return; }
+    SEL.edge={tauId:d.tauId,edge:d.edge};
+    const t=d.edge==="start"?s.outStart:outOf(layout.pieceIn(s),d.previewSrc);   // a start edge leaves its clip where it is
     // The trim COMMIT (optimistic/round-trip write) lives in edits-controller.ts — dispatch it
     // through the command table. orig rides along for the extended/trimmed message + direction.
-    exec("edit.trim",{tauId:d.tauId,edge:d.edge,toSrcTime:d.previewSrc,orig,speed:s.speed}); }
+    exec("edit.trim",{tauId:d.tauId,edge:d.edge,toSrcTime:d.previewSrc,orig,speed:s.speed,listen:{t,play}}); }
 
   // ── audition gutter (docs/audition-design.md Part 1, slice 4) — the thin ruler strip at
   // the top of the fold lane arms the audition range BY HAND: drag = new range, grab an
@@ -271,20 +276,11 @@ export function createFold(deps: FoldDeps): FoldWidget {
 
   /** Follow the pointer with `move` until the button comes up, then `up`. */
   function follow(move: (e: MouseEvent)=>void,up: ()=>void){ window.addEventListener("mousemove",move); window.addEventListener("mouseup",up); }
-  /** T: the nearest edge, from further off than a press reaches (widgets/key-drag.ts) */
-  const KEY_REACH=40;
-  function lift(e: MouseEvent){ if(!frame||!EDIT||SY.frozen) return false;
-    if(frame.view.pxps<WORD_MIN_PXPS){ showHint(TOO_FAR_OUT,true); return false; }
-    const {x,y}=at(e), h=trimEdgeAt(frame,x,y,KEY_REACH); if(!h){ showHint("no clip edge by the pointer",true); return false; }
-    const s=keptAt(V.segs,h.segIdx);
-    grabDx=layout.edgeX(V.layout,h.segIdx,h.edge)-clientContentX(e);
-    IX.drag={...h,tauId:s.tauId,previewSrc:h.edge==="start"?s.sourceStart:s.sourceEnd}; IX.hoverEdge=h; A("#fold").style.cursor="ew-resize"; draw(); return true; }
   const TOO_FAR_OUT="zoom in to edit here (⇧ scroll, or pinch)";
-  const keyEdge: EdgeLane={ canvas:"fold", lift, move:winDragMove, drop:dropEdge,
-    cancel(){ IX.drag=null; A("#fold").style.cursor=""; draw(); } };
 
   function press(e: MouseEvent){ if(!frame) return;
     const {x,y}=at(e), hit=foldHitAt(frame,x,y), startX=clientContentX(e), canEdit=EDIT&&!SY.frozen;
+    if(!inStrips(hit)&&hit.kind!=="trim") SEL.edge=null;
     if(e.shiftKey&&!inStrips(hit)){ if(!canEdit) return; e.preventDefault();
       if(frame.view.pxps<WORD_MIN_PXPS){ foldClicks.pressed(); showHint(TOO_FAR_OUT,true); return; }
       marquee.extend(e,{kind:"fold"},PB.headC,timeHeldAt(frame,x)); return; }
@@ -307,7 +303,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       case "selectionEdge": if(!canEdit) return; e.preventDefault();
         marquee.begin(e,{kind:"fold"},hit.fixed,true); return;
       case "trim": { if(!canEdit) return; e.preventDefault(); const {segIdx,edge,tauId}=hit;
-        grabDx=0; IX.drag={tauId,edge,segIdx,previewSrc:hit.at}; IX.hoverEdge={segIdx,edge}; follow(winDragMove,winDragUp); return; }
+        IX.drag={tauId,edge,segIdx,previewSrc:hit.at}; IX.hoverEdge={segIdx,edge}; follow(winDragMove,winDragUp); return; }
       // clip body: arm a marquee — becomes a selection after 4px of movement, else a plain click
       // (seek). Same zoom gate as the trim handles: further out it would not be drawn.
       case "clip": case "empty": if(!canEdit||frame.view.pxps<WORD_MIN_PXPS) return;
@@ -362,5 +358,5 @@ export function createFold(deps: FoldDeps): FoldWidget {
   };
   return { widget, draw, relayout, clampScroll, compToX, ensureVisible, jumpTo,
     segAtBiasAfter,
-    updateZoomLabel, frame: ()=>frame, keyEdge };
+    updateZoomLabel, frame: ()=>frame, dropEdge, showEdge };
 }

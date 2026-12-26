@@ -59,6 +59,7 @@ function baseTier(i: TierInput): Tier {
       return "fix";
     case "tau-filler":
     case "tau-suspect-seam":
+    case "tau-run-on":
       return "check";
     case "tau-suspect-sliver":
       // A piece of a pause (source in order, silence on every track, no track word) is info;

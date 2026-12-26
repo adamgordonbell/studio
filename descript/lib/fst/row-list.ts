@@ -104,7 +104,7 @@ const CHIP_LABEL: Record<string, string> = {
 };
 const SLIVER_TAG = { absorb: "⊂ absorb", delete: "✕ stub", keep: "○ keep", listen: "♪ listen" } as const;
 /** What each seam rule heard, as the row's tag. */
-const SEAM_TAG: Partial<Record<string, string>> = { "tau-cut-sound": "cut-sound", "tau-suspect-seam": "no-breath", "tau-tight-seam": "tight-turn" };
+const SEAM_TAG: Partial<Record<string, string>> = { "tau-cut-sound": "cut-sound", "tau-suspect-seam": "no-breath", "tau-run-on": "run-on", "tau-tight-seam": "tight-turn" };
 const ruleName = (rule: string): string => SEAM_TAG[rule] ?? (rule.startsWith("mark-") ? "question" : rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/, ""));
 
 export const chipLabel = (key: string): string => CHIP_LABEL[key] ?? ruleName(key);

@@ -33,6 +33,7 @@ import type { TauSuspectGapPayload } from "./rules/tau-suspect-gap.js";
 import type { TauSuspectSeamPayload } from "./rules/tau-suspect-seam.js";
 import type { TauSuspectSliverPayload } from "./rules/tau-suspect-sliver.js";
 import type { TauTextDriftPayload } from "./rules/tau-text-drift.js";
+import type { TauRunOnPayload } from "./rules/tau-run-on.js";
 import type { TauTightSeamPayload } from "./rules/tau-tight-seam.js";
 import type { TrackSyncPayload } from "./rules/track-sync.js";
 
@@ -56,6 +57,7 @@ export interface RulePayloads {
   "track-speaker-change-break": TrackSpeakerChangeBreakPayload;
   "tau-pertrack-source": TauPertrackSourcePayload;
   "tau-cut-sound": TauCutSoundPayload;
+  "tau-run-on": TauRunOnPayload;
   "tau-silence": TauSilencePayload;
   "tau-strike": TauStrikePayload;
   "tau-suspect-gap": TauSuspectGapPayload;

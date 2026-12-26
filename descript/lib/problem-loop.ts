@@ -122,7 +122,8 @@ export function planFix(rows: readonly IdRow[], policy: RowPolicy, clips: readon
   for (const row of rows) for (const r of reasons(row).filter(meant)) {
     if (r.resolved || r.ignored) continue;
     const s = suggest(r, policy);
-    if (s?.option["move-edge"] !== undefined && movesCompete(row)) plan.skip.push({ id: r.id, why: `no automatic fix: this cut has two different moves, and which sounds right is yours to hear: ${movesOf(row).map((m) => `${m.of.id} ${m.move.edge} ${m.move.why}`).join("; or ")}` });
+    if (s && r.rule === "tau-run-on") plan.skip.push({ id: r.id, why: `no automatic fix: how long to pause between two thoughts is yours to hear (${s.flag}: ${s.why})` });
+    else if (s?.option["move-edge"] !== undefined && movesCompete(row)) plan.skip.push({ id: r.id, why: `no automatic fix: this cut has two different moves, and which sounds right is yours to hear: ${movesOf(row).map((m) => `${m.of.id} ${m.move.edge} ${m.move.why}`).join("; or ")}` });
     else if (s && policy.spedClip === "refuse" && onSpedClip(r, clips)) plan.skip.push({ id: r.id, why: SPED_WHY });
     else if (s) plan.apply.push({ id: r.id, ...s });
     else {

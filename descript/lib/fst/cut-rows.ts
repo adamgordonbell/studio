@@ -1,10 +1,11 @@
 /**
  * cut-rows.ts — one row per cut, carrying every reason it is on the list.
  *
- * Three rules look at a place where two pieces of sound meet, each for its own defect:
+ * Four rules look at a place where two pieces of sound meet, each for its own defect:
  *
  *   tau-cut-sound      the edge lands on a sound
  *   tau-suspect-seam   one speaker is loud on both sides, with no breath between (the edges can be clean)
+ *   tau-run-on         one speaker ends a sentence and goes straight on with the next
  *   tau-tight-seam     two speakers' phrases touch in the sequence, and the cut catches the other's
  *
  * `/lint` answers with one row per finding: ids, dismissals, the log and what an edit cleared are all
@@ -20,7 +21,7 @@ import type { MoveEdgeOffer } from "../offer.js";
 import type { LintRow } from "./routes.js";
 import type { Tier } from "./tier.js";
 
-const ORDER: readonly string[] = ["tau-cut-sound", "tau-suspect-seam", "tau-tight-seam"];
+const ORDER: readonly string[] = ["tau-cut-sound", "tau-suspect-seam", "tau-run-on", "tau-tight-seam"];
 /** Is it about how a cut or a turn joins? */
 export const isSeamRule = (rule: string): boolean => ORDER.includes(rule);
 

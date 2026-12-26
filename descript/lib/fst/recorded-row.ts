@@ -79,6 +79,6 @@ export function reversingRow(
     : was.by === "respread" ? { by: "spread", plan: spreadRecordOf(was.plan, write.after) }
     : undefined));
   notePartings(write.pre, lanes, target.applied ?? []);
-  noteOwners(lanes, target.applied ?? []);
+  noteOwners(write.after, lanes, target.applied ?? []);
   return buildActionRow({ op, at: at.at, lanes, by, comp: lanes.find((l) => l.comp)?.comp ?? at.comp, sequence: at.sequence, mended: at.mended }, null, { reverts: target.id, via: at.via });
 }

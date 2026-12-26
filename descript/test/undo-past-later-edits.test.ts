@@ -143,3 +143,47 @@ describe("a clip deleted whole, taken back after a word in it was silenced", () 
     takenBackPast(deleted(0, 5), silence(0.1, 4.9));
   });
 });
+
+describe("audio given back to a composition, taken away again after a spread before it", () => {
+  it("a cut undone, and made again: the same audio goes (what now stood at its old time went)", () => {
+    const e = new Editing(plain()), undo = e.revert(e.write(cut(1.5, 3.2)));
+    e.write(spread(0.5, 1));
+    e.revert(undo);
+    same(e.p, alone(plain(), cut(1.5, 3.2), spread(0.5, 1)));
+  });
+  it("a trim outward", () => {
+    const short = alone(plain(), trim("cut-1", "end", 3)), e = new Editing(short), row = e.write(trim("cut-1", "end", 4));
+    e.write(spread(0.5, 1));
+    e.revert(row);
+    same(e.p, alone(short, spread(0.5, 1)));
+  });
+  it("a clip deleted, undone, and deleted again", () => {
+    const e = new Editing(plain()), undo = e.revert(e.write(deleted(0, 5)));
+    e.write(spread(0.5, 1));
+    e.revert(undo);
+    same(e.p, alone(plain(), deleted(0, 5), spread(0.5, 1)));
+  });
+});
+
+describe("a clip deleted whole, or a strike, taken back after a spread", () => {
+  it("a delete, the spread inside it, before it, and across its edge", () => {
+    for (const [a, b] of [[2, 3], [0.5, 1], [4.9, 6], [6, 7]]) takenBackPast(deleted(5, 10), spread(a, b));
+    takenBackPast(deleted(5, 10), spread(6, 7, "host"));
+    takenBackPast(deleted(5, 10), spread(4, 6, "host"));
+  });
+  it("an edge at the very place a silence went in at (a clip came back where it was, over the silence)", () => {
+    takenBackPast(deleted(15, 18), spread(14.9, 15));
+    takenBackPast(cut(1, 2), spread(0.9, 1));
+    takenBackPast(cut(1, 2), spread(0.9, 2));
+  });
+  it("and with the speaker silenced over its edges since", () => {
+    const e = new Editing(plain()), row = e.write(cut(1.1, 1.9));
+    e.write(silence(0.9, 2.1));
+    e.write(spread(0.3, 0.5));
+    e.revert(row);
+    same(e.p, alone(plain(), silence(0.9, 2.1), spread(0.3, 0.5)));
+  });
+  it("a strike", () => {
+    for (const [a, b] of [[0.3, 0.9], [2, 3], [0.9, 2], [2.9, 4]]) takenBackPast(strike("cut-1", 1.1, 3.1), spread(a, b));
+  });
+});

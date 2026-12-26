@@ -260,7 +260,8 @@ export function keptPiecesAfterCuts(
 
 /** Build the `replaceTau` that excises an interior span [s0,s1] from a composition clip,
  *  splitting it into its before/after halves and shortening the comp by exactly that span.
- *  This is the "remove this free-standing filler" edit; a span at an edge leaves one piece. */
+ *  This is the "remove this free-standing filler" edit; a span at an edge leaves one piece, and one that is
+ *  all there is of the clip (a "you know" cut off on both sides) takes the clip out, as a range delete does. */
 export function buildFillerCutEdit(project: ResolvedProject, spec: CutSpec): Edit[] {
   const rc = requireComposition(project.compositions, spec.comp);
   const taus = rc.composition.timeline.superTau.taus;
@@ -297,11 +298,7 @@ export function buildFillerCutEdit(project: ResolvedProject, spec: CutSpec): Edi
   if (!(s1 > s0)) throw new Error(`cut: empty span [${s0.toFixed(3)}, ${s1.toFixed(3)}]`);
   if (s1 - s0 < MIN_TRIM_DUR) throw new Error(`cut: span ${(s1 - s0).toFixed(3)}s < ${MIN_TRIM_DUR}s`);
 
-  const newTaus = keptPiecesAfterCuts(tau, [{ s0, s1 }]);
-  if (newTaus.length === 0) {
-    throw new Error(`cut: nothing left after excising [${s0.toFixed(3)}, ${s1.toFixed(3)}] from the clip`);
-  }
-  return [{ type: "replaceTau", tauId: tau.id, newTaus }];
+  return [{ type: "replaceTau", tauId: tau.id, newTaus: keptPiecesAfterCuts(tau, [{ s0, s1 }]) }];
 }
 
 /** Batched composition cut: excise MANY source spans from one composition in a single

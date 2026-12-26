@@ -72,6 +72,14 @@ describe("a heading, a card or a layer", () => {
 });
 
 describe("a composition's clip", () => {
+  it("that is all filler is taken out by the filler's cut, and comes back as itself (the cut was refused)", () => {
+    const p = on("plain"), t = clips(p)[1], a = must(t.audioSegment, "audio");
+    const all = (from: number, to: number) => op({ op: "cut", comp: "cut", tauId: t.id, refId: a.mediaRefId, s0: a.offset + from, s1: a.offset + a.duration - to });
+    for (const make of [all(0, 0), all(0.01, 0.015)]) {
+      const [, after] = backAndOn(p, make);
+      expect(clips(after).map((x) => x.id)).toEqual(clips(p).filter((x) => x !== t).map((x) => x.id));
+    }
+  });
   it("deleted whole, comes back as itself (the clip beside it grew over its time)", () => {
     const [p, after] = backAndOn(on("plain"), op({ op: "remove-taus", comp: "cut", tauIds: ["cut-2"] }));
     expect([clips(p).length, clips(after).length]).toEqual([4, 3]);

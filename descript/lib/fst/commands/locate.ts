@@ -138,7 +138,7 @@ const leavesAHair = ({ span: { from, to }, clips }: Play): boolean => isHair(fro
 function taking(project: ResolvedProject, comp: ResolvedComposition, plays: readonly Play[]): Edit[] {
   const [{ t0, span: { from, to }, clips }] = plays, [{ id, audioSegment: a }] = clips;
   const within = plays.length === 1 && clips.length === 1;
-  // a clip taken whole is a range deleted, which the cut refuses
+  // a clip taken whole is a range deleted
   if (within && a.duration - (to - from) >= MIN_TRIM_DUR) return buildFillerCutEdit(project, { op: "cut", comp: cname(comp), tauId: id, refId: a.mediaRefId, s0: from, s1: to });
   return buildCompRangeDeleteEdits(project, { comp: cname(comp), t0, t1: plays[plays.length - 1].t1 });
 }

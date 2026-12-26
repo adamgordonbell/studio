@@ -23,7 +23,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { CUT, FIXTURES, HOST, SEQ, clipsOf } from "./edit-table-fixtures.js";
-import { settled } from "./undo-harness.js";
+import { heard, playsTwice, settled } from "./undo-harness.js";
 
 type Write = (p: ResolvedProject) => Edit[];
 const op = (e: object): Write => (p) => buildFstEdits(p, e as FstEdit);
@@ -65,26 +65,8 @@ class Editing {
     return back;
   }
 }
-/** What the composition plays and says, and what each track does: flush pieces of one recording are one. */
-function heard(p: ResolvedProject): string[] {
-  return [clipsOf(p.doc), ...p.tracks.map((t) => t.scene.timeline.superTau.taus)].flatMap((taus) => {
-    const runs: { on: string; from: number; to: number; said: string }[] = [];
-    for (const { audioSegment: a, isBlocked, text } of taus) {
-      if (!a) continue;
-      const on = `${a.mediaRefId ?? "silence"}${isBlocked ? " struck" : ""}`, last = runs.at(-1), from = a.mediaRefId ? a.offset : 0;
-      if (last?.on === on && (!a.mediaRefId || Math.abs(last.to - from) < 1e-6)) [last.to, last.said] = [last.to + a.duration, last.said + text.string];
-      else runs.push({ on, from, to: from + a.duration, said: text.string });
-    }
-    return runs.map((r) => `${r.on} ${r.from.toFixed(3)}-${r.to.toFixed(3)} ${r.said.replace(/\s+/g, " ").trim()}`);
-  });
-}
 const plain = () => settled(resolveProject(FIXTURES.plain()));
-/** `plain`, whose composition goes on to play its second clip and then its first one again. */
-function twice(): ResolvedProject {
-  const doc = FIXTURES.plain(), clips = clipsOf(doc);
-  clips.push({ ...structuredClone(clips[1]), id: "cut-2-again" }, { ...structuredClone(clips[0]), id: "cut-1-again" });
-  return settled(resolveProject(doc));
-}
+const twice = () => settled(resolveProject(playsTwice()));
 const alone = (p: ResolvedProject, ...writes: Write[]) => writes.reduce((q, make) => applyEdits(q, make(q)), p);
 function same(now: ResolvedProject, was: ResolvedProject): void {
   expect(heard(now)).toEqual(heard(was));

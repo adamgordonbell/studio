@@ -94,13 +94,19 @@ function revertLanes(project: ResolvedProject, recorded: readonly AppliedLane[])
   // Re-project each source-anchored lane onto the CURRENT sequence before locating it,
   // so a length-changing edit (a spread) landing before it since it was recorded
   // doesn't strand its stored sequence coordinates. Clocks built once, only if needed.
-  let clocks: Clocks | null = null, lost = false;
+  let clocks: Clocks | null = null, lost = false, moved = false;
   const lanes = recorded.map((l) => {
     if (l.track !== undefined || l.kind === "silence" || (!l.src && !l.ends)) return l;
     const now = whereLaneIs(l, (clocks ??= sceneClocks(project)));
     if (!now) lost = true;
+    else if (now.bands.some((b, k) => Math.abs(b[0] - l.bands[k][0]) > SAME || Math.abs(b[1] - l.bands[k][1]) > SAME)) moved = true;
     return now ?? l;
   });
+  // A layer that went with the last clip comes back as it was recorded: with its own audio, that must still be there.
+  const layers = lanes.flatMap((l) => (l.track === undefined && l.kind === "cut" && l.wentWith?.pinScenes) || []).flatMap(({ was }) => was.timeline.superTau.taus.filter(isAudioTau));
+  if (layers.some(({ audioSegment: a, text }) => project.sequences.some((sq) => sq.mediaRef.id === a.mediaRefId) && (moved || saidNow(project, a.mediaRefId, a, text.string) !== text.string))) {
+    return { ok: false, reason: "a layer that went with it plays audio that later edits moved or silenced — use undo" };
+  }
   if (lost) return { ok: false, reason: "later edits changed the tracks right at its edge, so where it is now can't be told — use undo" };
 
   // PASS 1 — the flag lanes, resolved against the LIVE doc into per-tau requests. They run

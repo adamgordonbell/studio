@@ -18,6 +18,7 @@ import { reversingRow } from "../lib/fst/recorded-row.js";
 import { liveActions, newestRedoable, newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { rowsForWrite } from "../lib/fst/write-record.js";
+import { FIXTURES, clipsOf } from "./edit-table-fixtures.js";
 import { mulberry32 } from "./seeded-rng.js";
 import { trackById } from "../lib/id-types.js";
 import { isSpacer, spacerSpec } from "../lib/spacer.js";
@@ -25,7 +26,7 @@ import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { anchoredTauIds, contiguousRuns } from "../lib/merge-contiguous-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { isAudioTau, type AudioTau, type ResolvedProject, type Tau } from "../lib/types.js";
+import { isAudioTau, type AudioTau, type DescriptDocument, type ResolvedProject, type Tau } from "../lib/types.js";
 import { listMarkers, setMarkerTextEdits } from "../lib/markers.js";
 
 /** The document's bytes, but for the one flag every edit clears: `isAlignmentValid`,
@@ -39,6 +40,27 @@ export function parting(was: ResolvedProject, now: ResolvedProject): string | nu
   let i = 0;
   while (a[i] === b[i]) i++;
   return `at ${i}:\n  was ${a.slice(Math.max(0, i - 160), i + 120)}\n  now ${b.slice(Math.max(0, i - 160), i + 120)}`;
+}
+
+/** What the composition plays and says, and what each track does: flush pieces of one recording are one. */
+export function heard(p: ResolvedProject): string[] {
+  return [clipsOf(p.doc), ...p.tracks.map((t) => t.scene.timeline.superTau.taus)].flatMap((taus) => {
+    const runs: { on: string; from: number; to: number; said: string }[] = [];
+    for (const { audioSegment: a, isBlocked, text } of taus) {
+      if (!a) continue;
+      const on = `${a.mediaRefId ?? "silence"}${isBlocked ? " struck" : ""}`, last = runs.at(-1), from = a.mediaRefId ? a.offset : 0;
+      if (last?.on === on && (!a.mediaRefId || Math.abs(last.to - from) < 1e-6)) [last.to, last.said] = [last.to + a.duration, last.said + text.string];
+      else runs.push({ on, from, to: from + a.duration, said: text.string });
+    }
+    return runs.map((r) => `${r.on} ${r.from.toFixed(3)}-${r.to.toFixed(3)} ${r.said.replace(/\s+/g, " ").trim()}`);
+  });
+}
+
+/** `plain`, whose composition goes on to play its second clip and then its first one again. */
+export function playsTwice(): DescriptDocument {
+  const doc = FIXTURES.plain(), clips = clipsOf(doc);
+  clips.push({ ...structuredClone(clips[1]), id: "cut-2-again" }, { ...structuredClone(clips[0]), id: "cut-1-again" });
+  return doc;
 }
 
 // ─── writes ─────────────────────────────────────────────────────────────────

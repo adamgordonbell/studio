@@ -26,6 +26,7 @@ export const EXACT_TESTS = [
   // every kind of write undone and redone: small projects, then an episode (test/undo-harness.ts)
   "test/undo-exact.test.ts",
   "test/undo-exact-episode.test.ts",
+  "test/undo-past-later-exact.test.ts",
   // every case on the slice of ui-edit, a few on the whole episode (EPISODES, test/ui-edit-slice.ts)
   "test/silence-off-grid-undo.test.ts",
   "test/silence-preview.test.ts",

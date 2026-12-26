@@ -129,12 +129,14 @@ export interface ResolvedEntry extends ActionCommon {
   said?: string;
 }
 
-/** A logged finding's line as the lists show it: its time today in the composition being looked at,
- *  then what it said. Without a place there, or with nothing but the old message, as recorded. */
+/** A logged finding's line as the lists show it: that it is resolved, and by what, so that nothing which reads
+ *  `/lint` takes it for an open one; its time today in the composition being looked at; what it said. The time it
+ *  had when it was resolved is shown only where the row has nothing else, and is called that. */
 export function resolvedText(e: ResolvedEntry, now: CompT | null): string {
-  if (e.said !== undefined) return now === null ? e.message : findingText({ at: atComp(now), message: e.said });
+  const by = `resolved by ${e.op}`;
+  if (e.said !== undefined) return now === null ? `${by}, not in this composition now: ${e.said}` : `${by}: ${findingText({ at: atComp(now), message: e.said })}`;
   // an old tight-seam row starts with its sequence time and does not say so
-  return e.rule === "tau-tight-seam" ? `seq ${e.message}` : e.message;
+  return `${by}, time as it was then: ${e.rule === "tau-tight-seam" ? "seq " : ""}${e.message}`;
 }
 
 /** A manual op (trim, drag-redact, spread, range delete) — no finding attached.

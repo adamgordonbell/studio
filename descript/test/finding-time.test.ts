@@ -78,10 +78,10 @@ describe("entries stored when the message carried the time", () => {
 
   it("a resolved row shows its finding's time as it is now; an old one its text, its sequence time labelled", () => {
     const e = { rule: "tau-tight-seam", s0: 5716, s1: 5719, op: "spread", at: "" } as unknown as ResolvedEntry;
-    expect(resolvedText({ ...e, message: "seq 95:17: tight seam", said: "tight seam" }, asComp(37))).toBe("0:37: tight seam");
-    expect(resolvedText({ ...e, message: "seq 95:17: tight seam", said: "tight seam" }, null)).toBe("seq 95:17: tight seam");
-    expect(resolvedText({ ...e, message: "95:17: tight seam" }, asComp(37))).toBe("seq 95:17: tight seam");
-    expect(resolvedText({ ...e, rule: "tau-filler", message: '0:12: filler "um"' }, asComp(11))).toBe('0:12: filler "um"');
+    expect(resolvedText({ ...e, message: "seq 95:17: tight seam", said: "tight seam" }, asComp(37))).toBe("resolved by spread: 0:37: tight seam");
+    expect(resolvedText({ ...e, message: "seq 95:17: tight seam", said: "tight seam" }, null)).toBe("resolved by spread, not in this composition now: tight seam");
+    expect(resolvedText({ ...e, message: "95:17: tight seam" }, asComp(37))).toBe("resolved by spread, time as it was then: seq 95:17: tight seam");
+    expect(resolvedText({ ...e, rule: "tau-filler", message: '0:12: filler "um"' }, asComp(11))).toBe('resolved by spread, time as it was then: 0:12: filler "um"');
   });
 });
 

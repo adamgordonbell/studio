@@ -55,6 +55,9 @@
  * An id is five hex characters from the rule and where the row sits on its own track, so it
  * outlives a spread made earlier in the episode. `next` is the first open row.
  *
+ * Several ids take one option. An edge move, a cut, a trim, a mute or a cut's spread is made for all of them
+ * as one batch: saved together, one relint after the last, and each row its own run in History.
+ *
  * `resolve` and `fix` end in a receipt (lib/receipt.ts, cli/acting.ts): each row asked for, fixed or not
  * fixed (and as which row it is still there); the NEW rows the change made; what is heard differently;
  * what is to be carried into the episode's files; the command that undoes it. `--json` prints that as one
@@ -703,30 +706,36 @@ export async function main(): Promise<void> {
 type Listed = Awaited<ReturnType<typeof rows>>;
 type Filter = { rule?: string; tier?: string };
 
-/** Several rows, one option. */
-async function resolveSeveral(ids: string[], open: Listed, filter: Filter, options: Options<typeof FLAGS>): Promise<Did> {
-  // An edge move is planned in clip-and-recording terms and a cut's spread in sequence time:
-  // both can be read once, from this listing, and applied as a batch with one relint at the
-  // end. Spreads go last to first, so one never shifts a span still to come; a row within a
-  // few seconds of the spread just applied is held back (its span may have moved).
+/** The options that several rows take as one batch: saved together, with one relint after the last. Each names
+ *  its place by recording or by clip, which no other of them moves (a spread does: below). */
+const TOGETHER = ["move-edge", "cut", "trim", "mute"] as const;
+
+/** Several rows, one option. In a batch or not, each row is its own run in History, so any of them can be
+ *  taken back without the others. */
+async function resolveSeveral(asked: string[], open: Listed, filter: Filter, options: Options<typeof FLAGS>): Promise<Did> {
+  const ids = [...new Set(asked)];
   const notDone: string[] = [];
   const not = (id: string, why: string) => { notDone.push(`${id}: ${why}`); console.log(`${id}: NOT done: ${why}`); };
   // a move or a spread is the finding's own, so here each id stands for itself alone
   const picked = ids.map((id) => { const r = byIdIn(open.rows, id); return r && offering(r, options); });
-  const has = (r: FindingRow) => ("move-edge" in options ? !!r.moveEdge : !!r.spreadOut);
-  if ("move-edge" in options || (!!options.spread && picked.some((r) => r?.spreadOut))) {
-    const todo = picked.filter((r): r is IdRow => !!r && has(r));
+  // A cut's spread is in sequence time: read once too, but made last to first, so one never shifts a span
+  // still to come; a row within a few seconds of the spread just applied is held back (its span may have moved).
+  const spreads = !!options.spread && picked.some((r) => r?.spreadOut);
+  if (spreads || TOGETHER.some((o) => o in options)) {
+    const lacks = (r: FindingRow) => ("move-edge" in options ? !r.moveEdge && "no edge move on offer for this row" : spreads && !r.spreadOut && "no spread on offer for this row");
+    const todo: IdRow[] = [];
     for (const [k, id] of ids.entries()) {
-      if (!picked[k]) not(id, `${noRow(id, open.rows)}: not an open one`);
-      else if (!has(picked[k])) not(id, `no ${"move-edge" in options ? "edge move" : "spread"} on offer for this row`);
+      const r = picked[k], why = r ? lacks(r) : `${noRow(id, open.rows)}: not an open one`;
+      if (why) not(id, why);
+      else if (r) todo.push(r);
     }
-    if (options.spread) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
+    if (spreads) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
     const held: string[] = [];
     let floor = Infinity;
     const went = await inBatch(todo, async (r) => {
-      if (options.spread && r.spreadOut && r.spreadOut.s1 > floor - 3) return void held.push(r.id);
-      await resolve(r, open.comp, options.spread && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options);
-      if (options.spread && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
+      if (spreads && r.spreadOut && r.spreadOut.s1 > floor - 3) return void held.push(r.id);
+      await resolve(r, open.comp, spreads && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options);
+      if (spreads && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
     });
     for (const [i, { refused, lost }] of went.entries()) {
       if (refused !== undefined || lost !== undefined) not(todo[i].id, refused ?? `not saved: ${lost}`);

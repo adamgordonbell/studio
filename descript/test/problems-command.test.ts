@@ -57,6 +57,18 @@ describe("descript problems", () => {
   });
 });
 
+describe("several rows and one option", () => {
+  const filler = (srcStart: number, text: string) => ({ ...silence(srcStart), rule: "tau-filler", text, seqStart: srcStart, seqEnd: srcStart + 0.4, message: text });
+  it.each([["--cut", [filler(1, "um"), filler(5, "uh")], "/edit/cut"], ["--trim", [silence(1), silence(5)], "/edit/trim-silence"]] as const)("%s: each row its own write, once, all in one batch; what was refused is named", async (flag, issues, route) => {
+    const { doc } = { doc: FIXTURES.plain() }, comp = compOf(doc).name ?? "";
+    const server = { ...replies(), "/doc": { doc }, "/lint": { comp, issues, notRun: [] }, [route]: { ok: true, queued: true, ticket: "w1" } };
+    const [a, b] = ids((await fst.run("problems", ["list", "--comp", comp], server)).out);
+    const r = await fst.run("problems", ["resolve", a, b, a, "zzzzz", flag, "--project", "p1", "--comp", comp], server);
+    expect(r.sent.map((s) => [s.route, (s.body as { defer?: boolean }).defer])).toEqual([[route, true], [route, true]]);
+    expect(r).toMatchObject({ code: 3, out: expect.stringMatching(/zzzzz: NOT done: no row zzzzz/) as string });
+  });
+});
+
 describe("a stretch of tape the composition plays more than once", () => {
   /** the same cut sound in three clips, and a server that drops the row once its clip's edge has moved */
   it("each row asked for is the one resolved, whatever went before it", async () => {

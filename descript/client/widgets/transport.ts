@@ -46,7 +46,9 @@ import { isSourced, segRef } from "../../lib/fst/types.js";
 import { widenPoint, widenSpan, playFrom } from "../aud-policy.js";
 import { nextComp, nextPlay, nextSrc, scheduleClock, sounds, type Clock, type CompEffect, type Going, type PlayEvent } from "../transport-tick.js";
 import { realityWindow, mapWindowToRaw, type RealityWindow } from "../reality-schedule.js";
-import { pageWindowSlices, ensurePages } from "../reality-buffers.js";
+import { pageWindowSlices, ensurePages, PAGE_SEC, PAGE_BYTES } from "../reality-buffers.js";
+import { CAP_BYTES, openAudioStore, pageKey } from "../audio-store.js";
+import { fill, once as onceEach, windowsFrom, type LanePage } from "../audio-fill.js";
 import { renderScheduleWav } from "../reality-render.js";
 import { buildPreviewSchedule } from "../preview-schedule.js";
 import { PreviewPlayer, PreviewBufferCache, PLAY_LEAD_IN } from "../preview-player.js";
@@ -152,6 +154,30 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     active: { startHeadC: number; startCtx: number; dur: number } | null;
     lastPath: "client" | "element" | null;
   } = { mixer: null, active: null, lastPath: null };
+  /** The recordings' pages kept in the browser: opened on the first play, and filled from then on. */
+  const audioKey=(ref: string, lane: number, page: number)=>pageKey(V.refAssets[ref]?.[lane],page);
+  const openKept=()=>{ const s=openAudioStore();
+    return { ...s, key:(ref: string, lane: number, s0: number)=>audioKey(ref,lane,Math.floor(s0/PAGE_SEC)) }; };
+  type Kept=ReturnType<typeof openKept>;
+  let wantedOf: { segs: unknown; scenes: unknown; win: number; pages: LanePage[] } | null = null;
+  /** Every page the composition plays, the soonest needed first. */
+  function wanted(): LanePage[] {
+    const win=Math.floor(PB.headC/WIN);
+    if(wantedOf&&wantedOf.segs===V.segs&&wantedOf.scenes===V.refScenes&&wantedOf.win===win) return wantedOf.pages;
+    const pages=windowsFrom(PB.headC,V.total,WIN).flatMap((c)=>{ const { rw }=deriveWindow(c), ref=rw.eligible?rw.fetchSpans[0]?.ref:undefined;
+      if(!ref) return [];
+      return pageWindowSlices(ref,rw.windowSlices).pages.flatMap((page)=>Array.from({length:rw.trackCount},(_,lane)=>({ref,lane,page,key:audioKey(ref,lane,page)}))); })
+      .filter((p): p is LanePage=>p.key!==null);
+    wantedOf={ segs:V.segs, scenes:V.refScenes, win, pages:onceEach(pages) };
+    return wantedOf.pages; }
+  function showKept(done: number, of: number){ let el=A("#kept");
+    if(!el){ el=document.createElement("span"); el.id="kept"; el.style.cssText="color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums"; A("#time").after(el);
+      el.title="How much of this composition's audio is saved in this browser. What is saved plays with no connection, and stays for the next visit. It fills in the background after the first play. Edits still need a connection."; }
+    el.textContent=of?"\u2913 "+Math.floor(100*done/of)+"%":""; }
+  function fillFrom(cache: PreviewBufferCache, s: Kept): Promise<void> {
+    return fill({ wanted, holds:(k)=>s.holds(k), busy:()=>(PB.going!==null&&!PB.going.sounding)||PB.loadingNext, show:showKept,
+      fetch:(p)=>cache.bytes(p.ref,p.lane,p.page*PAGE_SEC,(p.page+1)*PAGE_SEC,true).then(()=>s.settled()),
+      wait:(ms)=>new Promise((r)=>{ setTimeout(r,ms); }), room:Math.floor(CAP_BYTES/PAGE_BYTES) }); }
   function rpEnsure(): Mixer | null {
     if (!rp.mixer) {
       const AC = win.AudioContext || win.webkitAudioContext;
@@ -162,7 +188,9 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       // PER WINDOW, and the next window's are fetched while this one plays (fetchAhead) — at
       // a smaller cap they evict the current window's own pages and every replay refetches. Correctness never depended on
       // the cap (returned AudioBuffers stay valid after eviction); this is hit-rate.
-      rp.mixer = { ctx, player: new PreviewPlayer(ctx), cache: new PreviewBufferCache(ctx, 16) };
+      const kept = openKept(), cache = new PreviewBufferCache(ctx, 16, undefined, kept);
+      rp.mixer = { ctx, player: new PreviewPlayer(ctx), cache };
+      kept.ready.then(() => fillFrom(cache, kept)).catch((e: unknown) => alog("fill.end", String(e)));   // playback does not need it
     }
     const { ctx } = rp.mixer;
     if (ctx.state === "suspended" && ctx.resume) void ctx.resume(); // best effort: resume only fails on a closed context

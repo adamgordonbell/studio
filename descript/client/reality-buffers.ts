@@ -26,8 +26,11 @@
 
 import type { TrackWindowSlices } from "./preview-schedule.js";
 import type { PreviewBufferCache } from "./preview-player.js";
+import { RENDER_SR } from "./reality-schedule.js";
 
 export const PAGE_SEC = 30;
+/** One lane of a page as the server sends it, unzipped: a WAV of 16-bit samples. */
+export const PAGE_BYTES = 44 + 2 * PAGE_SEC * RENDER_SR;
 
 const pageIdx = (t: number): number => Math.floor(t / PAGE_SEC);
 

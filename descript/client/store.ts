@@ -112,6 +112,8 @@ export interface ViewSlice {
   /** per-ref, per-lane track mediaRef ids — stable identity behind refTracks' display
    *  names; lane gestures freeze `refTrackIds[ref][lane]` and send it as trackMediaRefId */
   refTrackIds: Record<string, TrackRefId[]>;
+  /** per-ref, per-lane asset guid of the recording (client/audio-store.ts names its pages by it) */
+  refAssets: Record<string, (string | null)[]>;
   refClips: Record<string, [SeqT, SeqT][][]>;
   srcRef: string | null;
   /** per-ref, per-lane resolved scene segs (derive.ts refScenes) — the seq→raw mapping
@@ -361,7 +363,7 @@ function initialState(): ClientState {
       // Absent → round trip. A tripwire mismatch flips one to false for the session (B3).
       optimistic: { trim: true, cut: true, redact: true, restore: true, "delete-range": true, "silence-range": true, "remove-taus": true, undo: true, redo: true } },
     view: { comp: "", thr: 5, pxps: 32, scrollX: 0, totalPx: 0, total: asComp(0), collapse: true, projName: "",
-      srcNames: [], segs: [], sections: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
+      srcNames: [], segs: [], sections: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refAssets: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
     playback: { going: null, headC: asComp(0), winC0: null, winC1: null, loadingNext: false, follow: true, rate: 1,
       srcFocus: false, srcPxps: 32, srcCenter: asSeq(0), srcHead: asSeq(0), soloTrack: null, srcWinS0: null, srcWinS1: null, srcLoadingNext: false, spectroLane: -1,
       audRange: null, audCoreC: null, stopAtC: null, stoppedAtEnd: false, audLoop: false,

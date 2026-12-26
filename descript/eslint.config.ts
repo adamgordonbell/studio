@@ -363,6 +363,8 @@ export default tseslint.config(
       "cli/fst/session.ts", // the type of a merge warning
       "cli/fst-save-check.ts", // the save's own delta (lib/transport/fst-differ.ts), checked before it is sent
       "cli/fst-save-checker.ts", // the same delta, applied in the worker
+      "cli/fst/shadow.ts", // the change an edit made, sent to its worker
+      "cli/fst/shadow-asks.ts", // the same delta, applied there
       "cli/fst-backend.ts", // the one place fst-serve reaches Descript (load, commit, audio, head, list)
       "cli/export.ts", // official-API publish client (lib/transport/public-api.ts) — a transport, not a doc operation
     ],

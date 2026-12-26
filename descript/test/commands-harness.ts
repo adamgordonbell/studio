@@ -3,8 +3,8 @@
  * test/commands-replay.test.ts and test/commands-replay-exact.test.ts hold the replay of commands to
  * (lib/fst/commands/).
  *
- * The check shares no code with what it checks. What is heard is worked out here clip by clip, from the
- * document alone; so is which tape an edit changed, and with it which pairs of edits have nothing in common.
+ * The check shares no code with what it checks. What is heard is worked out clip by clip, from the document
+ * alone (lib/fst/commands/heard.ts, which nothing that replays reads); so is which tape an edit changed, and with it which pairs of edits have nothing in common.
  */
 import { FIXTURES, SEQ, clipsOf, type FixtureName } from "./edit-table-fixtures.js";
 import { mulberry32 } from "./seeded-rng.js";
@@ -14,6 +14,7 @@ import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { compPlaces, trackPlaces } from "../lib/coordinate-clock.js";
 import { capture } from "../lib/fst/commands/capture.js";
 import type { Command } from "../lib/fst/commands/command.js";
+import { NEAR, heardApart, heardIn, playing, whole, type Heard } from "../lib/fst/commands/heard.js";
 import { receive, replica, type Outcome, type Replica } from "../lib/fst/commands/log.js";
 import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
@@ -27,63 +28,7 @@ import { isAudioTau, type AudioTau, type DescriptDocument, type ResolvedProject,
 type Rnd = ReturnType<typeof mulberry32>;
 const pick = <T>(rnd: Rnd, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
 
-// ─── what is heard ──────────────────────────────────────────────────────────
-
-/** A piece of a recording, where it plays. */
-interface Piece { rec: string; at: number; from: number; to: number; speed: number }
-/** Each composition's and each track's pieces, by its id. */
-export type Heard = Map<string, Piece[]>;
-const NEAR = 1e-4;
-
-/** The clips that play in a list, each with its start. */
-function playing(taus: readonly Tau[], struckTakesTime: boolean): Piece[] {
-  let at = 0;
-  return taus.flatMap(({ audioSegment: a, isBlocked }) => {
-    const start = at, speed = a?.speed || 1;
-    if (!isBlocked || struckTakesTime) at += (a?.duration ?? 0) / speed;
-    return a?.mediaRefId && !isBlocked && (a.gain ?? 1) > 0 ? [{ rec: a.mediaRefId, at: start, from: a.offset, to: a.offset + a.duration, speed }] : [];
-  });
-}
-/** Pieces that go on one from the other are one, however the clips are split. */
-function whole(pieces: Piece[]): Piece[] {
-  const out: Piece[] = [];
-  for (const p of [...pieces].sort((a, b) => (a.rec < b.rec ? -1 : a.rec > b.rec ? 1 : a.at - b.at))) {
-    if (p.to - p.from < NEAR) continue;
-    const l = out.at(-1);
-    if (l && l.rec === p.rec && l.speed === p.speed && Math.abs(l.to - p.from) < NEAR && Math.abs(l.at + (l.to - l.from) / l.speed - p.at) < NEAR) l.to = p.to;
-    else out.push({ ...p });
-  }
-  return out;
-}
-export function heardIn(p: ResolvedProject): Heard {
-  const out: Heard = new Map();
-  const tracks = new Map(p.doc.sequenceScenes!.map((s) => [s.id as string, playing(s.timeline.superTau.taus, true)]));
-  for (const [id, pieces] of tracks) out.set(`track ${id}`, whole(pieces));
-  const scenesOf = new Map(p.doc.mediaLibrary.mediaRefs.flatMap((r) => (r.audio?.trackSceneIds ? [[r.id as string, r.audio.trackSceneIds as string[]] as const] : [])));
-  for (const c of p.doc.compositions) {
-    const pieces = playing(c.timeline.superTau.taus, false).flatMap((o): Piece[] => {
-      const scenes = scenesOf.get(o.rec);
-      return !scenes ? [o] : scenes.flatMap((id) => tracks.get(id)!.flatMap((i): Piece[] => {
-        const a = Math.max(o.from, i.at), b = Math.min(o.to, i.at + (i.to - i.from) / i.speed);
-        return b <= a ? [] : [{ rec: i.rec, at: o.at + (a - o.from) / o.speed, from: i.from + (a - i.at) * i.speed, to: i.from + (b - i.at) * i.speed, speed: o.speed * i.speed }];
-      }));
-    });
-    out.set(`comp ${c.id}`, whole(pieces));
-  }
-  return out;
-}
-/** Where two hearings part; null when a listener could not tell. */
-export function heardApart(a: Heard, b: Heard): string | null {
-  for (const [id, x] of a) {
-    const y = b.get(id) ?? [];
-    const said = (p: Piece | undefined) => (p ? `${p.rec} ${p.from.toFixed(4)}-${p.to.toFixed(4)} at ${p.at.toFixed(4)}` : "nothing");
-    for (let i = 0; i < Math.max(x.length, y.length); i++) {
-      const [p, q] = [x[i], y[i]];
-      if (!p || !q || p.rec !== q.rec || p.speed !== q.speed || [p.at - q.at, p.from - q.from, p.to - q.to].some((d) => Math.abs(d) > NEAR)) return `${id}: ${said(p)} / ${said(q)}`;
-    }
-  }
-  return null;
-}
+// ─── which tape an edit changed ─────────────────────────────────────────────
 
 /** The tape that is played more, or less, in `b` than in `a`: `[home, recording, from, to, by how many]`. */
 type Change = [home: string, rec: string, from: number, to: number, by: number];

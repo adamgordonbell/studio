@@ -109,6 +109,9 @@ CLAUDE.local.md
 # undo/redo handoff between fst-serve runs (lib-less; cli/fst-serve.ts)
 .fst-session/
 
+# what the shadow of the edits came to (cli/fst/shadow.ts)
+.fst-shadow/
+
 # acknowledged server-merge alarms (FST banner dismiss / lib/fst/merge-acks.ts)
 .fst-acks/
 .claude/worktrees/

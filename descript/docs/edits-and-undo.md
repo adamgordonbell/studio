@@ -100,3 +100,19 @@ Refused, with the reason:
 - deleting a composition: its row does not hold the composition, since the log is written whole at every
   edit and would carry it each time;
 - a cut that shortens a track, and a silence in a composition: no command makes either.
+
+## Edits as commands, and their shadow
+
+An edit as asked for names a clip or a time, which holds for one version of the document. A **command**
+(`lib/fst/commands/`) names the recorded audio instead, so it can be made on a newer version. Nothing is
+saved by way of commands yet. `descript fst --shadow` tries them on real work: once an edit is made,
+answered and recorded, a worker thread makes it again as a command on a copy and compares what is heard and
+said (`cli/fst/shadow.ts`). Each edit leaves a line in `.fst-shadow/<project>.jsonl`:
+
+| `is` | |
+|---|---|
+| `same` | the command came to the same |
+| `different` | it was made, and something else is heard: `where` |
+| `conflict` | the edit was made and its command would not have been: `why` |
+| `no command` | an edit commands do not cover yet, such as a spread, or the undo of one |
+| `failed`, `left out` | the shadow broke on it, or had too many waiting |

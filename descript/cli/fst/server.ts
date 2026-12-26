@@ -18,8 +18,10 @@ import { boot, firstThatLoads, type Load } from "./boot.js";
 import { watchCode } from "./code-watch.js";
 import { readLastOpen } from "./last-open.js";
 import { headNumbers, openSession } from "./session.js";
+import { watcher } from "./shadow.js";
 import { trimAudioCache } from "../../lib/audio-cache-dir.js";
 import { expandSourceFiles } from "../../lib/audio/resolve-energy.js";
+import { fstStateDir } from "../../lib/fst/state-dir.js";
 import { parseProjectId } from "../../lib/transport/transport.js";
 import { buildClient } from "../../scripts/build-client.js";
 import { EXIT } from "../exit.js";
@@ -53,6 +55,8 @@ export interface ServeOptions {
   returnGate?: boolean;
   /** the return gate compares even when the log gives no cause to */
   fullGate?: boolean;
+  /** watch the edits as commands (cli/fst/shadow.ts) */
+  shadow?: boolean;
 }
 
 /** descript/ */
@@ -88,6 +92,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
     lintCache: !offline && opts.lintCache !== false,
     returnGate: opts.returnGate,
     fullGate: opts.fullGate,
+    shadow: opts.shadow ? watcher() : null,
     exit: (code) => {
       server.close();
       process.exit(code);
@@ -117,6 +122,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
         : `   read-only (pass --allow-write to enable inline trim / redact editing)`,
     );
     console.log(`   code changes: apply at the next idle moment, or now with \`curl -X POST ${u}restart\` (never under an in-flight edit)`);
+    if (opts.shadow) console.log(`   shadow: each edit is made again as a command on a copy; what came of it is in ${fstStateDir("shadow")}`);
     trimCache();
     if (!isRestart(port) && opts.open !== false) {
       try {

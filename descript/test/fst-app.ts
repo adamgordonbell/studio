@@ -11,7 +11,7 @@ import type http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
-import type { App } from "../cli/fst/app.js";
+import type { App, AppOptions } from "../cli/fst/app.js";
 import type { Injection, LocalBackend } from "../cli/fst-backend.js";
 import type { Api, ApiReply } from "./fst-e2e-helpers.js";
 
@@ -34,7 +34,7 @@ export interface TestApp extends Api {
   close(): void;
 }
 
-export async function fstApp(fixture: string, comp: string): Promise<TestApp> {
+export async function fstApp(fixture: string, comp: string, o: Partial<AppOptions> = {}): Promise<TestApp> {
   const { AUDIO_CACHE_DIR } = await import("../lib/audio-cache-dir.js");
   if (AUDIO_CACHE_DIR !== process.env.STUDIO_AUDIO_CACHE) throw new Error("import fst-app.ts first: the audio cache is the live one");
   const { createApp } = await import("../cli/fst/app.js");
@@ -53,6 +53,7 @@ export async function fstApp(fixture: string, comp: string): Promise<TestApp> {
     exit: (code) => {
       throw new Error(`the server exits (${code})`);
     },
+    ...o,
   });
   const get: Api["get"] = (url) => ask(app, "GET", url);
   const post: Api["post"] = (url, o) => ask(app, "POST", url, o?.data);

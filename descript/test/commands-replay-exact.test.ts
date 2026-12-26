@@ -5,9 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { takeBack } from "../lib/fst/commands/capture.js";
+import { heardApart, heardIn } from "../lib/fst/commands/heard.js";
 import { receive } from "../lib/fst/commands/log.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { besideASpread, conflicts, heardApart, heardIn, pair, play, session, shuffled, smallProjects, tally, type Tally } from "./commands-harness.js";
+import { besideASpread, conflicts, pair, play, session, shuffled, smallProjects, tally, type Tally } from "./commands-harness.js";
 import { mulberry32 } from "./seeded-rng.js";
 import { tick } from "./tick.js";
 import { sliceEdit } from "./ui-edit-slice.js";

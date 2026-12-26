@@ -14,6 +14,7 @@ import type { Broadcast } from "./tabs.js";
 import { SaveFailed, type Cursor, type Said, type Saver, type ToSave } from "./saver.js";
 import type { LintPlane } from "./lint-plane.js";
 import type { Place, Session, View } from "./session.js";
+import type { Watcher } from "./shadow.js";
 import { availOf } from "../../lib/fst/avail.js";
 import { didOf } from "../../lib/fst/did.js";
 import { addIgnore, readIgnores, type IgnoreEntry } from "../../lib/fst/ignores.js";
@@ -118,6 +119,8 @@ export class WritePipeline {
       /** someone else has changed the project in Descript (cli/fst/head-watch.ts) */
       diverged: () => boolean;
       onStaleBase: () => void;
+      /** told of each edit once it is made, answered and recorded (cli/fst/shadow.ts) */
+      watcher?: Pick<Watcher, "saw"> | null;
     },
   ) {
     this.open = opening(first);
@@ -283,8 +286,9 @@ export class WritePipeline {
       void (async () => {
         await at.turn.ready;
         const t0 = Date.now();
+        let made: Made | undefined;
         try {
-          const made = await this.make(w, at);
+          made = await this.make(w, at);
           const t1 = Date.now();
           answer(made.outcome);
           await this.after(w, made);
@@ -292,8 +296,23 @@ export class WritePipeline {
         } finally {
           at.turn.leave();
         }
+        this.show(w, made);
       })();
     });
+  }
+
+  /** The edit is over, and the next one has its turn: nothing that goes wrong here is the edit's. */
+  private show({ request }: WriteOrder, { op, view, write, rev, outcome }: Made): void {
+    if (!this.o.watcher || !write || !rev || rev.lost) return;
+    try {
+      this.o.watcher.saw({
+        request, op, projectId: view.session.projectId, seq: outcome.seq, at: write.at, rows: rev.rows,
+        pre: write.pre.doc, after: write.after.doc,
+        ...(view.scope ? { scope: view.scope } : {}), ...(write.reversed?.id === undefined ? {} : { reverses: write.reversed.id }),
+      });
+    } catch (err) {
+      console.error(`[shadow] ${op}:`, err);
+    }
   }
 
   /** Plan it, apply it, and queue its save. Everything that takes a wait is waited for first; from there to

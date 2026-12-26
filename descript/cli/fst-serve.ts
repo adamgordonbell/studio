@@ -6,7 +6,10 @@
  * Usage:
  *   descript fst [<project>] [--comp <name>] [--port <n>] [--source <wav,wav>] [--labels-dir <dir>]
  *     [--allow-write] [--no-open] [--no-resume] [--no-client-build] [--offline <fixture>] [--state-dir <dir>]
- *     [--no-lint-cache] [--no-return-gate] [--full]
+ *     [--no-lint-cache] [--no-return-gate] [--full] [--shadow]
+ *
+ * `--shadow` makes each edit again as a command on a copy, and logs where that does not come to the same
+ * (cli/fst/shadow.ts); it changes nothing that is saved.
  *
  * `--source` takes one list, separated by commas. With no project it opens the one open last. The port is --port, else $FST_PORT, else 8772.
  *
@@ -22,7 +25,7 @@ const { positional, options } = commandFlags(
   "fst",
   {
     values: ["comp", "port"], reads: ["labels-dir", "offline"], writes: ["state-dir"], readLists: ["source"],
-    booleans: ["allow-write", "no-open", "no-resume", "no-client-build", "no-lint-cache", ...GATE_FLAGS],
+    booleans: ["allow-write", "no-open", "no-resume", "no-client-build", "no-lint-cache", "shadow", ...GATE_FLAGS],
   },
   argv,
 );
@@ -51,6 +54,7 @@ startServer({
   lintCache: !("no-lint-cache" in options),
   returnGate: !("no-return-gate" in options),
   fullGate: "full" in options,
+  shadow: "shadow" in options,
 }).catch((err: Error) => {
   console.error(`Fatal: ${err.message}`);
   process.exit(EXIT.error);

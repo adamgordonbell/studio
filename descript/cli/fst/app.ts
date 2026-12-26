@@ -32,6 +32,7 @@ import { router } from "./router.js";
 import { saver } from "./saver.js";
 import { mountOf, serverRoutes, type ServerDeps } from "./server-routes.js";
 import { elsewhere, type Opened, type Session } from "./session.js";
+import type { Watcher } from "./shadow.js";
 import { tabs, type Tabs } from "./tabs.js";
 import { testRoutes } from "./test-routes.js";
 import { WritePipeline } from "./write-pipeline.js";
@@ -64,6 +65,8 @@ export interface AppOptions {
   lintCache?: boolean;
   returnGate?: boolean;
   fullGate?: boolean;
+  /** make each edit again as a command on a copy, and log where that does not come to the same */
+  shadow?: Watcher | null;
 }
 
 export interface App {
@@ -106,6 +109,7 @@ export async function createApp(o: AppOptions): Promise<App> {
     watched: () => pages.count() > 0,
     diverged: () => watch.diverged(),
     onStaleBase: () => watch.proven(),
+    watcher: o.shadow,
   });
   const watch = headWatch({
     known: () => ({ opening: pipeline.session, projectId: pipeline.session.projectId, headRef: pipeline.saved.headRef, inflight: pipeline.inflight, pending: pipeline.pending }),
@@ -134,7 +138,10 @@ export async function createApp(o: AppOptions): Promise<App> {
     watch.opened();
     const damage = damageNotice(s.shown.view.project, s.projectId);
     if (damage) console.warn([`   ⚠ ${damage.message}`, ...(damage.repair ? [`press Repair in the editor, or run ${repairCommand(s.projectId)}`] : []), ...(damage.why?.split("\n") ?? [])].join("\n     "));
-    if (allowWrite) void check.open(s.doc); // the first save waits for it, a load does not
+    if (allowWrite) {
+      void check.open(s.doc); // the first save waits for it, a load does not
+      o.shadow?.opened(s.doc);
+    }
     if (o.returnGate === false) return;
     await gateOnLoad(s, {
       backend,
@@ -206,6 +213,7 @@ export async function createApp(o: AppOptions): Promise<App> {
     close: () => {
       for (const t of timers.splice(0)) clearInterval(t);
       check.drop("the server is closing");
+      o.shadow?.close();
     },
   };
 }

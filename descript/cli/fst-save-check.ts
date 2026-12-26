@@ -13,13 +13,10 @@
  *
  * What the document had when it was opened counts as old: the gate says which of those stop a save too.
  */
-import { fileURLToPath } from "node:url";
-import path from "node:path";
-import { Worker } from "node:worker_threads";
-import { build } from "esbuild";
 import type { Refusal, SaveGateOptions } from "../lib/save-gate.js";
 import { diff, type Delta } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { bundledWorker, type Start, type WorkerPort } from "./bundled-worker.js";
 
 /** `doc`: the project as opened, whose problems are the known ones. `delta`: the change from the
  *  last document sent, checked or not. */
@@ -28,11 +25,8 @@ export type CheckRequest = { doc: DescriptDocument } | { id: number; delta: Delt
 export type CheckReply = { id: number; problems: Refusal[] } | { error: string };
 
 /** A running worker, as SaveCheck sees one. */
-export interface CheckWorker {
-  post(m: CheckRequest): void;
-  stop(): void;
-}
-export type StartWorker = (on: { reply: (r: CheckReply) => void; gone: (why: string) => void }) => Promise<CheckWorker>;
+export type CheckWorker = WorkerPort<CheckRequest>;
+export type StartWorker = Start<CheckRequest, CheckReply>;
 
 /** What a check found. `delta` is `diff(from, the document checked)`. */
 export interface Verdict {
@@ -148,38 +142,4 @@ export class SaveCheck {
   }
 }
 
-let bundle: Promise<string> | undefined;
-/** The worker's code, bundled once per process: a worker started again later runs the code this
- *  server started with, whatever has been saved in lib/ since. */
-const workerCode = (): Promise<string> =>
-  (bundle ??= build({
-    entryPoints: [path.join(path.dirname(fileURLToPath(import.meta.url)), "fst-save-check-worker.ts")],
-    bundle: true,
-    format: "cjs",
-    platform: "node",
-    write: false,
-    // what the rules import works out the folder it is in as it loads; the gate reads no file
-    define: { "import.meta.url": JSON.stringify(import.meta.url) },
-    logLevel: "silent",
-  }).then((r) => r.outputFiles[0].text));
-
-export const startWorker: StartWorker = async (on) => {
-  const w = new Worker(await workerCode(), { eval: true, execArgv: [] });
-  let stopped = false;
-  const gone = (why: string): void => {
-    if (!stopped) on.gone(why);
-    stopped = true;
-  };
-  w.on("message", (r: CheckReply) => {
-    if (!stopped) on.reply(r);
-  });
-  w.on("error", (e: Error) => gone(`the worker failed: ${e.message}`));
-  w.on("exit", (code) => gone(`the worker exited (${code})`));
-  return {
-    post: (m) => w.postMessage(m),
-    stop: () => {
-      stopped = true;
-      void w.terminate();
-    },
-  };
-};
+export const startWorker: StartWorker = bundledWorker<CheckRequest, CheckReply>("fst-save-check-worker.ts");

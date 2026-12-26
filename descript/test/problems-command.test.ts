@@ -40,6 +40,14 @@ describe("descript problems", () => {
     };
     expect([await listed("silence"), await listed("gap"), await listed("filler")]).toEqual([[2, true, false], [1, true, false], [0, false, true]]);
   });
+  it("list --json is one value: the open rows, or with --all each with its state; a verb that prints a page refuses it", async () => {
+    const done = { ...silence(5), resolved: true, resolvedOp: "trim", message: "resolved by trim: 0:05: pause", said: "pause" };
+    const answers = { ...replies(), "/lint": { comp: "c", issues: [silence(1), done], notRun: ["not run: tau-silence: x"] } };
+    const listed = async (...more: string[]) => JSON.parse((await fst.run("problems", ["list", "--json", "--comp", "c", ...more], answers)).out.replace(/^project .*\n/, "")) as { rows: { id: string; state: string; srcStart: number; kind: string }[]; notRun: string[]; comp: string };
+    expect(await listed()).toMatchObject({ comp: "c", notRun: ["not run: tau-silence: x"], rows: [{ id: expect.stringMatching(/^[0-9a-f]{5}$/) as string, state: "open", kind: "silence", srcStart: 1 }] });
+    expect((await listed("--all")).rows.map((r) => r.state)).toEqual(["open", "resolved"]);
+    expect(await problems(["next", "--json", "--comp", "c"])).toMatchObject({ code: 2, out: expect.stringMatching(/--json goes with list, resolve and fix/) as string });
+  });
   it("the same as a program: exit 2, and the reason on stderr", async () => {
     fst.answer(replies());
     expect(await COMMANDS.start("problems", ["list", "--tier", "urgent"], fst.env())).toMatchObject({ code: 2, stderr: expect.stringMatching(/--tier is one of/) as string });

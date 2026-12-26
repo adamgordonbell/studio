@@ -64,7 +64,8 @@
  * `resolve` and `fix` end in a receipt (lib/receipt.ts, cli/acting.ts): each row asked for, fixed or not
  * fixed (and as which row it is still there); the NEW rows the change made; what is heard differently;
  * what is to be carried into the episode's files; the command that undoes it. `--json` prints that as one
- * value (`fix --list` too: the commands it would run). `--if-head <head>` (the `after` of the last receipt)
+ * value (`fix --list` too: the commands it would run). `list --json` is the rows: `state` says which are open,
+ * resolved or ignored (without `--all`, only open ones), `also` holds the other findings at the same cut. `--if-head <head>` (the `after` of the last receipt)
  * refuses when the project has moved since. An ignore is no edit: `--unignore` takes it back.
  * Exit codes: cli/exit.ts (3: some of the rows were done and some not).
  */
@@ -74,7 +75,7 @@ import { pieceIn } from "../lib/fst/layout.js";
 import { srcOf } from "../lib/coordinate-clock.js";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { commandFlags, type Options } from "./flags.js";
+import { asJson, commandFlags, type Options } from "./flags.js";
 import { asComp, asSeq, refAsSeq } from "../lib/clock-types.js";
 import { seqSpan, type SeqSpan } from "../lib/lint/finding-span.js";
 import type { FindingRow } from "../lib/fst/routes.js";
@@ -142,6 +143,13 @@ const byIdIn = (list: readonly IdRow[], id: string): IdRow | undefined => {
   return row && headed(row, (x) => x.id === id);
 };
 
+
+/** A row of `list --json`: what the text line says, then the finding as the server gives it, with the offers it has.
+ *  `also`: the other findings at the same cut. `state`: open, resolved or ignored. */
+const asListed = (r: IdRow) => {
+  const of = (x: IdRow) => ({ ...x, kind: short(x), said: saidOf(x) });
+  return { ...of(r), tier: r.tier ?? "check", time: rowAt(r), state: r.resolved ? "resolved" : r.ignored ? "ignored" : "open", also: reasons(r).slice(1).map(of) };
+};
 
 function printList(comp: string, list: IdRow[], notRun: readonly string[]): void {
   console.log(`${list.length} row(s) in "${comp}"`);
@@ -637,13 +645,15 @@ export async function main(): Promise<void> {
   const filter = { rule: options.rule, tier: options.tier };
   const writes = verb === "resolve" || (verb === "fix" && !("list" in options));
   if (!writes && options["if-head"]) throw new Error("--if-head goes with a write: this only reads");
+  if (asJson() && !writes && verb !== "list" && verb !== "fix") throw new Error(`--json goes with list, resolve and fix: ${verb} prints a page to read`);
   const spot = verb === "show" && options.at !== undefined;
   await onProject("problems", options, { doing: verb === "fix" && !writes ? "fix --list" : verb, comp: !spot });
   const comp = options.comp ?? ""; // none only for a spot
   const listCmd = editorLine("problems", { more: ["list"], flags: { comp } });
   if (verb === "list") {
     const l = await rows(comp, { ...filter, all: "all" in options });
-    printList(l.comp, l.rows, l.notRun);
+    if (asJson()) console.log(JSON.stringify({ project: theProject(), comp: l.comp, rows: l.rows.map(asListed), notRun: l.notRun }, null, 2));
+    else printList(l.comp, l.rows, l.notRun);
     return;
   }
   if (verb === "show" && options.at) {

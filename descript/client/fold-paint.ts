@@ -203,6 +203,7 @@ export function paintFold(ctx: Ctx2D, f: FoldFrame, ink: FoldInk): void {
   const { w, h } = f, gain = gainOf(f, ink.tiles);
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = "#10131a"; ctx.fillRect(0, 0, w, RB);
+  for (const { x, w: sw, shade } of f.names) if (shade) { ctx.fillStyle = "#1c2333"; ctx.fillRect(x, RB, sw, h - RB); }
   for (const c of f.clips) paintClip(ctx, f, c, ink, gain);
   paintRuler(ctx, f);
   if (f.band) paintBand(ctx, f.band, h);

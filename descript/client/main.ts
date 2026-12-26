@@ -286,6 +286,8 @@ setInterval(()=>{ if(PB.going){ lastActivityPing=0; pingActivity(); } },ACTIVITY
 const LAYERS=[
   {id:"f_words",   lane:"fold",label:"words",            def:1,sw:"#aeb6c4",desc:"transcript word text under the wave (anchored at the raw alignment start)"},
   {id:"f_lints",   lane:"fold",label:"lint marks",       def:1,sw:"#8fb6ff",desc:"one tick per VISIBLE lint finding in the ruler strip — the panel's filters decide which; capped stalk = error, click to select the row"},
+  {id:"f_secnames",lane:"fold",label:"section names",    def:1,sw:"#d5dae5",desc:"each section's heading and length over the wave, from too far out to edit; click one to go into it"},
+  {id:"f_secshade",lane:"fold",label:"section shading",  def:1,sw:"#2b3343",desc:"every other section on a lighter ground, from too far out to edit, so their sizes show"},
   {id:"f_wordlines",lane:"fold",label:"0 \u00b7 raw bound",def:0,sw:"rgba(255,255,255,0.5)",desc:"the RAW alignment edge (transcript word start), what comes IN"},
   {id:"f_raw",     lane:"fold",label:"raw clip edge",    def:0,sw:"#ff5cf0",desc:"each CLIP's pre-snap edge (first/last word's raw edge) + the band snap/carry moved it"},
   {id:"s_words",   lane:"src", label:"words",            def:1,sw:"#aeb6c4",desc:"every word of each track, incl. cut material (raw alignment start): its text where it fits, else a tick, else a count (+7) \u2014 hover for the words. Plain = in the sequence \u00b7 \u2702 = cut by a clip edge \u00b7 blue, dashed or hollow = on the track, not in the sequence \u00b7 orange, struck through or \u2715 = under a silence"},

@@ -43,7 +43,7 @@ describe("the lane", () => {
   const frame = (pxps: number, o: Partial<FoldInputs> = {}, scrollX = 0) => {
     const opts = { pxps, collapse: true };
     return foldFrame({ view: { segs, ...layoutSegments(segs, opts), words: [], refClips: {}, scrollX, sel: -1, pick: null, ...opts }, size: { w: 2400, h: 520 },
-      drag: null, hoverEdge: null, head: asComp(400), band: null, markers: [], cursor: -1, selection: null, sections, layers: {}, edit: true, measure: (_f, t) => width(t), ...o });
+      drag: null, hoverEdge: null, head: asComp(400), band: null, markers: [], cursor: -1, selection: null, sections, layers: { f_secnames: true, f_secshade: true }, edit: true, measure: (_f, t) => width(t), ...o });
   };
   it("the furthest out shows all of it", () => {
     expect(fitPxps(segs, true, 1200)).toBeCloseTo(1, 3);
@@ -60,6 +60,13 @@ describe("the lane", () => {
   });
   it("close enough to edit, the lane has no names on it", () => {
     expect(frame(14).names).toEqual([]);
+  });
+  it("names and shading are switched apart; every other section is shaded, whatever its size", () => {
+    const at = (layers: Record<string, boolean>) => frame(1, { layers }).names.map((n) => [n.shade, n.lines.length > 0]);
+    expect(at({ f_secshade: true })).toEqual([[true, false], [false, false], [true, false]]);
+    expect(at({ f_secnames: true })).toEqual([[false, true], [false, true], [false, false]]);
+    expect(at({})).toEqual([]);
+    expect(foldHitAt(frame(1, { layers: { f_secshade: true } }), 700, RB + 20).kind, "no name there to press").toBe("clip");
   });
   it("the overview has every section at every zoom, with the lints off too, and says which is pressed", () => {
     for (const pxps of [1, 100]) {

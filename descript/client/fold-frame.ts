@@ -76,7 +76,7 @@ export interface FoldInputs {
 }
 
 /** A section over the lane (canvas px): its name in a box, how long it is under it. */
-export interface SectionPaint { i: number; x: number; w: number; lines: string[]; long: string; box: { x: number; y: number; w: number; h: number } }
+export interface SectionPaint { i: number; x: number; w: number; /** on the lighter ground */ shade: boolean; lines: string[]; long: string; box: { x: number; y: number; w: number; h: number } }
 /** the height of a line of a section's name, and the room beside it */
 export const NAME_LINE = 28;
 export const NAME_PAD = 9;
@@ -285,16 +285,16 @@ function namedFlags(flags: readonly Flag[], measure: Measure): FlagPaint[] {
 
 /** What is on screen from too far out to edit is which section is where. A name stays in view while any
  *  of its section does, and wraps, then is cut, to the room there. */
-function sectionNames(v: FoldCamera, sections: readonly Section[], { w: width, h }: FoldInputs["size"], canvasX: (px: number) => number, measure: Measure): SectionPaint[] {
+function sectionNames(v: FoldCamera, sections: readonly Section[], { size: { w: width, h }, layers, measure }: FoldInputs, canvasX: (px: number) => number): SectionPaint[] {
   const most = Math.max(1, Math.min(4, Math.floor((h - RB) / NAME_LINE) - 2)), edges = [...sections.map((s) => compToXClamped(v, s.t0)), v.totalPx].map(canvasX);
   return sections.flatMap(({ text, t0, t1 }, i) => {
     const x = edges[i], x1 = edges[i + 1], a = Math.max(0, x), b = Math.min(width, x1), room = b - a - 2 * NAME_PAD;
     if (x1 <= 0 || x >= width || x1 <= x) return [];
     const whole = x >= -1 && x1 <= width + 1, wide = (font: string) => (s: string) => measure(font, s);
-    const lines = room >= (whole ? 60 : 160) ? wrapText(text, room, most, wide(FOLD_FONT.section)) : [];
+    const lines = layers.f_secnames && room >= (whole ? 60 : 160) ? wrapText(text, room, most, wide(FOLD_FONT.section)) : [];
     const long = lines.length ? ellipsize(fmtR(t1 - t0), room, wide(FOLD_FONT.ruler)) : "";
     const w = Math.max(...lines.map(wide(FOLD_FONT.section)), wide(FOLD_FONT.ruler)(long), 0) + 2 * NAME_PAD;
-    return [{ i, x, w: x1 - x, lines, long, box: { x: a, y: RB + 4, w, h: (lines.length + 1) * NAME_LINE + 8 } }];
+    return [{ i, x, w: x1 - x, shade: !!layers.f_secshade && i % 2 === 0, lines, long, box: { x: a, y: RB + 4, w, h: (lines.length + 1) * NAME_LINE + 8 } }];
   });
 }
 
@@ -366,7 +366,7 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
     cursorX: under ? flagX(under.t) : null,
     overview: lints || sections.length ? overviewStrip(v, sections, lints ? markers : [], size.w) : null,
     section: sectionAt(sections, headShown ? head : xToCompHeld(v, v.scrollX + size.w / DPR / 2)),
-    names: v.pxps < WORD_MIN_PXPS ? sectionNames(v, sections, size, canvasX, measure) : [],
+    names: v.pxps < WORD_MIN_PXPS && (settled.layers.f_secnames || settled.layers.f_secshade) ? sectionNames(v, sections, settled, canvasX) : [],
     head: headShown ? headX : null,
     wordsHidden: v.pxps < WORD_MIN_PXPS && v.words.length > 0 && !sections.length,   // the names are there instead
     handles: tools ? handlesOnScreen(v, size, [settled.hoverEdge, picked], canvasX) : [],

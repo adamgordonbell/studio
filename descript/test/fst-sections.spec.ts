@@ -71,3 +71,17 @@ test("Episode shows the whole of it; the overview names the section under the po
   await page.locator("#src").hover();
   await expect(page.locator(".sectip")).toHaveCount(0);
 });
+
+test("the side panel's layers switch names and shading, both on until switched off, and the choice is kept", async ({ page }) => {
+  const box = (label: string) => page.locator("#layerlist .lrow", { hasText: label }).locator("input");
+  const layers = async (): Promise<void> => { if (!(await page.locator("#layerlist").isVisible())) await page.locator("#railLayers").click(); };
+  await layers();
+  await expect(box("section names")).toBeChecked();
+  await expect(box("section shading")).toBeChecked();
+  await box("section shading").uncheck();
+  await page.reload();
+  await page.waitForFunction(() => (window as unknown as { __fst?(): Snap }).__fst?.().segs.length);
+  await layers();
+  await expect(box("section shading")).not.toBeChecked();
+  await expect(box("section names")).toBeChecked();
+});

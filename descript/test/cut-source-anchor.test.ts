@@ -90,8 +90,13 @@ describe("comp cut anchored to track-source time", () => {
     // The cut span comes back: comp grows by ~|cut| (spread's d is unaffected).
     expect(compLen(back) - lenSpread).toBeCloseTo(cut[1] - cut[0], 1);
 
-    // 4. Control: strip the anchor → the SAME revert strands on stale sequence coords.
-    const stripped: ManualEntry = { ...entry, applied: [{ ...lanes[0], src: undefined }] };
+    // A row from before the ends were recorded on every track has only the anchor on one.
+    const old = computeRevert(afterSpread, { ...entry, applied: [{ ...lanes[0], ends: undefined }] });
+    if (!old.ok) throw new Error(old.reason);
+    expect(compLen(applyEdits(afterSpread, old.edits)) - lenSpread).toBeCloseTo(cut[1] - cut[0], 1);
+
+    // 4. Control: strip both anchors → the SAME revert strands on stale sequence coords.
+    const stripped: ManualEntry = { ...entry, applied: [{ ...lanes[0], src: undefined, ends: undefined }] };
     const planNoSrc = computeRevert(afterSpread, stripped);
     if (planNoSrc.ok) {
       // If it didn't grey, it must at least have restored a DIFFERENT amount (mis-located) —

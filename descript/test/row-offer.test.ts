@@ -51,6 +51,11 @@ describe("rowOffer", () => {
     }
   });
 
+  it("closing a seam names the word it brings back", () => {
+    const label = (more: object) => rowOffer(row("tau-cut-sound", { ...seam, ...more }), true, PANEL).actions[0].label;
+    expect([label({}), label({ seamWords: "of," })]).toEqual(["Close seam (310ms)", "Close seam (310ms, + “of,”)"]);
+  });
+
   it("a row that may not be edited can still be dismissed", () => {
     expect(rowOffer(filler(), false, PANEL)).toEqual({ actions: [], main: null, dismiss: "ignore" });
   });

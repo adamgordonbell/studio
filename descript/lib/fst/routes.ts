@@ -246,6 +246,8 @@ interface FindingFields extends RowCommon {
   seamEdge?: "start" | "end";
   seamFrom?: number;
   seamTo?: number;
+  /** the removed words that closing it brings back; absent when there are none */
+  seamWords?: string;
   /** tau-cut-sound: why an offer that applies to the row is missing (the rule's reasons) */
   refused?: { move?: string[]; spread?: string; mute?: string };
   /** tau-suspect-sliver, present ONLY when the labeling clears both silence gates

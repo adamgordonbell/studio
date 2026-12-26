@@ -398,7 +398,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
       const inward = movesIn(r.moveEdge);
       opt(`move the ${r.moveEdge.edge} ${r.moveEdge.why} (${inward ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s): ${inward ? "that sliver of the removed sound no longer plays" : "the sound finishes, with that much more audio"}; no word gained or lost`, resolveCmd("--move-edge"));
     }
-    if (r.seamGap != null) opt(`close the seam (+${r.seamGap.toFixed(2)} s): the ${edge} moves out onto its neighbour, the cut is gone and the removed stretch plays again`, edgeCmd("--to seam"));
+    if (r.seamGap != null) opt(`close the seam (+${r.seamGap.toFixed(2)} s): the ${edge} moves out onto its neighbour, the cut is gone and the removed ${r.seamWords ? `“${r.seamWords}” is said again` : "stretch plays again"}`, edgeCmd("--to seam"));
     if (r.spreadOut) opt(`spread ${r.spreadOut.first} first (+${r.spreadOut.d.toFixed(1)} s): ${r.spreadOut.second}'s sound moves after ${r.spreadOut.first}'s in the sequence, out of this cut; a clip edge in the turn follows its speaker`, resolveCmd(spreadFlag(r.spreadOut.first)));
     const across = wideTracks.map((t) => ({ name: t.name, n: t.labels.filter((l) => l.kind === "word" && l.start < face.t + 0.3 && l.end > face.t - 0.3).length }));
     if (!r.spreadOut && across.length === 2 && across.every((x) => x.n > 0))

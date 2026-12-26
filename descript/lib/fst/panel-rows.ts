@@ -225,6 +225,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       seamEdge: d.seamEdge,
       seamFrom: d.seamFrom,
       seamTo: d.seamTo,
+      seamWords: d.seamWords,
       refused: d.refused,       // tau-cut-sound: why the fixes it could not offer were refused
       savedS: d.savedS,         // tau-silence: the Trim button's label + the batch total
       silenceKind: d.silenceKind,

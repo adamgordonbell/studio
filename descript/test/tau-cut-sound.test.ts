@@ -113,7 +113,7 @@ beforeAll(() => {
 const run = (donAligned: W[] = [], adamAligned: W[] = [], donLoud: W[] = []) =>
   runRule(tauCutSoundRule, DOC, { tracks: [energy("adam", ADAM, ADAM_SOFT, adamAligned), energy("don", [...DON, ...donLoud], [], donAligned)], labelsDir: dir }).map((i) => {
     const d = i.data;
-    return { clip: d.tauId, edge: d.kind, speaker: d.speaker, what: d.category, move: d.moveEdge, mutes: d.mutes, redact: d.redact, seamGap: d.seamGap, seamEdge: d.seamEdge, seamFrom: d.seamFrom, seamTo: d.seamTo, refused: d.refused };
+    return { clip: d.tauId, edge: d.kind, speaker: d.speaker, what: d.category, move: d.moveEdge, mutes: d.mutes, redact: d.redact, seamGap: d.seamGap, seamEdge: d.seamEdge, seamFrom: d.seamFrom, seamTo: d.seamTo, seamWords: d.seamWords, refused: d.refused };
   });
 
 describe("tau-cut-sound", () => {
@@ -222,7 +222,18 @@ describe("tau-cut-sound", () => {
     const r = run().find((x) => x.clip === "seam")!;
     expect(r).toMatchObject({ what: "own-off-tile", seamEdge: "end", seamFrom: 27.5, seamTo: 27.9 });
     expect(r.seamGap).toBeCloseTo(0.4, 6);
+    expect(r.seamWords).toBeUndefined(); // only the rest of "seam", which the clip has
     expect(run().find((x) => x.clip === "off-tile")!.seamGap).toBeUndefined(); // 3.5 s from the next: a real removal
+  });
+
+  it("…and the offer names a removed word that closing it brings back", () => {
+    const seq = PROJECT.sequences[0] as unknown as { formattedWords?: unknown[] };
+    seq.formattedWords = [{ formatted: "seam", startTime: 27, endTime: 27.6 }, { formatted: "of,", startTime: 27.6, endTime: 27.8 }];
+    try {
+      expect(run().find((x) => x.clip === "seam")!.seamWords).toBe("of,");
+    } finally {
+      delete seq.formattedWords;
+    }
   });
 
   it("no quiet spot in reach: the edge moves OUT to the dip under the track's floor, the word finishing", () => {

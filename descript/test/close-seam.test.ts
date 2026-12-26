@@ -1,6 +1,6 @@
 /** Which seam can be closed (lib/close-seam.ts): the neighbour, and the limit. */
 import { describe, expect, it } from "vitest";
-import { isClosable, seamBeside, seamToClose } from "../lib/close-seam.js";
+import { isClosable, seamBeside, seamToClose, wordsBack } from "../lib/close-seam.js";
 import { CLOSE_SEAM_MAX_S } from "../lib/offer.js";
 
 type Taus = Parameters<typeof seamBeside>[0];
@@ -38,5 +38,18 @@ describe("the seam at a clip's edge", () => {
     expect(isClosable(seamBeside(two, 0, "end")!)).toBe(ok);
     if (ok) expect(seamToClose(two, 0, "end").to).toBe(next);
     else expect(() => seamToClose(two, 0, "end")).toThrow(/wider than a close|later material/);
+  });
+});
+
+describe("the words a close brings back", () => {
+  const said: [string, number, number][] = [["prove", 10, 11], ["of,", 11.02, 11.24], ["of", 11.3, 11.4], ["varying", 11.4, 12]];
+  const words = said.map(([formatted, startTime, endTime]) => ({ formatted, startTime, endTime }));
+  it("are those between the clip and its neighbour, from either side", () => {
+    expect(wordsBack(words, [10, 11.01], "end", 11.28)).toBe("of,");
+    expect(wordsBack(words, [11.28, 12], "start", 11.01)).toBe("of,");
+  });
+  it("are none for a pause, or the rest of a word the clip has", () => {
+    expect(wordsBack(words, [10, 10.9], "end", 11.01)).toBe("");
+    expect(wordsBack(words, [11.25, 12], "start", 11.24)).toBe("");
   });
 });

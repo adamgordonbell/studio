@@ -55,7 +55,8 @@
  *                  redact-bleeds` applies these as a batch.
  *   - `seamGap` …  the cut sits on a narrow seam (forward-ordered, same ref, ≤ 0.5 s removed):
  *                  moving the edge out to the neighbour makes the clips contiguous and the cut
- *                  is gone (Close seam).
+ *                  is gone (Close seam). `seamWords` names any removed word that is heard again;
+ *                  such a close is a reader's choice, never an automatic fix.
  *
  * This rule replaced tau-energy-cut (is the edge in the loud third of the word the alignment
  * places there), which missed every cut sitting exactly on an alignment boundary and every sliced
@@ -64,18 +65,19 @@
  */
 
 import { trackSpan, type TrackSpan } from "../finding-span.js";
-import { earlier, later, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
+import { earlier, later, asSeq, asTrack, plus, refAsSeq, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { labelsToDecide } from "../../labels.js";
 import { compClip } from "../subject.js";
 import type { HeardClip } from "../comp-view.js";
-import { isClosable, SAME_EDGE_S, seamBeside } from "../../close-seam.js";
+import { isClosable, SAME_EDGE_S, seamBeside, wordsBack } from "../../close-seam.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOutOffer } from "../../offer.js";
 import { dbFromAmp, DIP_DB, LOUD_DB, QUIET_DB, sampleAt } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
+import type { ResolvedSequence } from "../../types.js";
 import { isSilence, Tiling, type Tile, type WordTile } from "../../tiling.js";
 import { toOutputSpans } from "../../coordinate-clock.js";
 import { candidates } from "../../span-index.js";
@@ -164,6 +166,8 @@ export type TauCutSoundPayload = {
   seamEdge?: "start" | "end";
   seamFrom?: number;
   seamTo?: number;
+  /** the removed words that closing it brings back; absent when there are none */
+  seamWords?: string;
   /** Why an offer that applies to this kind of row is missing: each edge-move candidate tried
    *  (`move`, own-* rows with no `moveEdge`), and why no spread / mute (other-* rows without one).
    *  Each entry starts with a code (`loud`, `text`, `gains`, `loses`, `neighbour`, `clip`, `scene`,
@@ -277,7 +281,7 @@ export const tauCutSoundRule = defineRule({
     // first word of one speaker's sentence and a word from the middle of the other's). Unless
     // another track has the same word at the same time: then this copy is a duplicate the
     // sequence can keep from there, and a mute is what it needs.
-    const seqWordsCache = new Map<string, { startTime: number; bare?: string; speaker?: { speakerId?: string } }[]>();
+    const seqWordsCache = new Map<string, ResolvedSequence["formattedWords"]>();
     const sequenceWords = (refId: string) => {
       let ws = seqWordsCache.get(refId);
       if (!ws) seqWordsCache.set(refId, (ws = project.sequences.find((s) => s.mediaRef.id === refId)?.formattedWords ?? []));
@@ -579,6 +583,8 @@ export const tauCutSoundRule = defineRule({
 
           const closable = seam?.beside && !seam.overStruck && isClosable(seam) ? seam : null; // (lib/close-seam.ts)
 
+          const seamWords = closable ? wordsBack(sequenceWords(a.mediaRefId), [refAsSeq(a.offset), refAsSeq(plus(a.offset, a.duration))], edge, refAsSeq(closable.to)) : "";
+
           const compTime = edge === "start" ? clip.start : clip.end;
           const whose = what.startsWith("other") ? `${loud.tr.name} (the other speaker)` : loud.tr.name;
           const whatStr: Record<CutSoundWhat, string> = {
@@ -592,7 +598,7 @@ export const tauCutSoundRule = defineRule({
             rule: "tau-cut-sound",
             severity: "warn",
             at: atComp(compTime),
-            message: `${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${closable.gap.toFixed(2)} s)` : ""}`,
+            message: `${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${closable.gap.toFixed(2)} s${seamWords ? `, brings back “${seamWords}”` : ""})` : ""}`,
             subject: compClip(tau.id, comp.id),
             fixable: false, // suspicion: a person approves the move
             data: {
@@ -605,7 +611,7 @@ export const tauCutSoundRule = defineRule({
               ...(best && toSeq != null ? { moveEdge: { tauId: tau.id, edge, toSrcTime: plus(x, best.dx), by: Math.abs(best.dx), why: best.why } } : {}),
               ...(spreadOut ? { spreadOut } : {}),
               ...(mute ? { mutes: [mute], redact: true as const } : {}),
-              ...(closable ? { seamGap: closable.gap, seamEdge: edge, seamFrom: x, seamTo: closable.to } : {}),
+              ...(closable ? { seamGap: closable.gap, seamEdge: edge, seamFrom: x, seamTo: closable.to, ...(seamWords ? { seamWords } : {}) } : {}),
               ...(refused(!best && !what.startsWith("other") ? moveRefused : undefined, spreadOut ? undefined : spreadRefused, mute || spreadOut ? undefined : muteRefused)),
               ...trackSpan(asTrack(loud.t - 0.02), asTrack(loud.t + 0.02)), // the sliced instant on that speaker's own track: it never moves
             },

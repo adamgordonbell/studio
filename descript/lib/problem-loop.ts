@@ -76,11 +76,12 @@ const CUT_FIX: Record<CutFix, (r: FindingRow) => Suggestion | undefined> = {
   "close-seam": (r) => (r.rule === "tau-cut-sound" && r.seamGap != null ? { ...choice("close-seam"), why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` } : undefined),
 };
 
-/** The option the row itself points at, as the flag `resolve` takes; undefined = listen and judge. */
+/** The option the row itself points at, as the flag `resolve` takes; undefined = listen and judge. Never a
+ *  close that brings a removed word back: whether that word is wanted is a reader's to say. */
 export function suggest(r: FindingRow, policy: RowPolicy): Suggestion | undefined {
   if (policy.speakerChoice === "ask" && r.rule === "tau-cut-sound" && (r.mutes?.length ?? 0) > 1) return undefined;
   for (const fix of policy.cutFixOrder) {
-    const s = CUT_FIX[fix](r);
+    const s = fix === "close-seam" && r.seamWords ? undefined : CUT_FIX[fix](r);
     if (s) return s;
   }
   const spread = policy.speakerChoice === "apply" ? defaultSpread(r) : null;
@@ -94,6 +95,7 @@ export function whyNone(r: FindingRow, policy: RowPolicy): string {
   const way = ask ? defaultSpread(r) : null;
   if (way) return `no automatic fix (it used to spread this one): which speaker gives way is yours to hear; use ${spreadFlag(way.first)} (${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"}, +${way.d.toFixed(1)} s) or the other way`;
   if (ask && r.rule === "tau-cut-sound" && r.mutes && r.mutes.length > 1) return `no automatic fix: use ${r.mutes.map((m) => muteFlag(m.speaker)).join(" or ")}`;
+  if (r.seamWords) return `no automatic fix: closing the seam (--close-seam) brings back “${r.seamWords}”, which was cut`;
   return "no one-step option: read it (`problems show`) and choose";
 }
 

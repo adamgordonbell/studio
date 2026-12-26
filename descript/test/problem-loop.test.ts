@@ -30,6 +30,12 @@ describe("planFix", () => {
     ]);
     expect(p.skip.map((s) => s.id)).toEqual(["e"]);
   });
+  it("does not close a seam that brings a removed word back: another fix of the cut, or the reader's to say", () => {
+    const seam = { seamGap: 0.24, seamEdge: "end" as const, tauId: "t1", seamWords: "of," };
+    const p = planFix([row("a", 10, seam), row("b", 20, { ...seam, moveEdge: move })], CLI, []);
+    expect(p.skip).toEqual([{ id: "a", why: expect.stringMatching(/--close-seam.*“of,”/) as string }]);
+    expect(p.apply.map((a) => [a.id, a.flag])).toEqual([["b", "--move-edge"]]);
+  });
   it("carries each option as resolve reads it", () => {
     const mutes = (speaker: string) => [{ speaker: asTrackName(speaker), s0: asTrack(1), s1: asTrack(1.4) }];
     const { apply } = planFix([row("a", 10, { moveEdge: move }), row("b", 20, { redact: true, mutes: mutes("Host narration") })], CLI, []);

@@ -48,7 +48,7 @@ import { acting, RECEIPT_FLAGS } from "./acting.js";
 import { runMain } from "./exit.js";
 import { commandFlags, readNumber } from "./flags.js";
 import { orRefused, Refused } from "../lib/refused.js";
-import { seamToClose } from "../lib/close-seam.js";
+import { seamToClose, wordsBack } from "../lib/close-seam.js";
 import { found } from "../lib/address.js";
 import { clipName, clipNamed } from "../lib/clip-name.js";
 import { requireComposition } from "../lib/pick-comp.js";
@@ -56,6 +56,7 @@ import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } fro
 import { compClips, compNamed, onProject, trackLabels, trackLevel, trackNames, write, UNKNOWN, type Clip, whyLost } from "./fst-client.js";
 import { WRITES, type WriteBody } from "../lib/fst/write-path.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
+import { plus, refAsSeq } from "../lib/clock-types.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import type { LastWrite } from "../lib/fst/routes.js";
 import { formatTimeHundredths, parseTime } from "../lib/utils.js";
@@ -101,8 +102,10 @@ export async function moveEdge(m: EdgeMove): Promise<void> {
     // out to where the neighbour of the same recording begins playing: the two become contiguous, the cut is gone
     // (by the composition's whole list: a silence between two clips is not in cc.clips)
     const taus = requireComposition(cc.project.compositions, cc.comp).taus;
-    to = orRefused(() => seamToClose(taus, taus.findIndex((t) => t.id === clip.tauId), edge)).to;
-    how = ` (onto the neighbouring clip: the seam is closed, ${Math.abs(x - to).toFixed(2)} s plays again)`;
+    const i = taus.findIndex((t) => t.id === clip.tauId), seam = orRefused(() => seamToClose(taus, i, edge)), a = taus[i].audioSegment;
+    ({ to } = seam);
+    const back = a ? wordsBack(cc.project.sequenceWordsById.get(clip.sourceId) ?? [], [refAsSeq(a.offset), refAsSeq(plus(a.offset, a.duration))], edge, refAsSeq(seam.to)) : "";
+    how = ` (onto the neighbouring clip: the seam is closed, ${Math.abs(x - to).toFixed(2)} s plays again${back ? `, and with it “${back}”` : ""})`;
   } else to = typeof m.to === "number" ? m.to : parseTo(m.to, x);
   if (edge === "start" ? to >= clip.sourceEnd - 0.05 : to <= clip.sourceStart + 0.05) throw new Refused(`that would leave nothing of the clip (it plays seq ${formatTimeHundredths(clip.sourceStart)}–${formatTimeHundredths(clip.sourceEnd)})`);
   if (Math.abs(to - x) < 0.005) {

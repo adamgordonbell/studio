@@ -86,8 +86,8 @@ function cutSound(i: FindingRow): RowAction[] {
   if (i.seamGap != null && i.tauId && i.seamEdge && i.seamFrom != null && i.seamTo != null)
     out.push({
       kind: "close-seam",
-      label: `Close seam (${ms(i.seamGap)})`,
-      title: `extend this clip's ${i.seamEdge} out to meet the next clip — they become contiguous and the cut is gone; undoable from History`,
+      label: `Close seam (${ms(i.seamGap)}${i.seamWords ? `, + “${i.seamWords}”` : ""})`,
+      title: `extend this clip's ${i.seamEdge} out to meet the next clip — they become contiguous and the cut is gone${i.seamWords ? `; the removed “${i.seamWords}” is heard again` : ""}; undoable from History`,
     });
   // Their sound can be silenced on their own track; the rule offers it when no spread fits.
   if (i.redact)

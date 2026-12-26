@@ -10,6 +10,7 @@
 
 import type { Tau } from "./types.js";
 import { CLOSE_SEAM_MAX_S } from "./offer.js";
+import { wordsInSpan, type TimeOf } from "./word-slice.js";
 
 /** s — two edges on one recording this close are one edge: the clips run on, and nothing is cut
  *  between them. Edges written by different producers differ by float error and rounding, well under
@@ -39,6 +40,14 @@ export function seamBeside(taus: readonly SeamTau[], i: number, edge: "start" | 
 }
 
 export const isClosable = (s: Seam): boolean => s.gap >= 0 && s.gap <= CLOSE_SEAM_MAX_S;
+
+/** The words that come back when this edge of a clip moves out to `to`: those the clip then holds and did
+ *  not. "" when only a breath, a pause or the rest of a word it has already does. */
+export function wordsBack<W extends { startTime: number; endTime: number; formatted?: string }>(words: W[], [a, b]: readonly [TimeOf<W>, TimeOf<W>], edge: "start" | "end", to: TimeOf<W>): string {
+  const had = new Set(wordsInSpan(words, a, b));
+  const has = edge === "end" ? wordsInSpan(words, a, to) : wordsInSpan(words, to, b);
+  return has.filter((w) => !had.has(w)).map((w) => w.formatted ?? "").join(" ").trim();
+}
 
 /** The seam at an edge someone asked to close, or an error that says why it cannot be. */
 export function seamToClose(taus: readonly SeamTau[], i: number, edge: "start" | "end"): Seam {

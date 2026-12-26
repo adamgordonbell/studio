@@ -26,6 +26,8 @@ export const EXACT_TESTS = [
   // every kind of write undone and redone: small projects, then an episode (test/undo-harness.ts)
   "test/undo-exact.test.ts",
   "test/undo-exact-episode.test.ts",
+  // edits replayed on another document, both ways, by what is heard: run it after touching lib/fst/commands/
+  "test/commands-replay-exact.test.ts",
   // every case on the slice of ui-edit, a few on the whole episode (EPISODES, test/ui-edit-slice.ts)
   "test/silence-off-grid-undo.test.ts",
   "test/silence-preview.test.ts",

@@ -78,6 +78,8 @@ What the bytes hold that the audio does not, and what gives it back:
 | a clip's id | the joined or restored clip has the recorded one (`clip`) |
 | a clip's length, to the last bit | the recorded number (`host`), never end − start; a cut that has not moved is undone at its own numbers |
 | fades, effects, flags | the recorded clip's |
+| which audio it was, after a spread before it or across its edge | the audio just before and after each end, on every track (`ends`, `lib/fst/track-ends.ts`) |
+| which clip, where several play the same | the clip it was given back to (`to`) |
 | a composition clip's text | the recorded text (`said`), if no other word of it was changed since |
 | a silenced track clip's text | the recorded words (`text`), and those the silence cut through that no piece holds (`split`) |
 | the silences on a track: which, how many side by side, how long; the ids, lengths and closing breaks of the clips beside them | the recorded run (`silences`), where it lies between the same two places of the recording again and is as long |
@@ -92,9 +94,12 @@ What the bytes hold that the audio does not, and what gives it back:
 
 - What a row recorded before 2026-12-24 did not keep (`split`, `silences`, `ahead`, `tie`,
   `parted`, `wentWith`). It undoes as it did.
+- The same for `ends` and `to`, kept since 2026-12-26: an older cut with a spread across its edge since can
+  still come back short.
 
 Refused, with the reason:
 
+- a layer whose audio was moved or silenced since;
 - a track silenced from end to end: a scene names its recording only by its clips, so with none left
   nothing in the document says which recording to give back to it;
 - deleting a composition: its row does not hold the composition, since the log is written whole at every

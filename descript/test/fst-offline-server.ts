@@ -19,16 +19,21 @@
  * (test/ui-edit-twins.ts). `test.use({ damaged: true })`: with two clips of one id.
  * `test.use({ sections: true })`: with headings (test/ui-edit-sections.ts).
  *
+ * `FST_TEST_SHADOW=1` starts the server with --shadow (cli/fst/shadow.ts), and each test then also fails on
+ * an edit whose command did not come to the same. `FST_TEST_HEADS=<file>` gets a line for each test with
+ * the hash of the document it left: two runs, with the shadow and without, are held to each other by it.
+ *
  * Each server listens on a free port found when it starts, so runs in several worktrees at once do
  * not meet. `FST_TEST_BASE_PORT=<n>` pins them instead: worker i gets n + i.
  */
 
 import { test as base, expect, type APIRequestContext } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
+import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { InjectBody } from "../lib/fst/routes.js";
+import type { EditStateResponse, InjectBody } from "../lib/fst/routes.js";
 import { postBody } from "./fst-e2e-helpers.js";
 import { writeBleedFixture, writeDamagedFixture } from "./ui-edit-bleed.js";
 import { writeTwinFixture } from "./ui-edit-twins.js";
@@ -38,6 +43,9 @@ import { writeSectionsFixture } from "./ui-edit-sections.js";
 const ROOT = path.join(__dirname, "..");
 const FIXTURE = "test/fixtures/ui-edit/document.json.gz";
 const BASE_PORT = process.env.FST_TEST_BASE_PORT ? Number(process.env.FST_TEST_BASE_PORT) : undefined;
+
+const SHADOW = !!process.env.FST_TEST_SHADOW;
+const HEADS = process.env.FST_TEST_HEADS;
 
 const isFree = (port: number): Promise<boolean> =>
   new Promise((resolve) => {
@@ -72,7 +80,7 @@ async function waitUp(url: string, proc: ChildProcess, log: () => string, ms = 2
   throw new Error(`offline fst-serve did not come up in ${ms}ms:\n${log()}`);
 }
 
-export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }; bleeds: boolean; twins: boolean; damaged: boolean; sections: boolean }>({
+export const test = base.extend<{ fstReset: void }, { fstServer: { url: string; state: string }; bleeds: boolean; twins: boolean; damaged: boolean; sections: boolean }>({
   bleeds: [false, { scope: "worker", option: true }],
   twins: [false, { scope: "worker", option: true }],
   damaged: [false, { scope: "worker", option: true }],
@@ -88,6 +96,7 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
       env.STUDIO_AUDIO_CACHE =
         process.env.FST_TEST_AUDIO_CACHE ?? path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
       const fixture = damaged ? writeDamagedFixture() : sections ? writeSectionsFixture() : twins ? writeTwinFixture() : bleeds ? writeBleedFixture() : FIXTURE;
+      const state = fs.mkdtempSync(path.join(os.tmpdir(), "fst-state-"));
       let out = "";
       const start = async (): Promise<{ proc: ChildProcess; url: string }> => {
         const port = BASE_PORT != null ? BASE_PORT + workerInfo.workerIndex : await freePort();
@@ -95,7 +104,7 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
         const proc = spawn(
           "npx",
           ["tsx", "cli/fst-serve.ts", "--offline", fixture, "--comp", "ui-edit-fixture", "--allow-write",
-            "--no-open", "--labels-dir", "test/fixtures/ui-edit/labels", "--port", String(port)],
+            "--no-open", "--labels-dir", "test/fixtures/ui-edit/labels", "--port", String(port), "--state-dir", state, ...(SHADOW ? ["--shadow"] : [])],
           { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
         );
         const keep = (b: Buffer): void => {
@@ -128,7 +137,7 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
         // the worker fixture's budget, not inside the first test's reset.
         const warm = await fetch(`${url}/lint?comp=ui-edit-fixture`);
         if (!warm.ok) throw new Error(`offline fst-serve warm-up /lint: ${warm.status}\n${out}`);
-        await use({ url });
+        await use({ url, state });
       } finally {
         await stop(proc);
       }
@@ -141,13 +150,32 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
   // Every test starts from the fixture as saved. Auto: runs before the test's own beforeEach
   // hooks open the page, so the page loads the clean head.
   fstReset: [
-    async ({ request }, use) => {
+    async ({ request, fstServer }, use, info) => {
       await resetFixture(request);
       await use();
+      if (HEADS || SHADOW) await look(request, fstServer.state, info.titlePath.slice(1).join(" > "));
     },
     { auto: true },
   ],
 });
+
+/** What a test left (see FST_TEST_SHADOW and FST_TEST_HEADS above). */
+async function look(request: APIRequestContext, state: string, title: string): Promise<void> {
+  const now = (await (await request.get("/edit-state?settled=1", { timeout: 60_000 })).json()) as EditStateResponse;
+  let shadow: { is: string }[] = [];
+  if (SHADOW && now.head.seq > 0) {
+    const file = path.join(state, "shadow", "offline-fixture.jsonl");
+    const read = (): string => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+    // an edit's line is there about a second after it, whoever waits: when no more come, that is all
+    for (let was = "", still = 0; still < 8; still = read() === was ? still + 1 : 0) {
+      was = read();
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    shadow = read().trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { is: string });
+  }
+  if (HEADS) fs.appendFileSync(HEADS, `${JSON.stringify({ title, hash: now.head.hash, shadow })}\n`);
+  expect(shadow.filter(({ is }) => is !== "same" && is !== "no command"), "edits whose command did not come to the same").toEqual([]);
+}
 
 /** Back to the saved fixture, empty state, no injected failures. Costs nothing after a test that
  *  posted nothing: the server knows it has nothing to put back. */

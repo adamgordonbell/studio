@@ -50,6 +50,17 @@ it.each([
   ["someone else goes on", doc(2, 5), [track("adam", [0, 1.95]), track("don", [5.05, 9])]],
 ])("not filed: %s", (_, d, tracks) => expect(found(d, ...tracks)).toEqual([]));
 
+it("the sound decides where the word times say otherwise", () => {
+  const timed = (t: TrackEnergy, ...words: [number, number][]) => ({ ...t, words: trackWords(words.map(([a, b]) => ({ t: a, e: b, w: "x" }))) });
+  // the word is written up to the cut, and the voice stops 0.45 s before it: a pause is there
+  expect(found(doc(2, 5), timed(track("adam", [0, 1.55], [5.05, 9]), [1.2, 2], [5, 5.4]))).toEqual([]);
+  // the words are written 0.6 s apart, and the voice runs up to the cut: none is
+  expect(found(doc(2, 5), timed(ADAM, [1.2, 1.6], [5.2, 5.4]))[0].left).toBeCloseTo(0.1, 1);
+  // the kept word is written on past the cut, over quiet: that tape is still quiet; a word all in the cut is not taken for it
+  expect(found(doc(2, 5), timed(track("adam", [0, 1.95], [4, 4.97], [5.05, 9]), [1.2, 2.5]))[0].moveEdge).toMatchObject({ edge: "end" });
+  expect(found(doc(2, 5), timed(track("adam", [0, 1.95], [4, 4.97], [5.05, 9]), [1.2, 2], [2.1, 2.5]))[0].moveEdge).toBeUndefined();
+});
+
 it("one voice in both microphones is one speaker's", () => {
   const bleed = { ...ADAM, speakerId: "don", name: asTrackName("don"), rms: ADAM.rms.map((x) => x / 10), words: [] };
   expect(found(doc(2, 5), bleed, ADAM)).toMatchObject([{ speaker: "adam" }]);

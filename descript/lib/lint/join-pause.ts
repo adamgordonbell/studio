@@ -16,6 +16,7 @@ import type { TrackEnergy } from "../audio/resolve-energy.js";
 import { citedRefs, type CitedRef } from "../audio/cited-ref.js";
 import type { CompView, HeardClip } from "./comp-view.js";
 import type { LintInputs } from "./inputs.js";
+import { WORD_OCCUPANCY } from "../word-slice.js";
 
 /** s — a pause longer than this on one side of a cut is as long as anyone needs to know */
 const REACH = 1.5;
@@ -35,7 +36,8 @@ export interface JoinPause {
   /** whose voice is the last before the cut, and the first after it */
   speakers: readonly [TrackName, TrackName];
   /** s of removed tape right after the outgoing clip, or right before the incoming one, that is quiet on every
-   *  track and has no word in it: at most `want` */
+   *  track and has no word in it: at most `want`. A word the clip has most of already is no word in it, however
+   *  far its written end runs on. */
   room(side: "end" | "start", want: number): number;
 }
 
@@ -81,10 +83,16 @@ export function joinPauses({ project, clocks, tracks: all }: LintInputs<"project
       room(side, want) {
         if (overStruck) return 0; // struck clips stand there: an edge cannot go out over them
         const [edge, way] = side === "end" ? [end, 1] as const : [start, -1] as const;
-        const free = (k: number) => tracks.every((tr) => {
-          const w = stepOn(ref, tr, edge, way, k);
-          return !w || (meanAmp(tr, w.s0, w.s1) <= tr.threshold && !tr.words.some((x) => x.t < w.s1 && x.e > w.s0));
+        const quietOn = tracks.map((tr) => {
+          const at = stepOn(ref, tr, edge, way, 0);
+          const kept = (x: TrackEnergy["words"][number]) => at && (way === 1 ? at.s0 - x.t : x.e - at.s1) >= (x.e - x.t) * WORD_OCCUPANCY;
+          const others = tr.words.filter((x) => !kept(x));
+          return (k: number) => {
+            const w = stepOn(ref, tr, edge, way, k);
+            return !w || (meanAmp(tr, w.s0, w.s1) <= tr.threshold && !others.some((x) => x.t < w.s1 && x.e > w.s0));
+          };
         });
+        const free = (k: number) => quietOn.every((quiet) => quiet(k));
         let k = 0;
         while ((k + 1) * STEP <= Math.min(want, gap - SAME_EDGE_S) + 1e-9 && free(k)) k++;
         return k * STEP;

@@ -16,7 +16,7 @@
 import type { Refusal, SaveGateOptions } from "../lib/save-gate.js";
 import { diff, type Delta } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument } from "../lib/types.js";
-import { bundledWorker, type Start, type WorkerPort } from "./bundled-worker.js";
+import { bundledWorker, type Start, type WorkerPort } from "./fst/bundled-worker.js";
 
 /** `doc`: the project as opened, whose problems are the known ones. `delta`: the change from the
  *  last document sent, checked or not. */
@@ -142,4 +142,4 @@ export class SaveCheck {
   }
 }
 
-export const startWorker: StartWorker = bundledWorker<CheckRequest, CheckReply>("fst-save-check-worker.ts");
+export const startWorker: StartWorker = bundledWorker<CheckRequest, CheckReply>("cli/fst-save-check-worker.ts");

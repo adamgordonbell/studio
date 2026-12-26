@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Start } from "../cli/bundled-worker.js";
+import type { Start } from "../cli/fst/bundled-worker.js";
 import { SaveFailed, type Saver } from "../cli/fst/saver.js";
 import { hashDoc, headNumbers, Session } from "../cli/fst/session.js";
 import { shadowAsks, type ShadowAsk, type ShadowReply } from "../cli/fst/shadow-asks.js";

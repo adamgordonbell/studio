@@ -15,7 +15,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { bundledWorker, type Start, type WorkerPort } from "../bundled-worker.js";
+import { bundledWorker, type Start, type WorkerPort } from "./bundled-worker.js";
 import type { ShadowAsk, ShadowReply } from "./shadow-asks.js";
 import type { RealEdit } from "../../lib/fst/commands/shadow.js";
 import { fstStateDir } from "../../lib/fst/state-dir.js";
@@ -45,7 +45,7 @@ export interface Watcher {
 /** Edits that may wait. One past them is left out, and the next starts the copy again. */
 const MOST_WAITING = 20;
 
-export const startShadow: Start<ShadowAsk, ShadowReply> = bundledWorker<ShadowAsk, ShadowReply>("fst/shadow-worker.ts");
+export const startShadow: Start<ShadowAsk, ShadowReply> = bundledWorker<ShadowAsk, ShadowReply>("cli/fst/shadow-worker.ts");
 
 export function watcher(start: Start<ShadowAsk, ShadowReply> = startShadow): Watcher {
   let worker: Promise<WorkerPort<ShadowAsk>> | null = null;

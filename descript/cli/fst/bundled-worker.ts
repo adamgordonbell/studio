@@ -18,12 +18,12 @@ export interface WorkerPort<Ask> {
 }
 export type Start<Ask, Reply> = (on: { reply: (r: Reply) => void; gone: (why: string) => void }) => Promise<WorkerPort<Ask>>;
 
-/** `file`: from cli/. */
+/** `file`: from descript/, in full, which is how scripts/test-inputs.ts knows that the editor runs it. */
 export function bundledWorker<Ask, Reply>(file: string): Start<Ask, Reply> {
   let bundle: Promise<string> | undefined;
   const code = (): Promise<string> =>
     (bundle ??= build({
-      entryPoints: [path.join(path.dirname(fileURLToPath(import.meta.url)), file)],
+      entryPoints: [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", file)],
       bundle: true,
       format: "cjs",
       platform: "node",

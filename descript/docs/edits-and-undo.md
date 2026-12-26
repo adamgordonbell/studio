@@ -30,6 +30,11 @@ recording were cut, silenced, given back or muted), by **edits** kept with it (a
 back. `AppliedLane` is a union by kind and by whose clip it was, so a field a kind does not have is a
 type error, and `parse-action-log.ts` checks a stored row against the same table.
 
+Some row of a write takes back all of it. A write has a row for each finding it cleared, with the stretches
+near that finding. The check after a write also clears findings far from the edit, and their rows hold nothing
+to undo: what no finding's row holds goes in one more row, with no finding (`rowsForWrite`). A clip's edge moved
+by less than a stretch is long (0.02 s) has no lanes, and is kept as the parts of the document it changed.
+
 The stored shape is `LOG_VERSION` 1. New fields are optional and say from which date they are recorded; a
 row without them undoes as it did when it was written.
 

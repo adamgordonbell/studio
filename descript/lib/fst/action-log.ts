@@ -825,7 +825,8 @@ export interface FindingSpans {
  * The bands of ONE lane that belong to a finding, compared on the lane's own clock:
  *   - a track lane's bands are that track's time → the finding's span on that track;
  *   - a composition lane's bands are the clip clock, sequence time → the finding's
- *     sequence-time spans, and through the lane's track anchor (`src`) its track spans.
+ *     sequence-time spans, and through the audio recorded at its ends (`ends`; before those,
+ *     its one track anchor `src`) its track spans.
  * Sequence time and a track's time are the same number only until a spread offsets them
  * (185 s on a real episode), so a span is never held against a band on the other clock.
  *
@@ -847,12 +848,24 @@ function bandsOnLaneClock(lane: AppliedLane, f: FindingSpans): Band[] | null {
   if (f.seq) seqSpans.push(own(f.seq));
   const hit = new Set<Band>(seqSpans.length > 0 ? attributeBands(lane.bands, seqSpans) : []);
   // the anchor's bands run parallel to the lane's: band k was cut from src.bands[k]
-  const anchor = lane.src && lane.src.bands.length === lane.bands.length ? f.raw?.[lane.src.track] : undefined;
+  // (a track-clock rule's own span is one on its speaker's track: its row has no `raw`)
+  const onTrack = (track: string) => f.raw?.[track] ?? (ruleClock === "track" && f.speaker === track ? [f.s0, f.s1] as [number, number] : undefined);
+  const anchor = lane.src && lane.src.bands.length === lane.bands.length ? onTrack(lane.src.track) : undefined;
   if (anchor && lane.src) {
     const picked = new Set(attributeBands(lane.src.bands, [own(anchor)]));
     lane.src.bands.forEach((b, k) => picked.has(b) && hit.add(lane.bands[k]));
   }
-  if (seqSpans.length === 0 && !anchor) return null;
+  // which audio of each track was at the ends of band k
+  let beside = false;
+  for (const { track, bands } of lane.ends ?? []) {
+    const span = onTrack(track);
+    if (!span) continue;
+    beside = true;
+    const on = bands.map(([from, to]): Band | null => { const a = from.after ?? from.before, b = to.before ?? to.after; return a && b ? [a[0], later(a[0], b[0])] : null; });
+    const picked = new Set(attributeBands(on.filter((b) => b !== null), [own(span)]));
+    on.forEach((b, k) => b && picked.has(b) && hit.add(lane.bands[k]));
+  }
+  if (seqSpans.length === 0 && !anchor && !beside) return null;
   return lane.bands.filter((b) => hit.has(b));
 }
 
@@ -866,6 +879,11 @@ function narrowLane(lane: AppliedLane, f: FindingSpans): AppliedLane | null {
     for (const r of Object.values(f.raw ?? {})) any.push([asRef(r[0]), asRef(r[1])]);
     bands = attributeBands(lane.bands, any);
   }
+  return withBands(lane, bands);
+}
+
+/** The lane with only these of its bands, and what it keeps for each of them; null for none. */
+function withBands(lane: AppliedLane, bands: readonly Band[]): AppliedLane | null {
   if (bands.length === 0) return null;
   if (bands.length === lane.bands.length) return lane;
   const keep = new Set<Band>(bands);
@@ -893,4 +911,10 @@ export function lanesOfFinding(lanes: AppliedLane[], f: FindingSpans): AppliedLa
 export function lanesForFinding(lanes: AppliedLane[], f: FindingSpans): AppliedLane[] {
   const out = lanesOfFinding(lanes, f);
   return out.length > 0 ? out : lanes;
+}
+
+/** What is left of a write's lanes when `taken`, narrowed copies of them, are out. */
+export function lanesLeft(lanes: readonly AppliedLane[], taken: readonly (readonly AppliedLane[] | null)[]): AppliedLane[] {
+  const held = new Set<Band>(taken.flatMap((t) => t ?? []).flatMap((l) => l.bands));
+  return lanes.flatMap((l) => withBands(l, l.bands.filter((b) => !held.has(b))) ?? []);
 }

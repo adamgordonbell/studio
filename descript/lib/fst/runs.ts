@@ -3,7 +3,7 @@
  * undo is asked for, and the lines that list them. `descript revert` is the command.
  */
 import { advice, PROJECT } from "../command-line.js";
-import { compsOf, type ActionEntry } from "./resolved.js";
+import { compsOf, reversalOf, type ActionEntry } from "./resolved.js";
 import { selfCheckRun, type SelfCheck } from "./run-check.js";
 import type { ResolvedProject } from "../types.js";
 
@@ -50,6 +50,13 @@ export const runId = (r: Run): string => r.id ?? r.rows[0].id ?? "";
 /** A run's id as it is printed: the start of it, enough to type back. */
 export const runName = (id: string): string => id.slice(0, 8);
 
+/** Rows without those that say only which finding a write cleared, somewhere else, when another row of the same
+ *  write says what it did: there is nothing of theirs to undo, and a run undone whole is not "partly refused". */
+function holding(rows: ActionEntry[]): ActionEntry[] {
+  const holds = new Set(rows.flatMap((e) => (reversalOf(e).by === "none" ? [] : [`${e.at} ${e.op}`])));
+  return rows.filter((e) => reversalOf(e).by !== "none" || !holds.has(`${e.at} ${e.op}`));
+}
+
 /** The one run an id, or the start of one, names. */
 function runNamed(runs: Run[], typed: string): Run | { error: string } {
   const hits = typed ? runs.filter((r) => runId(r).startsWith(typed)) : [];
@@ -78,7 +85,7 @@ export function unitsToUndo(
   choice: { row?: string; op?: string; run?: string; since?: string },
 ): { units: Unit[] } | { error: string } | { nothing: string } {
   const runs = runsOf(forward).reverse();
-  const runUnit = (r: Run): Unit => ({ label: `run ${runName(runId(r))} (${when(r.from)})`, run: r, rows: r.rows });
+  const runUnit = (r: Run): Unit => ({ label: `run ${runName(runId(r))} (${when(r.from)})`, run: r, rows: holding(r.rows) });
   const { row } = choice;
   if (row) {
     const chosen = forward.filter((e): e is ActionEntry & { id: string } => !!e.id?.startsWith(row));
@@ -91,7 +98,7 @@ export function unitsToUndo(
     const ops = [...new Set(forward.map((e) => e.op))];
     return { nothing: `Nothing of type "${choice.op}" is still applied${ops.length ? ` (types in the log: ${ops.join(", ")})` : ""}.` };
   }
-  const applied = (r: Run) => r.rows.filter((e) => e.id && live.has(e.id));
+  const applied = (r: Run) => holding(r.rows).filter((e) => e.id && live.has(e.id));
   if (choice.since) {
     const from = runNamed(runs, choice.since);
     if ("error" in from) return from;

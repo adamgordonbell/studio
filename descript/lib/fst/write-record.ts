@@ -12,11 +12,11 @@ import { cname } from "../pick-comp.js";
 import type { SpreadPlan } from "../spread-edits.js";
 import { partsBetween } from "../store/swap-parts.js";
 import type { ResolvedProject } from "../types.js";
-import { lanesForFinding, type AppliedLane } from "./action-log.js";
+import { lanesForFinding, lanesLeft, type AppliedLane } from "./action-log.js";
 import { delta, knownIssue } from "./delta.js";
 import { findingIdOf } from "./finding-id.js";
 import { recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
-import { buildActionRow, dedupeFindings, type ActionEntry, type ResolvedEntry, type Reversal } from "./resolved.js";
+import { attributableLanes, buildActionRow, dedupeFindings, type ActionEntry, type ResolvedEntry, type Reversal } from "./resolved.js";
 import type { OpLabel } from "./write-request.js";
 
 export interface RecordedWrite extends AppliedWrite {
@@ -34,7 +34,9 @@ export interface RecordedWrite extends AppliedWrite {
 }
 
 /** A forward write is one row per finding it resolved, or one row with no finding when it resolved none
- *  (a trim, a drag). `findings` missing (not linted, or the lint failed) counts as none: that row holds
+ *  (a trim, a drag). What it changed away from every finding it resolved is one more row, with no finding: the
+ *  relint clears findings far from the edit too, and a write none of whose rows holds what it did could not be
+ *  undone. `findings` missing (not linted, or the lint failed) counts as none: that row holds
  *  the write's whole record and is as reversible. A reversal is one row whatever findings came back. */
 export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Issue[]; after: readonly Issue[] }): ActionEntry[] {
   const { op, at, comp } = w;
@@ -44,8 +46,9 @@ export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Iss
   if (w.reversed) return [reversingRow(w.reversed, w, { at, comp, sequence, via: w.via, by: whole, mended })];
   const { lanes, by } = recordOfWrite(op, w, whole ?? (w.spread && { by: "spread", plan: spreadRecordOf(w.spread, w.after) }));
   const resolved = findings ? resolvedRows(findings.before, findings.after, { pre: w.pre, op, at, lanes, comp, sequence, by, mended }) : [];
-  if (resolved.length > 0) return resolved;
-  return [buildActionRow({ op, at, lanes, comp: lanes.find((l) => l.comp)?.comp ?? comp, sequence, by, mended }, null)];
+  const rest = by || resolved.length === 0 ? lanes : lanesLeft(lanes, resolved.map(attributableLanes));
+  if (resolved.length > 0 && (by || rest.length === 0)) return resolved;
+  return [...resolved, buildActionRow({ op, at, lanes: rest, comp: rest.find((l) => l.comp)?.comp ?? comp, sequence, by, mended }, null)];
 }
 
 /** The findings that are gone, each with the part of the write that is its own. Matched by identity (raw

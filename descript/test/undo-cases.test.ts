@@ -80,6 +80,11 @@ describe("a composition's clip", () => {
       expect(clips(after).map((x) => x.id)).toEqual(clips(p).filter((x) => x !== t).map((x) => x.id));
     }
   });
+  it("whose edge moves by less than a band is long comes back (nothing was recorded of the move)", () => {
+    const p = on("cards"), a = must(clips(p)[0].audioSegment, "audio");
+    const edge = (e: "start" | "end", to: number) => op({ op: "trim", comp: "cut", tauId: clips(p)[0].id, edge: e, toSrcTime: asRef(to) });
+    backAndOn(p, edge("end", a.offset + a.duration - 0.01), edge("start", a.offset + 0.012), cut(1.1, 1.9), edge("start", a.offset));
+  });
   it("deleted whole, comes back as itself (the clip beside it grew over its time)", () => {
     const [p, after] = backAndOn(on("plain"), op({ op: "remove-taus", comp: "cut", tauIds: ["cut-2"] }));
     expect([clips(p).length, clips(after).length]).toEqual([4, 3]);

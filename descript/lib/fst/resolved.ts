@@ -502,7 +502,8 @@ export function reversalOf(e: ActionEntry): Reversal {
   if (e.uninvertible) return { by: "none", reason: e.uninvertible };
   if (e.inverse?.length) return { by: "edits", edits: e.inverse };
   const lanes = attributableLanes(e);
-  return lanes?.length ? { by: "lanes", lanes } : { by: "none", reason: "recorded before revert support (no applied data) — use undo" };
+  if (lanes?.length) return { by: "lanes", lanes };
+  return { by: "none", reason: e.applied?.length ? "the edit that cleared this was made somewhere else: undo that edit by its own row" : "recorded before revert support (no applied data) — use undo" };
 }
 
 /** Can ⌘Z offer this row? One that says something happened without saying what is a hole, and offering

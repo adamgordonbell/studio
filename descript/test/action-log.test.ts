@@ -13,12 +13,13 @@
  *     removeActions drops rows by id (the persist-failure rollback)
  */
 
-import { asRef, asTrack } from "../lib/clock-types";
+import { asRef, asTrack, type TrackT } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { computeAppliedLanes, lanesForFinding, type Band, type TrackBand } from "../lib/fst/action-log.js";
+import type { TrackEnds } from "../lib/fst/track-ends.js";
+import { computeAppliedLanes, lanesForFinding, lanesOfFinding, type Band, type TrackBand } from "../lib/fst/action-log.js";
 import { buildFillerCutEdit, buildCompTrimEdit, buildTrackRedactEdit } from "../lib/fst/edits.js";
 import {
   addResolved,
@@ -227,6 +228,17 @@ describe("lanesForFinding — each lane on its own clock", () => {
     const [sub] = lanesForFinding([compLane], { rule: "tau-cut-sound", speaker: "don", s0: 1000, s1: 1000.4, raw: { [asTrackName("don")]: [asTrack(1000), asTrack(1000.4)] } });
     expect(sub.bands).toEqual([[1185, 1185.4]]);
     expect(sub.src?.bands).toEqual([[1000, 1000.4]]);
+  });
+
+  it("a track-clock finding's own span is on its speaker's track, by the anchor or by the audio at the band's ends on any track", () => {
+    // as a filler's row is stored: no `raw`. Read by its sequence time it was at neither band, and the cut had no undo
+    const filler = { rule: "tau-filler" as const, speaker: "don", s0: 1000.05, s1: 1000.3 };
+    expect(lanesOfFinding([compLane], filler).map((l) => l.bands)).toEqual([[[1185, 1185.4]]]);
+    const at = (t: number) => ({ before: [asTrack(t), 0] as [TrackT, number], after: [asTrack(t), 0] as [TrackT, number] });
+    const ends = [{ track: asTrackName("adam"), bands: [[at(900), at(900.4)], [at(1090), at(1090.4)]] as TrackEnds[] }, { track: asTrackName("don"), bands: [[at(815), at(815.4)], [at(1000), at(1000.4)]] as TrackEnds[] }];
+    const lane = { ...compLane, src: { track: asTrackName("adam"), bands: [[900, 900.4], [1090, 1090.4]] as TrackBand[] }, ends };
+    expect(lanesOfFinding([lane], filler).map((l) => l.bands)).toEqual([[[1185, 1185.4]]]);
+    expect(lanesOfFinding([lane], { ...filler, s0: 3000, s1: 3000.2 })).toEqual([]); // cleared by an edit made elsewhere
   });
 
   it("a track-clock finding on ANOTHER speaker's track lane does not attach by its plain span", () => {

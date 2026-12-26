@@ -5,6 +5,7 @@
  * the other recorded it. Pure, apart from the row ids and one console warning.
  */
 import { findSpreadSpacers, type SpreadPlan, type SpreadRecord } from "../spread-edits.js";
+import { partsBetween } from "../store/swap-parts.js";
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
 import { attachSourceAnchors, computeAppliedLanes, computeInverseEdits, noteOwners, notePartings, uninvertibleReason, warnUninvertible, type AppliedLane } from "./action-log.js";
@@ -24,8 +25,9 @@ export interface WriteRecord {
   by?: Reversal;
 }
 
-/** `planned`: a spread's reversal, which is its plan's whatever bands it changed. */
-export function recordOfWrite(op: string, { pre, edits }: Pick<AppliedWrite, "pre" | "edits">, planned?: Reversal): WriteRecord {
+/** `planned`: a spread's reversal, which is its plan's whatever bands it changed. `after`: a change to clips that no
+ *  band says (an edge moved by less than a band is long) is then recorded as the parts of the document it changed. */
+export function recordOfWrite(op: string, { pre, edits, after }: Pick<AppliedWrite, "pre" | "edits"> & Partial<AppliedWrite>, planned?: Reversal): WriteRecord {
   const lanes = computeAppliedLanes(pre, edits);
   // Ground comp cuts to track-source time so a later length change can't strand them (AppliedLane.src).
   attachSourceAnchors(pre, lanes);
@@ -33,8 +35,10 @@ export function recordOfWrite(op: string, { pre, edits }: Pick<AppliedWrite, "pr
   if (lanes.length > 0 || edits.length === 0) return { lanes };
   const inverse = computeInverseEdits(pre, edits);
   if (inverse.length > 0) return { lanes, by: { by: "edits", edits: inverse } };
-  warnUninvertible(op, edits);
   const reason = uninvertibleReason(edits);
+  const parts = after && edits.every((e) => e.type === "replaceTau") ? partsBetween(after.doc, pre.doc) : [];
+  if (parts.length > 0) return { lanes, by: { by: "edits", edits: [{ type: "swapParts", parts }] } };
+  warnUninvertible(op, edits);
   return { lanes, ...(reason ? { by: { by: "none", reason } } : {}) };
 }
 

@@ -7,7 +7,9 @@ import { asTrack, asRef, plus } from "../lib/clock-types.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
+import { noWayBack } from "../lib/fst/recorded-row.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type WritePlan } from "../lib/fst/write-plan.js";
+import { unitsToUndo } from "../lib/fst/runs.js";
 import { rowsForWrite, type RecordedWrite } from "../lib/fst/write-record.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
 import { compositionSubject } from "../lib/lint/subject.js";
@@ -120,6 +122,7 @@ describe("rowsForWrite", () => {
     expect(rows.map((r) => [r.op, r.comp, "s0" in r && r.s0])).toEqual([
       ["redact", COMP, at + 1],
       ["redact", COMP, at + 2],
+      ["redact", COMP, false], // neither is where this fixture's redact is: what it did has a row of its own (below)
     ]);
   });
 
@@ -132,6 +135,18 @@ describe("rowsForWrite", () => {
       expect(rows[0]).not.toHaveProperty("rule");
       expect(rows[0].applied!.length).toBeGreaterThan(0);
     }
+  });
+
+  it("what it changed away from every finding it resolved has a row of its own, so that some row takes all of it back", () => {
+    const { plan, after } = redacted(), write = { op: "redact" as const, at: AT, comp: COMP, pre: uiEdit(), edits: plan.rowEdits, after };
+    const far = issue(kept().sourceStart + 1e4, COMP, "um"), [whole] = rowsForWrite(write);
+    const rows = rowsForWrite(write, { before: [far], after: [] });
+    expect(rows.map((r) => "rule" in r)).toEqual([true, false]);
+    expect(rows[1].applied).toEqual(whole.applied);
+    expect([noWayBack(rows), newestUndoable(rows)?.id]).toEqual([undefined, rows[1].id]);
+    // `revert --run` undoes that one, and does not count the other as refused
+    const run = rows.map((r) => ({ ...r, runStamp: { id: "0123456789" } })) as ActionEntry[];
+    expect(unitsToUndo(run, new Set(run.map((r) => r.id)), { run: "01234567" })).toMatchObject({ units: [{ rows: [{ id: rows[1].id }] }] });
   });
 
   it("a reversal is one row whatever findings came back or went", () => {

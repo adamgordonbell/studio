@@ -17,6 +17,8 @@ import { onCross, type Cross, type Measure } from "./frame.js";
 import { flagAt, markerFlags, type Flag, type Marker } from "./marker-lane.js";
 import { DPR, WORD_MIN_PXPS } from "./paint.js";
 import { zoomBucket } from "./peaks.js";
+import { ellipsize, wrapText } from "./fit-text.js";
+import { sectionAt, type Section } from "../lib/fst/sections.js";
 import { keptAt, type KeptSegment, type SourcedSegment, type ViewSegment } from "../lib/fst/types.js";
 import type { DragState } from "./store.js";
 import { atTrimFloor, dragPreview, edgeCands, handleHalf, HANDLE_PX, pickEdge, seated, type Edge, type EdgeAt, type TrimView } from "./trim-drag.js";
@@ -32,9 +34,11 @@ export const MARKB = 46;
 export const RB = 40 + OVERB + MARKB;
 
 /** Fonts a width is measured in here and the text drawn in there. */
-export const FOLD_FONT = { badge: "600 15px sans-serif", word: "20px -apple-system,sans-serif", flag: "bold 18px sans-serif" };
+export const FOLD_FONT = { badge: "600 15px sans-serif", word: "20px -apple-system,sans-serif", flag: "bold 18px sans-serif", ruler: "22px sans-serif", section: "600 23px -apple-system,sans-serif", mark: "18px sans-serif" };
 
 const HANDLE = HANDLE_PX * DPR;
+/** from further out than this a cut is not marked: an hour has hundreds */
+const MARKS_MIN_PXPS = 2;
 
 /** What the frame reads of the view (the store's view slice is one). */
 export interface FoldCamera extends Omit<TrimView, "words"> {
@@ -64,11 +68,18 @@ export interface FoldInputs {
   /** row of the problems cursor, -1 for none */
   cursor: number;
   selection: { t0: CompT; t1: CompT } | null;
+  sections?: readonly Section[];
   /** which overlay layers are on, by layer id */
   layers: Readonly<Record<string, boolean>>;
   edit: boolean;
   measure: Measure;
 }
+
+/** A section over the lane (canvas px): its name in a box, how long it is under it. */
+export interface SectionPaint { i: number; x: number; w: number; lines: string[]; long: string; box: { x: number; y: number; w: number; h: number } }
+/** the height of a line of a section's name, and the room beside it */
+export const NAME_LINE = 28;
+export const NAME_PAD = 9;
 
 /** A stretch of a recording and the x-range it fills. */
 export interface Wave { ref: string; t0: RefT; t1: RefT; x: number; w: number }
@@ -131,7 +142,11 @@ export interface FoldFrame {
   flags: FlagPaint[];
   /** the problems cursor on the marker lane */
   cursorX: number | null;
-  overview: { ticks: { x: number; err: boolean }[]; x0: number; x1: number } | null;
+  /** the section on screen: the playhead's while it is in view, else the middle's; -1 for none */
+  section: number;
+  /** the sections over the lane, from far out; `lines` empty where a name has no room */
+  names: SectionPaint[];
+  overview: { cells: { x: number; w: number; i: number }[]; ticks: { x: number; err: boolean }[]; x0: number; x1: number } | null;
   head: number | null;
   wordsHidden: boolean;
   handles: Handle[];
@@ -143,7 +158,9 @@ export interface FoldFrame {
 /** What is under a point. Every kind needs an answer wherever a press or a click is handled. */
 export type FoldTarget =
   /** the whole-episode strip; `px` is the content x it stands for */
-  | { kind: "overview"; px: number }
+  | { kind: "overview"; px: number; section?: number }
+  /** a section's name on the lane */
+  | { kind: "section"; i: number }
   | { kind: "flag"; nav: number }
   /** the marker lane, between flags */
   | { kind: "markerLane" }
@@ -222,12 +239,23 @@ function spedBadge(s: KeptSegment, x: number, w: number, width: number, measure:
 
 function clipsOnScreen(inp: FoldInputs, canvasX: (px: number) => number): ClipPaint[] {
   const { view: v, size, edit, measure } = inp, out: ClipPaint[] = [];
+  let labelled = -Infinity;   // where the last mark's label ends
+  /** Further out the marks crowd: one keeps its line, and its label only clear of the one before. Furthest out they would cover the wave. */
+  const thin = (body: ClipBody, mid: number, w: number): ClipBody | null => {
+    if (body.kind !== "mark" || v.pxps >= WORD_MIN_PXPS) return body;
+    if (v.pxps < MARKS_MIN_PXPS && w === 0) return null;
+    const half = measure(FOLD_FONT.mark, body.label) / 2 + 6;
+    if (mid - half < labelled) return { ...body, label: "" };
+    labelled = mid + half;
+    return body;
+  };
   v.segs.forEach((s, i) => {
     const x = canvasX(v.layout[i].x), w = v.layout[i].w * DPR;
     if (x + w < 0 || x > size.w) return;
-    const picked = edit && s.type === "kept" && s.tauId === v.pick ? s : null;
+    const picked = edit && s.type === "kept" && s.tauId === v.pick ? s : null, body = thin(clipBody(s, x, w, inp), x + w / 2, w);
+    if (!body) return;
     out.push({
-      x, w, body: clipBody(s, x, w, inp), current: i === v.sel,
+      x, w, body, current: i === v.sel,
       badge: edit && s.type === "kept" && isSped(s) ? spedBadge(s, x, w, size.w, measure) : null,
       picked: picked && { cross: w > 40 ? { x: x + w - 18, y: RB + 18, tauId: picked.tauId } : null },
     });
@@ -238,7 +266,7 @@ function clipsOnScreen(inp: FoldInputs, canvasX: (px: number) => number): ClipPa
 /** Even composition times. They land unevenly: the lane is not linear in time across cuts. */
 function rulerTicks(v: FoldCamera, width: number, canvasX: (px: number) => number): FoldFrame["ruler"] {
   const a = xToCompHeld(v, v.scrollX), b = xToCompHeld(v, v.scrollX + width / DPR);
-  const from = Math.min(a, b), to = Math.max(a, b), step = niceStep(96 / Math.max(1, v.pxps)), out = [];
+  const from = Math.min(a, b), to = Math.max(a, b), step = niceStep(96 / Math.max(0.02, v.pxps)), out = [];
   for (let t = plus(zero<CompT>(), Math.ceil(from / step) * step); t <= to + step; t = plus(t, step)) {
     const px = compToX(v, t), x = canvasX(px);
     if (px >= 0 && x >= -2 && x <= width) out.push({ x, label: fmtR(t) });
@@ -255,15 +283,32 @@ function namedFlags(flags: readonly Flag[], measure: Measure): FlagPaint[] {
   });
 }
 
-/** Every finding and the window on screen, at their place in the whole composition. */
-function overviewStrip(v: FoldCamera, markers: readonly Marker[], width: number): FoldFrame["overview"] {
+/** What is on screen from too far out to edit is which section is where. A name stays in view while any
+ *  of its section does, and wraps, then is cut, to the room there. */
+function sectionNames(v: FoldCamera, sections: readonly Section[], { w: width, h }: FoldInputs["size"], canvasX: (px: number) => number, measure: Measure): SectionPaint[] {
+  const most = Math.max(1, Math.min(4, Math.floor((h - RB) / NAME_LINE) - 2)), edges = [...sections.map((s) => compToXClamped(v, s.t0)), v.totalPx].map(canvasX);
+  return sections.flatMap(({ text, t0, t1 }, i) => {
+    const x = edges[i], x1 = edges[i + 1], a = Math.max(0, x), b = Math.min(width, x1), room = b - a - 2 * NAME_PAD;
+    if (x1 <= 0 || x >= width || x1 <= x) return [];
+    const whole = x >= -1 && x1 <= width + 1, wide = (font: string) => (s: string) => measure(font, s);
+    const lines = room >= (whole ? 60 : 160) ? wrapText(text, room, most, wide(FOLD_FONT.section)) : [];
+    const long = lines.length ? ellipsize(fmtR(t1 - t0), room, wide(FOLD_FONT.ruler)) : "";
+    const w = Math.max(...lines.map(wide(FOLD_FONT.section)), wide(FOLD_FONT.ruler)(long), 0) + 2 * NAME_PAD;
+    return [{ i, x, w: x1 - x, lines, long, box: { x: a, y: RB + 4, w, h: (lines.length + 1) * NAME_LINE + 8 } }];
+  });
+}
+
+/** Every section, every finding and the window on screen, at their place in the whole composition. */
+function overviewStrip(v: FoldCamera, sections: readonly Section[], markers: readonly Marker[], width: number): FoldFrame["overview"] {
   if (!(v.totalPx > 0)) return null;
   const at = (px: number): number => Math.round((px / v.totalPx) * width), ticks = new Map<number, boolean>();
   for (const m of markers) {
     const px = compToXClamped(v, m.t);
     if (px >= 0 && !ticks.has(at(px))) ticks.set(at(px), m.err);   // one per column
   }
-  return { ticks: [...ticks].map(([x, err]) => ({ x, err })), x0: at(v.scrollX), x1: at(v.scrollX + width / DPR) };
+  const edges = [...sections.map((s) => Math.max(0, compToXClamped(v, s.t0))), v.totalPx].map((px) => (px / v.totalPx) * width);
+  const cells = sections.map((_, i) => ({ x: edges[i], w: edges[i + 1] - edges[i], i })).filter((c) => c.w > 0);
+  return { cells, ticks: [...ticks].map(([x, err]) => ({ x, err })), x0: at(v.scrollX), x1: at(v.scrollX + width / DPR) };
 }
 
 function handlesOnScreen(v: FoldCamera, { w: width, h }: FoldInputs["size"], lit: readonly (EdgeAt | null)[], canvasX: (px: number) => number): Handle[] {
@@ -307,6 +352,7 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
   const flagX = (t: CompT): number | null => { const px = compToXClamped(v, t); return px < 0 ? null : canvasX(px); };
   const under = lints && settled.cursor >= 0 ? markers.find((m) => m.nav === settled.cursor) : undefined;
   const headPx = compToX(v, head), headX = canvasX(headPx);
+  const headShown = headPx >= 0 && headX >= 0 && headX <= size.w, sections = settled.sections ?? [];
   const tools = edit && v.pxps >= WORD_MIN_PXPS;   // too far out to aim at an edge
   const sel = tools && selection ? { ...selection, at: ends(compToX, [selection.t0, selection.t1]) } : null;
   const picked = settled.pickedEdge ? seated(v.segs, { ...settled.pickedEdge, segIdx: v.sel }) : null;
@@ -318,9 +364,11 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
     band: armed && band && { x0: band[0], x1: band[1], loop: armed.loop, core: armed.core && ends(compToXClamped, armed.core) },
     flags: lints ? namedFlags(markerFlags(markers, flagX, size.w), measure) : [],
     cursorX: under ? flagX(under.t) : null,
-    overview: lints ? overviewStrip(v, markers, size.w) : null,
-    head: headPx >= 0 && headX >= 0 && headX <= size.w ? headX : null,
-    wordsHidden: v.pxps < WORD_MIN_PXPS && v.words.length > 0,
+    overview: lints || sections.length ? overviewStrip(v, sections, lints ? markers : [], size.w) : null,
+    section: sectionAt(sections, headShown ? head : xToCompHeld(v, v.scrollX + size.w / DPR / 2)),
+    names: v.pxps < WORD_MIN_PXPS ? sectionNames(v, sections, size, canvasX, measure) : [],
+    head: headShown ? headX : null,
+    wordsHidden: v.pxps < WORD_MIN_PXPS && v.words.length > 0 && !sections.length,   // the names are there instead
     handles: tools ? handlesOnScreen(v, size, [settled.hoverEdge, picked], canvasX) : [],
     trim: !tools ? null : drag ? trimLine(v, drag, canvasX) : picked && { x: canvasX(edgeX(v.layout, picked.segIdx, picked.edge)), side: picked.edge, text: `◂ ▸ ${picked.edge} of clip` },
     selection: sel?.at ? { t0: sel.t0, t1: sel.t1, x0: sel.at[0], x1: sel.at[1], text: (sel.t1 - sel.t0).toFixed(2) + "s selected" } : null,
@@ -353,7 +401,7 @@ const nearEnd = (r: { x0: number; x1: number } | null, x: number): "t0" | "t1" |
 
 /** What is under the point, the topmost first. */
 export function foldHitAt(f: FoldFrame, x: number, y: number): FoldTarget {
-  if (y < OVERB) return { kind: "overview", px: overviewPx(f, x) };
+  if (y < OVERB) return { kind: "overview", px: overviewPx(f, x), section: f.overview?.cells.find((c) => x >= c.x && x < c.x + c.w)?.i };
   if (y < OVERB + MARKB) {
     const flag = flagAt(f.flags, x);
     return flag ? { kind: "flag", nav: flag.nav } : { kind: "markerLane" };
@@ -362,6 +410,8 @@ export function foldHitAt(f: FoldFrame, x: number, y: number): FoldTarget {
     const end = nearEnd(f.band, x);
     return end ? { kind: "bandEdge", end } : { kind: "gutter" };
   }
+  const named = f.names.find(({ lines, box }) => lines.length && x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h);
+  if (named) return { kind: "section", i: named.i };
   const cross = f.clips.find((c) => c.picked?.cross && onCross(c.picked.cross, x, y))?.picked?.cross;
   if (cross) return { kind: "remove", tauId: cross.tauId };
   const sel = f.selection, end = nearEnd(sel, x);   // a selection's own handles win over the clip edges under them

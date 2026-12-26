@@ -18,6 +18,7 @@ import type { RefScenes } from "./reality-schedule.js";
 import type { RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "../lib/fst/lane-gaps.js";
 import type { ViewSegment } from "../lib/fst/types.js";
+import type { Section } from "../lib/fst/sections.js";
 import type { RowRule } from "../lib/lint/rule-names.js";
 export { rowTrackSpan, rowClipSpan } from "../lib/fst/row-span.js";
 import type { FindingRow, LintRow, QuestionSetSummary } from "../lib/fst/routes.js";
@@ -96,6 +97,8 @@ export interface ViewSlice {
   /** The derived segments. outStart/outEnd are composition time; sourceStart/sourceEnd/rawStart/
    *  rawEnd are on the segment's OWN recording's clock (sequence time for a combined sequence). */
   segs: ViewSegment[];
+  /** the headings, each to the next (lib/fst/sections.ts) */
+  sections: readonly Section[];
   layout: { x: number; w: number }[];
   sel: number;
   /** The clip the user CLICKED (tau id) — what ⌫ and the corner ✕ remove. Separate from `sel`,
@@ -358,7 +361,7 @@ function initialState(): ClientState {
       // Absent → round trip. A tripwire mismatch flips one to false for the session (B3).
       optimistic: { trim: true, cut: true, redact: true, restore: true, "delete-range": true, "silence-range": true, "remove-taus": true, undo: true, redo: true } },
     view: { comp: "", thr: 5, pxps: 32, scrollX: 0, totalPx: 0, total: asComp(0), collapse: true, projName: "",
-      srcNames: [], segs: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
+      srcNames: [], segs: [], sections: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
     playback: { going: null, headC: asComp(0), winC0: null, winC1: null, loadingNext: false, follow: true, rate: 1,
       srcFocus: false, srcPxps: 32, srcCenter: asSeq(0), srcHead: asSeq(0), soloTrack: null, srcWinS0: null, srcWinS1: null, srcLoadingNext: false, spectroLane: -1,
       audRange: null, audCoreC: null, stopAtC: null, stoppedAtEnd: false, audLoop: false,

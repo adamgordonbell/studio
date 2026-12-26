@@ -19,7 +19,7 @@ import { defineConfig } from "@playwright/test";
 //   fst-repair.spec.ts        — a project whose damage stops every save: the notice on opening, and its Repair
 export default defineConfig({
   testDir: "test",
-  testMatch: ["fst-edit-ui.spec.ts", "fst-no-drag.spec.ts", "fst-server-http.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts", "fst-problems-panel.spec.ts", "fst-sped-clips.spec.ts", "fst-lane-gaps.spec.ts", "fst-lane-words.spec.ts", "fst-goto.spec.ts", "fst-repair.spec.ts"],
+  testMatch: ["fst-edit-ui.spec.ts", "fst-no-drag.spec.ts", "fst-sections.spec.ts", "fst-server-http.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts", "fst-problems-panel.spec.ts", "fst-sped-clips.spec.ts", "fst-lane-gaps.spec.ts", "fst-lane-words.spec.ts", "fst-goto.spec.ts", "fst-repair.spec.ts"],
   fullyParallel: true,
   // ~750 MB per server (the decoded fixture audio); 4 is comfortable on this machine.
   workers: process.env.FST_WORKERS ? Number(process.env.FST_WORKERS) : 4,

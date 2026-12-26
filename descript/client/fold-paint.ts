@@ -5,7 +5,7 @@
 // the pointer belongs there.
 
 import { paintCross } from "./frame.js";
-import { FOLD_FONT, MARKB, OVERB, RB, type ClipBody, type ClipPaint, type FoldFrame } from "./fold-frame.js";
+import { FOLD_FONT, MARKB, NAME_LINE, NAME_PAD, OVERB, RB, type ClipBody, type ClipPaint, type FoldFrame } from "./fold-frame.js";
 import { drawLabels } from "./label-painter.js";
 import type { LabelsReply } from "./peaks.js";
 import { COL, RAWCOL } from "./paint.js";
@@ -72,7 +72,7 @@ function paintBody(ctx: Ctx2D, f: FoldFrame, c: ClipPaint, ink: FoldInk, gain: n
       ctx.strokeStyle = source ? "#7c5cff" : "#3a3f4b"; ctx.lineWidth = 2;
       if (b.look === "collapsed-skip") ctx.setLineDash([7, 5]);
       ctx.strokeRect(x + 1, RB + 4, w - 2, h - RB - 12); ctx.setLineDash([]);
-      ctx.fillStyle = "#aab"; ctx.font = "18px sans-serif"; ctx.textAlign = "center";
+      ctx.fillStyle = "#aab"; ctx.font = FOLD_FONT.mark; ctx.textAlign = "center";
       ctx.fillText(b.label, x + w / 2, h / 2); ctx.textAlign = "left";
     }
   }
@@ -135,9 +135,11 @@ function paintFlags(ctx: Ctx2D, f: FoldFrame): void {
   }
 }
 
-function paintOverview(ctx: Ctx2D, { ticks, x0, x1 }: NonNullable<FoldFrame["overview"]>, width: number): void {
+function paintOverview(ctx: Ctx2D, { cells, ticks, x0, x1 }: NonNullable<FoldFrame["overview"]>, on: number, width: number): void {
   ctx.fillStyle = "#0c0f15"; ctx.fillRect(0, 0, width, OVERB);
-  for (const { x, err } of ticks) { ctx.fillStyle = err ? "#ff8f6b" : "#8fb6ff"; ctx.fillRect(x, 3, 2, OVERB - 6); }
+  for (const { x, w, i } of cells) { ctx.fillStyle = i === on ? "#3d6fb8" : i % 2 ? "#1f2532" : "#2b3343"; ctx.fillRect(x, 2, Math.max(1, w - 2), OVERB - 4); }
+  const top = cells.length ? OVERB - 13 : 3;   // under the sections, not across them
+  for (const { x, err } of ticks) { ctx.fillStyle = err ? "#ff8f6b" : "#8fb6ff"; ctx.fillRect(x, top, 2, OVERB - top - 3); }
   ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 2; ctx.strokeRect(x0 + 1, 1, Math.max(3, x1 - x0 - 2), OVERB - 2);
   ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.fillRect(x0, 0, Math.max(3, x1 - x0), OVERB);
 }
@@ -182,6 +184,21 @@ function gainOf(f: FoldFrame, tiles: TilePainter): number {
   return pk > 0 ? Math.min(1 / pk, 8) : 1;
 }
 
+/** The sections over the lane. The box keeps a name readable on the wave; blue is the current one. */
+function paintNames(ctx: Ctx2D, f: FoldFrame): void {
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  for (const { i, x, w, lines, long, box } of f.names) {
+    const on = i === f.section;
+    if (on) { ctx.fillStyle = "rgba(90,150,230,0.16)"; ctx.fillRect(x, RB, w, f.h - RB); }
+    ctx.strokeStyle = on ? "#7fb0ff" : "#4a5569"; ctx.lineWidth = 2; line(ctx, x, RB, x, f.h);
+    if (!lines.length) continue;
+    ctx.fillStyle = on ? "rgba(36,66,112,0.92)" : "rgba(16,19,26,0.82)"; ctx.fillRect(box.x + 1, box.y, box.w, box.h);
+    ctx.fillStyle = on ? "#fff" : "#d5dae5"; ctx.font = FOLD_FONT.section;
+    lines.forEach((text, n) => ctx.fillText(text, box.x + NAME_PAD, box.y + (n + 1) * NAME_LINE - 5));
+    ctx.fillStyle = "#aeb6c4"; ctx.font = FOLD_FONT.ruler; ctx.fillText(long, box.x + NAME_PAD, box.y + (lines.length + 1) * NAME_LINE - 5);
+  }
+}
+
 export function paintFold(ctx: Ctx2D, f: FoldFrame, ink: FoldInk): void {
   const { w, h } = f, gain = gainOf(f, ink.tiles);
   ctx.clearRect(0, 0, w, h);
@@ -189,8 +206,9 @@ export function paintFold(ctx: Ctx2D, f: FoldFrame, ink: FoldInk): void {
   for (const c of f.clips) paintClip(ctx, f, c, ink, gain);
   paintRuler(ctx, f);
   if (f.band) paintBand(ctx, f.band, h);
+  paintNames(ctx, f);
   paintFlags(ctx, f);
-  if (f.overview) paintOverview(ctx, f.overview, w);
+  if (f.overview) paintOverview(ctx, f.overview, f.section, w);
   if (f.head !== null) {
     const x = f.head;
     ctx.strokeStyle = "#ff5252"; ctx.lineWidth = 2; line(ctx, x, 0, x, h);

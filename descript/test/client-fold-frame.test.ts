@@ -181,7 +181,7 @@ describe("findings", () => {
   it("the overview shows all of them and the window, whatever the scroll", () => {
     const f = frame(GAP, { markers, view: { pxps: 1000, scrollX: 1000 } });
     expect(f.flags).toEqual([]);
-    expect(f.overview).toEqual({ ticks: [{ x: 120, err: false }, { x: 144, err: false }, { x: 960, err: true }], x0: 240, x1: 384 });
+    expect(f.overview).toEqual({ cells: [], ticks: [{ x: 120, err: false }, { x: 144, err: false }, { x: 960, err: true }], x0: 240, x1: 384 });
     expect(foldHitAt(f, 600, 5)).toEqual({ kind: "overview", px: 2500 });
     expect([overviewPx(f, -50), overviewPx(f, 9999)]).toEqual([0, 5000]);
   });

@@ -52,6 +52,19 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   .panel{padding:8px 14px;flex:0 0 auto}
   .ph{display:flex;gap:10px;align-items:center;color:var(--mut);font-size:11px;margin-bottom:4px}
   canvas{width:100%;display:block}
+  .crumb{display:none;align-items:center;gap:7px;position:relative;font-size:13px;min-width:0}
+  .sectioned .crumb{display:flex} .sectioned #foldlab{display:none} .sectioned #stat{margin-left:auto;white-space:nowrap}
+  .crumb button{background:none;border:0;color:var(--mut);font-size:13px;padding:2px 6px;border-radius:5px}
+  .crumb button:hover,.crumb button:focus-visible{background:#222a3a;color:var(--fg)}
+  .crumb .crumball{margin-left:-6px} .crumbsep{color:#4a5160} .crumbwhere{white-space:nowrap;font-variant-numeric:tabular-nums;margin-left:4px}
+  .crumb .crumbhere{display:flex;gap:6px;color:var(--fg);font-weight:600;min-width:0} .crumbmore{color:#7fb0ff}
+  .crumbname,.sect{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .crumbname{max-width:44ch}
+  .secmenu{position:absolute;left:52px;top:calc(100% + 4px);z-index:70;width:430px;max-width:80vw;max-height:70vh;overflow-y:auto;background:#161b26;border:1px solid #3d4658;border-radius:8px;padding:6px 0;box-shadow:0 10px 30px #000a}
+  .secmenu .secrow{display:flex;gap:10px;width:100%;padding:4px 12px;border-radius:0;color:#d5dae5;text-align:left;font-size:12.5px}
+  .secmenu .secrow.on{background:#3d6fb8;color:#fff;font-weight:600} .secmenu .secrow:focus{outline:2px solid #7fb0ff;outline-offset:-2px}
+  .secn{width:18px;text-align:right;opacity:.55} .sect{flex:1} .sectime{min-width:40px;text-align:right;opacity:.7;font-variant-numeric:tabular-nums}
+  .sectip{position:fixed;z-index:60;max-width:340px;pointer-events:none;background:#1b2130;border:1px solid #3d4658;border-radius:6px;padding:6px 10px;color:var(--fg);font-size:12px;line-height:17px}
+  .sectip b{display:block;overflow-wrap:anywhere} .sectip span{color:#98a2b5}
   #src.focused{box-shadow:inset 0 0 0 2px #ffd24e}
   #srcfoc{color:#ffd24e;font-size:11px;margin-left:8px}
   #hint{margin-left:auto;color:var(--mut);font-size:11px}
@@ -222,7 +235,7 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   </span>
 </div>
 <div class="panel">
-  <div class="ph"><b id="hdr"></b><span style="color:var(--accent)">folded edit &middot; cuts re-inserted</span><span id="stat"></span></div>
+  <div class="ph"><b id="hdr"></b><span id="foldlab" style="color:var(--accent)">folded edit &middot; cuts re-inserted</span><span id="stat"></span></div>
   <canvas id="fold" height="260"></canvas>
   <div id="busy"><span class="spinner"></span><span id="busymsg">loading&hellip;</span></div>
 </div>

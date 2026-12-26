@@ -22,7 +22,7 @@ import { clearFetchQueue, zoomBucket } from "../peaks.js";
 import { createTilePainter } from "../tile-painter.js";
 import { createLabels } from "../label-painter.js";
 import { DPR, WORD_MIN_PXPS } from "../paint.js";
-import { foldFrame, foldHitAt, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
+import { foldFrame, foldHitAt, OVERB, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
 import { paintFold } from "../fold-paint.js";
 import { zoomFactor } from "../wheel-zoom.js";
 import { SEL_MIN, type Marquee } from "../marquee-drag.js";
@@ -44,6 +44,8 @@ export interface FoldDeps {
   unfocusSrc: () => void;
   /** the marquee (widgets/marquee.ts): a press on a clip starts one, a draw moves its bar along */
   marquee: Marquee;
+  /** the section a draw has as the current one, -1 for none (widgets/sections.ts) */
+  atSection: (i: number) => void;
   /** --allow-write flag: gates the trim-drag/marquee gestures + the edit overlays (main.ts EDIT) */
   EDIT: boolean;
 }
@@ -75,7 +77,7 @@ export interface FoldWidget {
 }
 
 export function createFold(deps: FoldDeps): FoldWidget {
-  const { startAt, audition, unfocusSrc, marquee, EDIT } = deps;
+  const { startAt, audition, unfocusSrc, marquee, atSection, EDIT } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
   const IX = store.state.interaction;
@@ -99,6 +101,15 @@ export function createFold(deps: FoldDeps): FoldWidget {
   const segAtBiasAfter=(t: CompT)=>layout.segAtBiasAfter(V.segs,t);
   function showEdge(t: CompT){ if(V.pxps<WORD_MIN_PXPS){ V.pxps=EDGE_PXPS; document.querySelectorAll(".zoom").forEach(x=>x.classList.remove("on")); relayout(); V.scrollX=compToX(t)-A("#fold").clientWidth/2; clampScroll(); }
     ensureVisible(t); draw(); drawSrc(); }
+  /** The zoom with all of it on screen: as far out as there is anything to see. */
+  const fitAll=()=>layout.fitPxps(V.segs,V.collapse,A("#fold").clientWidth);
+  function zoomTo(z: number,left: CompT,margin: number){ V.pxps=z; document.querySelectorAll(".zoom").forEach(x=>x.classList.remove("on"));
+    relayout(); V.scrollX=layout.compToXClamped(V,left)-margin; clampScroll(); draw(); drawSrc(); }
+  function showSection(i: number){ const s=V.sections[i], W=A("#fold").clientWidth; if(!s) return;
+    unfocusSrc(); exec("aud.disarm"); SEL.edge=null; V.pick=null; PB.headC=s.t0;
+    const idx=layout.segForJump(V.segs,s.t0); if(idx>=0) V.sel=idx;
+    if(PB.going?.on==="comp") startAt(s.t0);
+    zoomTo(Math.max(fitAll(),Math.min(260,W*0.94/Math.max(0.1,s.t1-s.t0))),s.t0,W*0.03); }
   // Post-edit reseats use this instead of unconditional centering: recentering moves EVERY
   // pixel on screen and costs the user their bearings, even when the seat was already in
   // view. If the target is comfortably visible, the viewport does not move at all; only an
@@ -200,9 +211,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
     const c=A("#fold"); if(!c.width) return; const ctx=context2d(c);
     frame=foldFrame({ view:V, size:{w:c.width,h:c.height}, drag:IX.drag, hoverEdge:IX.hoverEdge, pickedEdge:EDIT?SEL.edge:null, head:PB.headC,
       band:PB.audRange&&{range:PB.audRange,core:PB.audCoreC,loop:PB.audLoop}, markers:PR.markers, cursor:PR.probIdx,
-      selection:SEL.foldSel, layers:PF.layerOn, edit:EDIT,
+      selection:SEL.foldSel, sections:V.sections, layers:PF.layerOn, edit:EDIT,
       measure:(font,text)=>{ ctx.font=font; return ctx.measureText(text).width; } });
-    paintFold(ctx,frame,ink);
+    paintFold(ctx,frame,ink); atSection(frame.section);
     if(EDIT&&V.pxps>=WORD_MIN_PXPS&&(SEL.foldSel||SEL.laneSel)) marquee.place();
   }
 
@@ -263,11 +274,12 @@ export function createFold(deps: FoldDeps): FoldWidget {
     draw(); }
 
   /** The pointer over each target. A trim edge shows its own wherever it is under the pointer. */
-  const CURSOR: Record<FoldTarget["kind"],string>={ overview:"pointer", flag:"pointer", markerLane:"", bandEdge:"ew-resize", gutter:"crosshair",
+  const CURSOR: Record<FoldTarget["kind"],string>={ overview:"pointer", section:"pointer", flag:"pointer", markerLane:"", bandEdge:"ew-resize", gutter:"crosshair",
     remove:"pointer", selectionEdge:"", trim:"ew-resize", clip:"", empty:"" };
   const inStrips=(t: FoldTarget)=>t.kind==="overview"||t.kind==="flag"||t.kind==="markerLane"||t.kind==="bandEdge"||t.kind==="gutter";
   function hover(e: MouseEvent){ if(!frame||IX.drag) return;
-    const {x,y}=at(e), hit=foldHitAt(frame,x,y), c=A("#fold");
+    const {x,y}=at(e), hit=foldHitAt(frame,x,y), c=A("#fold"), over=hit.kind==="overview"?hit.section:hit.kind==="section"?hit.i:undefined;
+    exec("section.tip",over===undefined?null:{i:over,x:e.clientX,y:c.getBoundingClientRect().top+(hit.kind==="overview"?OVERB/DPR+6:y/DPR+18)});
     if(EDIT) c.title=hit.kind==="clip"&&hit.sped?SPED_WHY:"";   // why nothing on it can be grabbed
     if(!EDIT||inStrips(hit)||hit.kind==="remove"){ if(!gutterDrag&&!IX.selDrag) c.style.cursor=CURSOR[hit.kind]; return; }
     const h=trimEdgeAt(frame,x,y), was=IX.hoverEdge;
@@ -289,7 +301,10 @@ export function createFold(deps: FoldDeps): FoldWidget {
       // selection, scroll-into-view and arming are the same from the list and the timeline.
       case "flag": e.preventDefault(); e.stopPropagation(); foldClicks.pressed(); exec("problems.jump",hit.nav); return;
       case "markerLane": return;
-      case "overview": { e.preventDefault(); e.stopPropagation(); foldClicks.pressed(); overviewScroll(hit.px);
+      case "section": e.preventDefault(); foldClicks.pressed(); showSection(hit.i); return;
+      case "overview": { e.preventDefault(); e.stopPropagation(); foldClicks.pressed();
+        if(hit.section!==undefined&&V.totalPx<=A("#fold").clientWidth+1){ showSection(hit.section); return; }   // all of it is on screen: nowhere to scroll
+        overviewScroll(hit.px);
         const mv=(ev: MouseEvent)=>{ if(frame) overviewScroll(overviewPx(frame,at(ev).x)); };
         const up=()=>{ window.removeEventListener("mousemove",mv); window.removeEventListener("mouseup",up); };
         follow(mv,up); return; }
@@ -335,7 +350,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       A("#fold").addEventListener("wheel",(e: WheelEvent)=>{ e.preventDefault();
         if(e.shiftKey||e.ctrlKey||e.metaKey){
           const rect=A("#fold").getBoundingClientRect(); const cssX=e.clientX-rect.left; const contentPx=V.scrollX+cssX;
-          const np=Math.max(2,Math.min(6000,V.pxps*zoomFactor(e))); const f=np/V.pxps; V.pxps=np;
+          const np=Math.max(Math.min(2,fitAll()),Math.min(6000,V.pxps*zoomFactor(e))); const f=np/V.pxps; V.pxps=np;
           document.querySelectorAll(".zoom").forEach(x=>x.classList.remove("on"));
           relayout(); V.scrollX=contentPx*f-cssX; clampScroll(); draw(); drawSrc();
         } else { V.scrollX+=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY); clampScroll(); draw(); drawSrc(); }
@@ -346,11 +361,14 @@ export function createFold(deps: FoldDeps): FoldWidget {
       c.addEventListener("dblclick",(e)=>{ if(!frame) return; const on=segmentAt(frame,at(e).x), s=on&&frame.view.segs[on.segIdx];
         if(s&&isSourced(s)) audition(s.sourceStart,s.sourceEnd,s.sourceId); });
       c.addEventListener("mousemove",hover);
+      c.addEventListener("mouseleave",()=>exec("section.tip",null));
       c.addEventListener("mousedown",press);
     },
     commands: [
       // fold.showRange — the old jumpToProblem, now owned here (problems.ts execs it with a ShowRangeArg).
       { id:"fold.showRange", run(arg){ jumpToProblem(arg.t,arg.tEnd,arg.arm,arg.finding); } },
+      { id:"fold.showSection", run:showSection },
+      { id:"fold.showAll", run(){ zoomTo(fitAll(),asComp(0),0); } },
       // Repaint after problems.ts republishes PR.markers (a relint, a filter/sort change).
       // A command, not an import: widgets never reach into each other.
       { id:"fold.repaint", run(){ scheduleDraw(); } },

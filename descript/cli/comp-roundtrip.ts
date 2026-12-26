@@ -78,6 +78,7 @@ import { timesAcross, seamView, twinCopies } from "../lib/comp-roundtrip/across.
 import { formatTimeTenths as fmt } from "../lib/utils.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { newRoughJoins } from "./rough-joins.js";
 import { EXIT, runMain } from "./exit.js";
 
 /** A file (a map, a data.toml) says which composition an edit goes to: that very name, ignoring
@@ -265,6 +266,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, plan, apply
   console.log(`\n4. Verify (in memory)...`);
   const verdict = pushVerdict(plan, res, twinCopies(map, res.pulled), allowRefused);
   for (const line of verdict.lines) console.log(line);
+  if (!verdict.unchanged) for (const line of (await newRoughJoins(project, res.project, map.comp, projectId)).lines) console.log(`   ${line}`);
   if (ofResult) for (const line of await ofResult(res)) console.log(line);
 
   const saved = await finishLiveEdit({

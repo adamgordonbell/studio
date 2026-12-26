@@ -121,7 +121,7 @@ const readTrim = (b: Raw<TrimBody>, project: ResolvedProject): WriteRequest | Re
  *  only — cuts queue behind other edits, so the clip is re-resolved by span at apply time (see
  *  CutSpec.tauId). refId is the span's clock (the row's clip ref) — keeps the span fallback on its
  *  own sequence when the comp plays from two (CutSpec.refId). */
-const readCut = (b: Raw<CutBody>): WriteRequest | Refusal => {
+export const readCut = (b: Raw<CutBody>): WriteRequest | Refusal => {
   const at = span(b.s0, b.s1, asRef); // the /edit/cut contract: the clip's own clock
   const comp = nonEmpty(b.comp);
   if (!comp || !at) return { error: "cut needs {comp, s0, s1}" };

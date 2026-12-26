@@ -58,6 +58,9 @@
  * Several ids take one option. An edge move, a cut, a trim, a mute or a cut's spread is made for all of them
  * as one batch: saved together, one relint after the last, and each row its own run in History.
  *
+ * Before `--cut` is made, the joins it would leave on a sound are listed, by the same check that makes the
+ * cut-sound rows. It is a warning: the cuts are made all the same. With `--list` nothing is written.
+ *
  * `resolve` and `fix` end in a receipt (lib/receipt.ts, cli/acting.ts): each row asked for, fixed or not
  * fixed (and as which row it is still there); the NEW rows the change made; what is heard differently;
  * what is to be carried into the episode's files; the command that undoes it. `--json` prints that as one
@@ -90,6 +93,10 @@ import { clipName } from "../lib/clip-name.js";
 import { get, post, inBatch, forgetClips, compClips, clipAround, editorLine, inComp, onProject, theProject, trackLabels, trackLevel, headAsked, type Clip } from "./fst-client.js";
 import { keepingStdout } from "./say-receipt.js";
 import { acting, planned, RECEIPT_FLAGS, type Did } from "./acting.js";
+import { newRoughJoins } from "./rough-joins.js";
+import { buildFstEdits } from "../lib/fst/edits.js";
+import { readCut, refused } from "../lib/fst/read-body.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
 import { runMain } from "./exit.js";
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
 import { knownRows, listRows, rowAt, spotNow } from "./problem-rows.js";
@@ -662,6 +669,12 @@ export async function main(): Promise<void> {
     const other = "ignore" in options ? "--unignore" : "unignore" in options ? "--ignore" : undefined;
     return other && done.length ? { undo: editorLine("problems", { more: ["resolve", ...done.map((r) => r.id)], typed: other, flags: { comp: open.comp } }) } : {};
   };
+  if ("list" in options && verb === "resolve" && !("cut" in options)) throw new Error("--list goes with `fix`, or with `resolve <id> … --cut`: it says what would be done, and writes nothing");
+  if (verb === "resolve" && "cut" in options) {
+    const asked = [...new Set(positional)].map((id) => byIdIn(open.rows, id)).filter((r) => r !== undefined);
+    await sayNewJoins(asked, open.comp);
+    if ("list" in options) return planned(asked.map((r) => ({ run: editorLine("problems", { more: ["resolve", r.id], typed: "--cut", flags: { comp: open.comp } }), why: saidOf(r) })));
+  }
   if (verb === "resolve" && positional.length > 1) return acting(open.comp, options, async () => { const did = await resolveSeveral(positional, open, filter, options); return { ...did, ...back(did.rows ?? []) }; });
   const pick = (id: string | undefined) => {
     if (!id || id === "next") return open.rows[0];
@@ -705,6 +718,35 @@ export async function main(): Promise<void> {
 
 type Listed = Awaited<ReturnType<typeof rows>>;
 type Filter = { rule?: string; tier?: string };
+
+/** Before fillers are cut: the joins that would land on a sound, each with the row whose cut makes it. The cuts are
+ *  made in memory, as the server will make them, on the document it has. */
+async function sayNewJoins(asked: readonly IdRow[], comp: string): Promise<void> {
+  const { project } = await compClips(comp), clips = await timeline(comp);
+  let after = project;
+  const made: { id: string; s0: number; s1: number }[] = [];
+  for (const r of asked) {
+    const cmd = r.rule === "tau-filler" ? rowCommand(r, { kind: "remove-filler" }, clips, comp, CLI) : undefined;
+    if (!cmd || "refused" in cmd || cmd.write !== "cut") continue; // the write itself says why not
+    const body = readCut(cmd.body);
+    if (refused(body) || body.kind !== "edit") continue;
+    try {
+      after = applyEdits(after, buildFstEdits(after, body.edit), { share: true });
+      made.push({ id: r.id, s0: cmd.body.s0, s1: cmd.body.s1 });
+    } catch { /* as above */ }
+  }
+  if (made.length === 0) return;
+  const { lines, joins } = await newRoughJoins(project, after, comp, theProject().id);
+  for (const l of lines) console.log(l);
+  const taus = new Map(requireComposition(after.compositions, comp).taus.map((t) => [t.id, t.audioSegment]));
+  const of = made.filter(({ s0, s1 }) => joins.some((j) => {
+    const a = taus.get(j.tauId), at = a && (j.edge === "start" ? a.offset : a.offset + a.duration);
+    return at !== undefined && at > s0 - NEAR_CUT && at < s1 + NEAR_CUT;
+  }));
+  if (of.length > 0) console.log(`  the cuts that make them: ${of.map((m) => m.id).join(" ")}`);
+}
+/** s — a cut's edges are moved this far at most to a word's end */
+const NEAR_CUT = 0.3;
 
 /** The options that several rows take as one batch: saved together, with one relint after the last. Each names
  *  its place by recording or by clip, which no other of them moves (a spread does: below). */

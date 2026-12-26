@@ -20,6 +20,7 @@ import { asTrackName } from "../lib/id-types";
 import { runRule } from "../lib/lint/inputs.js";
 import { trackWords } from "../lib/audio/resolve-energy.js";
 import { asTrack } from "../lib/clock-types.js";
+import { roughJoinLines, roughJoins } from "../lib/lint/rough-joins.js";
 import { joinCuts, reasons } from "../lib/fst/cut-rows.js";
 import type { LintRow } from "../lib/fst/routes.js";
 
@@ -340,5 +341,29 @@ describe("tau-cut-sound: tail shaves and troughs (what counts as a fit)", () => 
     const r = run2([["", 19.6, 19.7]]).find((x) => x.tauId === "trough")!;
     expect(r.moveEdge).toBeUndefined();
     expect(r.refused?.move?.some((m) => /^out to the trough .*: still heard there: adam -28 dB$/.test(m))).toBe(true);
+  });
+});
+
+// The warning a command gives before it saves: this rule, on the document before the edit and after it.
+describe("roughJoins", () => {
+  const having = (taus: Tau[]) => {
+    const doc = { compositions: [{ ...DOC.compositions[0], id: "c", timeline: { superTau: { taus } } }] } as unknown as DescriptDocument;
+    return { ...PROJECT, doc, compositions: [{ composition: doc.compositions[0] }] } as unknown as ResolvedProject;
+  };
+  const heard = () => ({ tracks: [energy("adam", ADAM, ADAM_SOFT), energy("don", DON)], labelsDir: dir });
+  const old = clip("dip", 0.5, 1.4, "the dip"); // a rough cut the composition has already
+
+  it("names a new cut on a sound, and on the other speaker's; one it had, or a clean one, is not named", () => {
+    const { joins, missing } = roughJoins(having([old, clip("x", 20, 21, "x"), clip("y", 21, 22, "x"), clip("z", 22, 23, "x")]), having([old, clip("off-tile", 3.5, 5.2, "gone the bonkers."), clip("bleed", 15.0, 16.2, "Hello"), clip("clean", 20, 21, "x")]), "cut", heard());
+    expect(joins.map((j) => [j.tauId, j.edge])).toEqual([["off-tile", "end"], ["bleed", "start"]]);
+    expect(joins[1].said).toContain("don (the other speaker)");
+    expect(roughJoinLines({ joins, missing })[0]).toMatch(/2 new join\(s\) land on a sound\. Nothing is refused/);
+  });
+
+  it("with no labels or no audio it says it did not look, not that all is well", () => {
+    const p = having([old]), nothing = fs.mkdtempSync(path.join(os.tmpdir(), "no-labels-"));
+    expect(roughJoinLines(roughJoins(p, p, "cut", heard()))).toEqual(["rough joins: ✓ no new join lands on a sound"]);
+    expect(roughJoinLines(roughJoins(p, p, "cut", { ...heard(), labelsDir: nothing }))[0]).toMatch(/^rough joins: not checked \(no usable word labels/);
+    expect(roughJoinLines(roughJoins(p, p, "cut", { ...heard(), tracks: [] }))[0]).toMatch(/not checked \(no track audio/);
   });
 });

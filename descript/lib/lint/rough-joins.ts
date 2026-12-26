@@ -10,7 +10,8 @@ import { requireComposition } from "../pick-comp.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import { formatTimeTenths } from "../utils.js";
 import { runLint, type LintSupplied } from "./index.js";
-import { cannotRun, missingText, type Missing } from "./inputs.js";
+import { cannotRun, lintInputs, missingText, type Missing } from "./inputs.js";
+import { joinPauses, type JoinPause } from "./join-pause.js";
 import { tauCutSoundRule } from "./rules/tau-cut-sound.js";
 import type { Issue } from "./types.js";
 
@@ -41,6 +42,25 @@ export function roughJoins(before: ResolvedProject, after: ResolvedProject, comp
     .map(({ data, message }) => ({ at: data.compTime, tauId: data.tauId, edge: data.kind, said: message.split("; ")[0] }))
     .sort((a, b) => a.at - b.at);
   return { joins, missing };
+}
+
+/** s — a cut that leaves less than this between the words on either side sounds hurried */
+export const HURRIED = 0.25;
+/** The cuts, of these stretches taken out, that leave too little quiet, and how much. A stretch is on the clips'
+ *  own recording; a cut's edge may have been moved `near` it, to the edge of a word. */
+export function hurriedCuts<C extends { s0: number; s1: number }>(before: ResolvedProject, after: ResolvedProject, comp: string, { tracks }: Pick<Heard, "tracks">, cuts: readonly C[], near: number): { cut: C; at: number; pause: number }[] {
+  if (tracks.length === 0) return []; // not heard: roughJoins says so
+  const joins = (p: ResolvedProject): JoinPause[] => {
+    const { id } = requireComposition(p.compositions, comp).composition;
+    const inp = lintInputs({ doc: p.doc, project: p, tracks }), view = inp.comps.find((c) => c.id === id);
+    return view ? joinPauses(inp, view) : [];
+  };
+  const same = (a: number, b: number): boolean => Math.abs(a - b) < SAME_CUT;
+  const had = joins(before), made = joins(after).filter((j) => !had.some((h) => same(h.end, j.end) && same(h.start, j.start)));
+  return cuts.flatMap((cut) => {
+    const j = made.find((x) => x.end <= cut.s0 + near && x.start >= cut.s1 - near);
+    return j && j.pause < HURRIED ? [{ cut, at: j.after.start, pause: j.pause }] : [];
+  });
 }
 
 /** The warning, a line each. `missing`: what the check had not got, so could not judge. */

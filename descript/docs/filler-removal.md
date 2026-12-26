@@ -149,7 +149,8 @@ the one after, which inside a phrase sounds like a pause. Where that is longer t
 word is, stays as it is. The word leaves the sequence's text with its sound, so `descript sync` follows.
 
 `--cut` takes the time out as well, from this composition alone, and joins the two pauses' ends: quicker, and the
-join can be too tight.
+join can be too tight. It says first which cuts would leave under 0.25 s of quiet between the words on either side
+(by level: a transcript's word often runs on over the pause after it); add `--list` to be told and cut nothing.
 
 ### The pools (tiers of "safe to remove")
 

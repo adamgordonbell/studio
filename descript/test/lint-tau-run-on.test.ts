@@ -3,6 +3,8 @@ import { expect, it } from "vitest";
 import { asTrackName } from "../lib/id-types.js";
 import { trackWords, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { runRule } from "../lib/lint/inputs.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { hurriedCuts } from "../lib/lint/rough-joins.js";
 import { tauRunOnRule } from "../lib/lint/rules/tau-run-on.js";
 import type { DescriptDocument } from "../lib/types.js";
 
@@ -51,4 +53,14 @@ it.each([
 it("one voice in both microphones is one speaker's", () => {
   const bleed = { ...ADAM, speakerId: "don", name: asTrackName("don"), rms: ADAM.rms.map((x) => x / 10), words: [] };
   expect(found(doc(2, 5), bleed, ADAM)).toMatchObject([{ speaker: "adam" }]);
+});
+
+it("before a cut is saved: the ones that leave a hurried pause are named, and how long it is", () => {
+  const whole = resolveProject(doc(4, 4)), after = resolveProject(doc(2, 5, "it works and")), took = { id: "a", s0: 2, s1: 5 };
+  const [h, ...rest] = hurriedCuts(whole, after, "comp", { tracks: [ADAM] }, [took, { id: "elsewhere", s0: 7.5, s1: 7.8 }], 0.3);
+  expect(rest).toEqual([]);
+  expect(h).toMatchObject({ cut: { id: "a" }, at: 2 });
+  expect(h.pause).toBeCloseTo(0.1, 1);
+  expect(hurriedCuts(whole, resolveProject(doc(2.25, 5)), "comp", { tracks: [ADAM] }, [{ ...took, s0: 2.25 }], 0.3)).toEqual([]);
+  expect(hurriedCuts(after, after, "comp", { tracks: [ADAM] }, [took], 0.3)).toEqual([]); // a join it had already
 });

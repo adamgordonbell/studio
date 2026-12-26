@@ -15,11 +15,11 @@ import type { ResolvedProject } from "../lib/types.js";
 const tracksHere = (project: ResolvedProject): Promise<TrackEnergy[]> =>
   resolveTrackEnergyAsync(project, { fetcher: (guid) => { const file = audioSlotPath(guid); return fs.existsSync(file) ? Promise.resolve(file) : Promise.reject(new Error("not on this machine")); } });
 
-export async function newRoughJoins(before: ResolvedProject, after: ResolvedProject, comp: string, projectId: string): Promise<{ lines: string[]; joins: RoughJoin[] }> {
+export async function newRoughJoins(before: ResolvedProject, after: ResolvedProject, comp: string, projectId: string): Promise<{ lines: string[]; joins: RoughJoin[]; tracks: TrackEnergy[] }> {
   try {
-    const found = roughJoins(before, after, comp, { tracks: await tracksHere(before), projectId });
-    return { lines: roughJoinLines(found), joins: found.joins };
+    const tracks = await tracksHere(before), found = roughJoins(before, after, comp, { tracks, projectId });
+    return { lines: roughJoinLines(found), joins: found.joins, tracks };
   } catch (e) {
-    return { lines: [`rough joins: not checked (${(e as Error).message})`], joins: [] };
+    return { lines: [`rough joins: not checked (${(e as Error).message})`], joins: [], tracks: [] };
   }
 }

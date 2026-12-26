@@ -83,7 +83,7 @@ import { asJson, commandFlags, type Options } from "./flags.js";
 import { asComp, asSeq, refAsSeq } from "../lib/clock-types.js";
 import { seqSpan, type SeqSpan } from "../lib/lint/finding-span.js";
 import type { FindingRow } from "../lib/fst/routes.js";
-import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
+import { formatTime, formatTimeHundredths, formatTimeTenths, parseTime } from "../lib/utils.js";
 import { isGoneRule, isRuleName, ruleAsked, RULE_NAMES, storedCategory } from "../lib/lint/rule-names.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import { ignoreBody, onSpedClip, rowCommand } from "../lib/fst/row-command.js";
@@ -99,6 +99,7 @@ import { get, post, inBatch, forgetClips, compClips, clipAround, editorLine, inC
 import { keepingStdout } from "./say-receipt.js";
 import { acting, planned, RECEIPT_FLAGS, type Did } from "./acting.js";
 import { newRoughJoins } from "./rough-joins.js";
+import { HURRIED, hurriedCuts } from "../lib/lint/rough-joins.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
 import { readCut, refused } from "../lib/fst/read-body.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -753,7 +754,7 @@ async function sayNewJoins(asked: readonly IdRow[], comp: string): Promise<void>
     } catch { /* as above */ }
   }
   if (made.length === 0) return;
-  const { lines, joins } = await newRoughJoins(project, after, comp, theProject().id);
+  const { lines, joins, tracks } = await newRoughJoins(project, after, comp, theProject().id);
   for (const l of lines) console.log(l);
   const taus = new Map(requireComposition(after.compositions, comp).taus.map((t) => [t.id, t.audioSegment]));
   const of = made.filter(({ s0, s1 }) => joins.some((j) => {
@@ -761,6 +762,10 @@ async function sayNewJoins(asked: readonly IdRow[], comp: string): Promise<void>
     return at !== undefined && at > s0 - NEAR_CUT && at < s1 + NEAR_CUT;
   }));
   if (of.length > 0) console.log(`  the cuts that make them: ${of.map((m) => m.id).join(" ")}`);
+  const hurried = hurriedCuts(project, after, comp, { tracks }, made, NEAR_CUT);
+  if (hurried.length === 0) return;
+  console.log(`tight pauses: ⚠ ${hurried.length} of these cuts leave under ${HURRIED} s between the words on either side. --mute keeps the word's time as the pause:`);
+  for (const h of hurried) console.log(`  ${formatTimeTenths(h.at).padStart(8)}  ${h.cut.id}  ${h.pause.toFixed(2)} s left`);
 }
 /** s — a cut's edges are moved this far at most to a word's end */
 const NEAR_CUT = 0.3;

@@ -204,6 +204,10 @@ case "$command" in
     # A client of the running FST server: what plays between two times, or around a quote. Read-only.
     cd "$DESCRIPT_DIR" && npx tsx cli/plays.ts "$@"
     ;;
+  filler-baseline)
+    # Reads episodes on this machine and writes one file of settings; no Descript, no server.
+    cd "$DESCRIPT_DIR" && npx tsx cli/filler-baseline.ts "$@"
+    ;;
   level)
     # A client of the running FST server: each speaker's level over sequence time, edited and recorded. Read-only.
     cd "$DESCRIPT_DIR" && npx tsx cli/level.ts "$@"

@@ -40,7 +40,7 @@ function tracks(doc: DescriptDocument, host: Span[], guest: Span[]): TrackEnergy
   const p = resolveProject(structuredClone(doc));
   return p.tracks.map((t, i) => ({ ...trackMeta(p, t, i)!, rms: level(i === 0 ? host : guest), hz: HZ, threshold: 0.01 }));
 }
-const words = (doc: DescriptDocument) => doc.mediaLibrary.mediaRefs.find((r) => r.id === SEQ)!.voiceover!.metadata!.alignment!;
+const words = (doc: DescriptDocument, id: string = SEQ) => doc.mediaLibrary.mediaRefs.find((r) => r.id === id)!.voiceover!.metadata!.alignment!;
 
 const silence = (tau: Tau, how: How) => {
   if (how === "struck") tau.isBlocked = true;
@@ -80,8 +80,8 @@ const CASES: Case[] = [
   { rule: tauCrosstalkRule as Rule, sources: (doc) => ({ tracks: tracks(doc, [[0, 5]], [[1, 2]]) }) },
   // the words at 1, 2 and 3 s are gone, and the audio plays on
   { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, LENGTH]]), hz: HZ }]]) }) },
-  // quiet from 1.5 to 4 s
-  { rule: tauSilenceRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, 1.5], [4, LENGTH]]), hz: HZ }]]) }) },
+  // quiet from 1.5 to 4 s, and nobody's recording has a word there: one said too quietly to hear is no silence
+  { rule: tauSilenceRule as Rule, defect: (doc) => { for (const id of [SEQ, "rec-host"]) words(doc, id).splice(1, 3); }, sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, 1.5], [4, LENGTH]]), hz: HZ }]]) }) },
   // the third clip ends, and the fourth starts, on the host's voice
   { rule: tauSuspectSeamRule as Rule, clip: 2, sources: (doc) => ({ tracks: tracks(doc, [[12.8, 13], [15, 15.2]], []) }) },
   { rule: tauSuspectSeamRule as Rule, clip: 3, sources: (doc) => ({ tracks: tracks(doc, [[12.8, 13], [15, 15.2]], []) }) },

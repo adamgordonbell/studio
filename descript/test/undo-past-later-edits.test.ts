@@ -8,26 +8,29 @@
  */
 import { describe, expect, it } from "vitest";
 import { appProblems } from "../lib/app-validate.js";
-import { asRef, asSeq } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { buildFstEdits, type FstEdit } from "../lib/fst/edits.js";
+import { buildCompRangeDeleteEdits, buildFstEdits, type FstEdit } from "../lib/fst/edits.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { reversingRow } from "../lib/fst/recorded-row.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import { rowsForWrite } from "../lib/fst/write-record.js";
+import { asTrackRefId, trackById } from "../lib/id-types.js";
 import { must } from "../lib/maps.js";
 import { spreadEditsFromPlan, type SpreadPlan } from "../lib/spread-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { CUT, FIXTURES, SEQ, clipsOf } from "./edit-table-fixtures.js";
+import { CUT, FIXTURES, HOST, SEQ, clipsOf } from "./edit-table-fixtures.js";
 import { settled } from "./undo-harness.js";
 
 type Write = (p: ResolvedProject) => Edit[];
 const op = (e: object): Write => (p) => buildFstEdits(p, e as FstEdit);
 const cut = (s0: number, s1: number, tauId = "cut-1") => op({ op: "cut", comp: CUT, tauId, refId: SEQ, s0: asRef(s0), s1: asRef(s1) });
 const trim = (tauId: string, edge: "start" | "end", to: number) => op({ op: "trim", comp: CUT, tauId, edge, toSrcTime: asRef(to) });
+const silence = (s0: number, s1: number) => op({ op: "redact", clock: "track", track: trackById(asTrackRefId(HOST)), s0: asTrack(s0), s1: asTrack(s1) });
+const deleted = (t0: number, t1: number): Write => (p) => buildCompRangeDeleteEdits(p, { comp: CUT, t0: asComp(t0), t1: asComp(t1) });
 /** The second speaker is pushed back at `pSecond`, the first at `pFirst`. */
 const spread = (pSecond: number, pFirst: number, first = "guest", d = 0.6): Write => (p) => {
   const r = spreadEditsFromPlan(p, { first, second: first === "guest" ? "host" : "guest", pSecond: asSeq(pSecond), pFirst: asSeq(pFirst), d } as SpreadPlan);
@@ -131,5 +134,12 @@ describe("an edit made again in a composition that plays the same stretch twice"
     const e = new Editing(alone(twice(), trim("cut-1-again", "end", 3))), was = e.p;
     e.revert(e.write(trim("cut-1-again", "end", 4)));
     same(e.p, was);
+  });
+});
+
+describe("a clip deleted whole, taken back after a word in it was silenced", () => {
+  it("does not say the silenced word (the app refused the document)", () => {
+    takenBackPast(deleted(0, 5), silence(2, 3));
+    takenBackPast(deleted(0, 5), silence(0.1, 4.9));
   });
 });

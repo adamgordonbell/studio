@@ -35,6 +35,7 @@ import { sceneClocks } from "../audio/track-clock.js";
 import { holdsSpan, renderedDuration, SAME, type TrackSeg } from "../coordinate-clock.js";
 import { recordedUnder, silencedIn } from "./removed-spans.js";
 import { spacerSpec } from "../spacer.js";
+import { isBlank } from "../text-of-clip.js";
 import { fadesGivenBack, keptByPieces, pieceOf } from "../clip-piece.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
 import { sequencesWithTrack } from "../track-sequences.js";
@@ -374,6 +375,23 @@ function refreshFromSource<L extends CompCutLane | CompUnmuteLane>(lane: L, cloc
 }
 
 
+/** What a clip that comes back whole says: what it said (`said`), but for the words that are others now. One
+ *  silenced on its track since is no longer the sequence's, and the app refuses a clip that says it is. */
+function saidNow(project: ResolvedProject, refId: string, { offset, duration }: { offset: RefT; duration: number }, said: string): string {
+  const words = project.sequenceWordsById.get(refId);
+  if (!words) return said;
+  const now = sliceFormattedWords(words, offset, duration);
+  const was = [...said.matchAll(/(\S+)(\s*)/g)].map(([as, word]) => ({ as, key: wordKeys(word).join(" ") }));
+  let from = 0;
+  const text = now.map((w) => {
+    const at = was.findIndex((x, i) => i >= from && x.key === wordKeys(w.formatted).join(" "));
+    if (at < 0) return w.formatted + w.trailing;
+    from = at + 1;
+    return was[at].as;
+  });
+  return text.length === was.length && from === was.length ? said : text.join("") || (isBlank(said) ? said : " ");
+}
+
 /** Revert a comp-level cut: re-open exactly the recorded band inside a live removed
  *  band, as a trim-out/extend of the neighbouring same-ref clip (or an inserted piece
  *  when the band is an interior island of the gap). Audio/timing restore exactly; a
@@ -401,7 +419,7 @@ function revertCutLane(
   const { said, clip, host: was } = lane, before = lane.ahead?.find((id) => taus.some((t) => t.id === id)) ?? lane.before;
   if (before !== undefined && said !== undefined && clip && was && !taus.some((t) => t.id === clip.id) && (before === null || taus.some((t) => t.id === before))) {
     const { offset, duration } = was;
-    return { edits: [{ type: "restoreTaus", compositionId: rc.composition.id, beforeTauId: before, newTaus: [{ mediaRefId: lane.refId, offset, duration, text: said, clip }], ...(lane.wentWith ? { wentWith: lane.wentWith } : {}) }] };
+    return { edits: [{ type: "restoreTaus", compositionId: rc.composition.id, beforeTauId: before, newTaus: [{ mediaRefId: lane.refId, offset, duration, text: saidNow(project, lane.refId, was, said), clip }], ...(lane.wentWith ? { wentWith: lane.wentWith } : {}) }] };
   }
   // Same-ref kept clips in comp order, with their source coverage.
   const allClips = taus.flatMap((tau, order) => {

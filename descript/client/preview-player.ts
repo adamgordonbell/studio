@@ -13,6 +13,7 @@
 
 import type { PreviewSchedule, PreviewNode } from "./preview-schedule.js";
 import { u } from "./mount.js";
+import { RENDER_SR } from "./reality-schedule.js";
 
 // Equal-power ramp curve (cos/sin) — de-clicks a hard start/stop, matching the
 // server's concatWithXfade cos/sin join. Sampled to a small curve for setValueCurve.
@@ -119,6 +120,18 @@ export class PreviewPlayer {
   }
 }
 
+/** Where the bytes of recorded pages are kept between tabs (client/audio-store.ts). */
+export interface KeptAudio {
+  /** the page's name, or null for one that is not kept */
+  key(ref: string, trackIdx: number, s0: number): string | null;
+  get(key: string): Promise<ArrayBuffer | null>;
+  put(key: string, bytes: ArrayBuffer): Promise<boolean>;
+}
+/** A request that has brought nothing for this long is given up, so the next try gets a new line. */
+const GIVE_UP_MS = 90_000;
+/** The length of the server's WAV for a window: a shorter one is not the whole page. */
+const wavBytes = (s0: number, s1: number): number => 44 + 2 * (Math.floor(s1 * RENDER_SR) - Math.floor(s0 * RENDER_SR));
+
 /** bufferKey → decoded lanes for one edit site's window. */
 type SiteBuffers = Map<number, AudioBuffer>;
 
@@ -133,15 +146,21 @@ export class PreviewBufferCache {
   private ctx: AudioContext;
   private cap: number;
   private sites = new Map<string, SiteBuffers>(); // insertion order = LRU order
+  /** what is on its way: a play that needs a page the fetch-ahead asked for waits for that one */
+  private coming = new Map<string, Promise<SiteBuffers>>();
+  /** the same, for one lane's bytes: the fill (client/audio-fill.ts) fetches without decoding */
+  private lanes = new Map<string, Promise<ArrayBuffer>>();
   private fetchFn: typeof fetch;
+  private kept: KeptAudio | undefined;
 
   // Default fetchFn wraps the global fetch in an arrow so it keeps its window binding —
   // storing the bare `fetch` and calling `this.fetchFn(...)` would invoke it with the wrong
   // receiver ("Illegal invocation" in browsers). A test may pass its own fetchFn.
-  constructor(ctx: AudioContext, cap = 8, fetchFn: typeof fetch = (...a: Parameters<typeof fetch>) => fetch(...a)) {
+  constructor(ctx: AudioContext, cap = 8, fetchFn: typeof fetch = (...a: Parameters<typeof fetch>) => fetch(...a), kept?: KeptAudio) {
     this.ctx = ctx;
     this.cap = cap;
     this.fetchFn = fetchFn;
+    this.kept = kept;
   }
 
   key(ref: string, siteId: string): string {
@@ -167,6 +186,14 @@ export class PreviewBufferCache {
       this.sites.set(k, hit);
       return hit;
     }
+    const asked = this.coming.get(k);
+    if (asked) return asked;
+    const p = this.load(k, ref, s0, s1, trackCount, opts).finally(() => this.coming.delete(k));
+    this.coming.set(k, p);
+    return p;
+  }
+
+  private async load(k: string, ref: string, s0: number, s1: number, trackCount: number, opts?: { raw?: boolean }): Promise<SiteBuffers> {
     const lanes = await Promise.all(
       Array.from({ length: trackCount }, (_, i) => this.fetchLane(ref, i, s0, s1, opts?.raw)),
     );
@@ -175,21 +202,41 @@ export class PreviewBufferCache {
       if (buf) set.set(i, buf);
     });
     if (set.size === 0) throw new Error(`preview: no lanes decoded for ${k}`);
-    this.sites.set(k, set);
-    this.evict();
+    // A lane that did not come is asked for again next time, or a dropped request mutes a speaker for good.
+    if (set.size === trackCount) {
+      this.sites.set(k, set);
+      this.evict();
+    }
     return set;
   }
 
-  private async fetchLane(ref: string, trackIdx: number, s0: number, s1: number, raw?: boolean): Promise<AudioBuffer | null> {
+  /** One lane's WAV: kept from before, or downloaded and then kept. Rejects when the line or the server failed. */
+  bytes(ref: string, trackIdx: number, s0: number, s1: number, raw?: boolean): Promise<ArrayBuffer> {
     const qs = new URLSearchParams({ s0: String(s0), s1: String(s1), track: String(trackIdx) });
     if (raw) qs.set("raw", "1"); // raw FILE audio (immutable pages) — the reality path; A/B preview stays scene-rendered
     if (ref) qs.set("ref", ref);
+    const url = u(`/audition?${qs.toString()}`), asked = this.lanes.get(url);
+    if (asked) return asked;
+    const key = raw ? (this.kept?.key(ref, trackIdx, s0) ?? null) : null;
+    const p = this.download(url, key, wavBytes(s0, s1)).finally(() => this.lanes.delete(url));
+    this.lanes.set(url, p);
+    return p;
+  }
+
+  private async download(url: string, key: string | null, whole: number): Promise<ArrayBuffer> {
+    const had = key && await this.kept?.get(key);
+    if (had) return had;
+    const resp = await this.fetchFn(url, { signal: AbortSignal.timeout(GIVE_UP_MS) });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const bytes = await resp.arrayBuffer();
+    if (key && bytes.byteLength === whole) void this.kept?.put(key, bytes);
+    return bytes;
+  }
+
+  private async fetchLane(ref: string, trackIdx: number, s0: number, s1: number, raw?: boolean): Promise<AudioBuffer | null> {
     try {
-      const resp = await this.fetchFn(u(`/audition?${qs.toString()}`));
-      if (!resp.ok) return null;
-      const bytes = await resp.arrayBuffer();
-      // decodeAudioData on a self-contained WAV byte-slab.
-      return await this.ctx.decodeAudioData(bytes);
+      // decodeAudioData on a self-contained WAV byte-slab. A copy: it empties what it is given.
+      return await this.ctx.decodeAudioData((await this.bytes(ref, trackIdx, s0, s1, raw)).slice(0));
     } catch {
       return null; // decode/network failure → lane drops out
     }

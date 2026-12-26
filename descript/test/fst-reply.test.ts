@@ -31,6 +31,14 @@ describe("replyFor", () => {
     expect([sent.status, encoded(sent)]).toEqual([200, gz]);
     expect((gz ? zlib.gunzipSync(sent.body!) : sent.body!).toString()).toBe(body);
   });
+  it("audio is gzipped where the route asks for it, and only for a client that takes it", () => {
+    for (const [accept, gz] of [["gzip", true], [undefined, false]] as const) {
+      const { r, sent } = reply(accept);
+      r.send("audio/wav", big, { gzip: true });
+      expect(encoded(sent)).toBe(gz);
+      expect((gz ? zlib.gunzipSync(sent.body!) : sent.body!).toString()).toBe(big);
+    }
+  });
   it("a memoised body goes out as `send` would send it, and its gzip is made once", () => {
     const body = { json: big } as { json: string; gz?: Buffer };
     const { r, sent } = reply("gzip");

@@ -289,7 +289,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
       const [s0, s1] = windowOf(x, "/audition");
       const one = oneTrack(x, "/audition", s0, s1);
       const samples = one ? padded(one, Math.floor(s1 * SR) - Math.max(0, Math.floor(s0 * SR))) : readMixWindowRemapped(tracksOf(x, "/audition"), s0, s1, SR);
-      x.send("audio/wav", encodeWav16(samples, SR));
+      x.send("audio/wav", encodeWav16(samples, SR), { gzip: x.query("/audition", "raw") !== null });
     },
   };
 }

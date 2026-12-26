@@ -14,7 +14,8 @@ import type { ApiErrorBody, BinaryRoutes, RoutePath, RouteQuery, RouteResponse }
 export type Res = Pick<http.ServerResponse, "writeHead" | "end">;
 
 export interface Reply {
-  send(contentType: string, body: string | Buffer): void;
+  /** `gzip`: also for a type that is not always worth it. */
+  send(contentType: string, body: string | Buffer, opts?: { gzip?: boolean }): void;
   /** A memoised JSON reply (lib/fst/reply-cache.ts): the same bytes `send` would write for
    *  `body.json`, its gzip made once and kept with it. */
   sendBody(body: Body): void;
@@ -40,7 +41,8 @@ export function queryNumber(key: string, text: string | null, or: number, kind?:
 }
 
 /** octet-stream is /spectro: its cells are ~50% floor bytes on real tape (mutes, empty high bands),
- *  so they gzip hard. audio/wav stays out. */
+ *  so they gzip hard. audio/wav stays out,
+ *  but for the recorded pages the browser keeps, which ask for it: ~40% of the size, for ~30 ms each. */
 const COMPRESSIBLE = ["application/json", "text/html", "application/octet-stream"];
 /** Below this a gzip is not worth its header. */
 const SMALL = 1024;
@@ -49,9 +51,9 @@ export function replyFor(headers: http.IncomingHttpHeaders, res: Res, url: URL):
   // gzip is a transport content-coding: only for a client that says it takes it, so one that does not
   // (a raw curl) gets the bytes as they are.
   const acceptsGzip = (): boolean => /\bgzip\b/.test(String(headers["accept-encoding"] ?? ""));
-  const send = (ct: string, body: string | Buffer): void => {
+  const send = (ct: string, body: string | Buffer, opts?: { gzip?: boolean }): void => {
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
-    if (acceptsGzip() && COMPRESSIBLE.some((c) => ct.startsWith(c)) && buf.length > SMALL) {
+    if (acceptsGzip() && (opts?.gzip || COMPRESSIBLE.some((c) => ct.startsWith(c))) && buf.length > SMALL) {
       const gz = zlib.gzipSync(buf);
       res.writeHead(200, { "Content-Type": ct, "Content-Encoding": "gzip" });
       res.end(gz);

@@ -59,6 +59,8 @@ export interface DerivedView {
    *  display names. Lane gestures carry `refTrackIds[ref][lane]` through to the
    *  edit spec (trackMediaRefId) so the server never re-resolves a display name. */
   refTrackIds: Record<string, TrackRefId[]>;
+  /** per-ref, per-lane asset guid of the recording: what audio kept in the browser is named by */
+  refAssets: Record<string, (string | null)[]>;
   srcRef: string | null;
   refClips: Record<string, [SeqT, SeqT][][]>;
   /** per-ref, per-lane resolved scene segs (the seq→raw mapping substrate for raw
@@ -179,6 +181,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
   // scene.name ?? mediaRef.name ?? `track${globalIdx}`.
   const refTracks: Record<string, string[]> = {};
   const refTrackIds: Record<string, TrackRefId[]> = {};
+  const refAssets: Record<string, (string | null)[]> = {};
   const refClips: Record<string, [SeqT, SeqT][][]> = {};
   const refScenes: RefScenes = {};
   const removedSpans: Record<string, RemovedSpan[][]> = {};
@@ -209,6 +212,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     if (names.length) {
       refTracks[seq.mediaRef.id] = names;
       refTrackIds[seq.mediaRef.id] = trackIds;
+      refAssets[seq.mediaRef.id] = seq.tracks.map((t) => t.mediaRef.assetGuid ?? null);
       refClips[seq.mediaRef.id] = clips;
       refScenes[seq.mediaRef.id] = scenes;
       removedSpans[seq.mediaRef.id] = removed;
@@ -227,6 +231,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     srcWordsByRef: buildSrcWordsByRef(resolved, srcWords),
     refTracks,
     refTrackIds,
+    refAssets,
     // Over sequence twins the doc is resolved within one (lib/sequence-twins.ts): that one's.
     srcRef: resolved.sequences.find((s) => resolved.scope?.sequenceRefIds.includes(s.mediaRef.id))?.mediaRef.id ?? resolved.sequences[0]?.mediaRef.id ?? null,
     refClips,

@@ -401,7 +401,7 @@ function loadSegs(quiet=false, touched: Touched=null){
       return;
     }
     V.viewSig=sig;
-    V.segs=d.segments; V.sections=d.sections; V.total=asComp(d.total); V.words=(d.words||[]).slice().sort((a,b)=>a.t-b.t); V.srcWords=d.srcWords||[]; V.srcWordsByRef=d.srcWordsByRef||{}; V.refTracks=d.refTracks||{}; V.refTrackIds=d.refTrackIds||{}; V.refClips=d.refClips||{}; V.srcRef=d.srcRef||null; V.refScenes=d.refScenes||{}; V.removedSpans=d.removedSpans||{}; V.gapKinds=d.gapKinds||{}; V.sel=-1;
+    V.segs=d.segments; V.sections=d.sections; V.total=asComp(d.total); V.words=(d.words||[]).slice().sort((a,b)=>a.t-b.t); V.srcWords=d.srcWords||[]; V.srcWordsByRef=d.srcWordsByRef||{}; V.refTracks=d.refTracks||{}; V.refTrackIds=d.refTrackIds||{}; V.refAssets=d.refAssets||{}; V.refClips=d.refClips||{}; V.srcRef=d.srcRef||null; V.refScenes=d.refScenes||{}; V.removedSpans=d.removedSpans||{}; V.gapKinds=d.gapKinds||{}; V.sel=-1;
     // Peak/blend tiles are keyed by SOURCE-clock window: comp-level edits (cut/trim)
     // don't change source audio, so their tiles stay valid — keeping them kills the
     // full-canvas blank+repaint on every reconcile. Track-level edits (redact/spread/
@@ -427,7 +427,7 @@ function loadSegs(quiet=false, touched: Touched=null){
   // Synchronous local derive off store.doc.resolved — no network. Kept Promise-returning so
   // callers (applyHash, picker, redraw, threshold buttons) are untouched (A2).
   const rp=store.state.doc.resolved, rc=rp?pickCompByName(rp.compositions,V.comp):null;
-  const d=rp&&rc?deriveView(rp,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{},sections:[]};
+  const d=rp&&rc?deriveView(rp,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refAssets:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{},sections:[]};
   return Promise.resolve().then(()=>apply(d)).catch(e=>{ clearBusy(); A("#hdr").textContent="derive failed: "+e; });
 }
 

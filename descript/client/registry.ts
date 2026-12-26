@@ -118,6 +118,12 @@ export interface CommandArgs {
   /** put back a run of arrows not saved yet, else let go of the edge */
   "edge.clear": void;
   "fold.showRange": ShowRangeArg;
+  /** the playhead to that section's start, and the lane filled with it */
+  "fold.showSection": number;
+  /** the whole composition across the lane */
+  "fold.showAll": void;
+  /** name a section by the pointer (page px); null: no longer */
+  "section.tip": { i: number; x: number; y: number } | null;
   /** repaint the fold lane — problems.ts fires it after republishing PR.markers */
   "fold.repaint": void;
   "preview.addABButton": PreviewABArg;

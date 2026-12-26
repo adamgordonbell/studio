@@ -76,6 +76,18 @@ export function layoutSegments(segs: readonly LayoutSeg[], opts: LayoutOptions):
   return { layout, totalPx: x };
 }
 
+/** The zoom at which the whole composition is `width` px wide. Marks keep their size at any zoom, so with
+ *  many of them it may not fit; then the furthest out there is. */
+export function fitPxps(segs: readonly LayoutSeg[], collapse: boolean, width: number): number {
+  let lo = 0.02, hi = 6000;
+  for (let i = 0; i < 40; i++) {
+    const mid = Math.sqrt(lo * hi);
+    if (layoutSegments(segs, { pxps: mid, collapse }).totalPx > width) hi = mid;
+    else lo = mid;
+  }
+  return lo;
+}
+
 /** Composition time to x. -1 when no playable segment holds `t` (0 is a real x). A time on a cut is drawn
  *  where the clip before it ends, left of any cut material: closed at both ends, as an edge is drawn. */
 export function compToX({ segs, layout }: LaidOut, t: CompT): number {

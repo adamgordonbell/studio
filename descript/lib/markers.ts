@@ -71,9 +71,11 @@ export function listMarkers(project: ResolvedProject, compositionName?: string):
   const rc = compositionName
     ? requireComposition(project.compositions, compositionName)
     : project.compositions[0];
-  if (!rc) return [];
-  const comp = rc.composition;
+  return rc ? markersIn(rc.composition) : [];
+}
 
+/** `listMarkers` for a composition in hand. */
+export function markersIn(comp: Composition): MarkerAt[] {
   const places = compPlaces(comp.timeline?.superTau?.taus ?? []);
   const placeOf = new Map(places.map((p) => [p.tau.id, p]));
   const total = places.at(-1)?.end ?? 0;

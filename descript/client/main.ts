@@ -25,6 +25,7 @@ import { sounds } from "./transport-tick.js";
 import { createSourceLane } from "./widgets/source-lane.js";
 import { createFold } from "./widgets/fold.js";
 import { createMarquee } from "./widgets/marquee.js";
+import { createSections } from "./widgets/sections.js";
 import { createEdgePick } from "./widgets/edge-pick.js";
 import { headSpan } from "./trim-drag.js";
 import { mountLaneResizers } from "./widgets/lane-resize.js";
@@ -285,6 +286,8 @@ setInterval(()=>{ if(PB.going){ lastActivityPing=0; pingActivity(); } },ACTIVITY
 const LAYERS=[
   {id:"f_words",   lane:"fold",label:"words",            def:1,sw:"#aeb6c4",desc:"transcript word text under the wave (anchored at the raw alignment start)"},
   {id:"f_lints",   lane:"fold",label:"lint marks",       def:1,sw:"#8fb6ff",desc:"one tick per VISIBLE lint finding in the ruler strip — the panel's filters decide which; capped stalk = error, click to select the row"},
+  {id:"f_secnames",lane:"fold",label:"section names",    def:1,sw:"#d5dae5",desc:"each section's heading and length over the wave, from too far out to edit; click one to go into it"},
+  {id:"f_secshade",lane:"fold",label:"section shading",  def:1,sw:"#2b3343",desc:"every other section on a lighter ground, from too far out to edit, so their sizes show"},
   {id:"f_wordlines",lane:"fold",label:"0 \u00b7 raw bound",def:0,sw:"rgba(255,255,255,0.5)",desc:"the RAW alignment edge (transcript word start), what comes IN"},
   {id:"f_raw",     lane:"fold",label:"raw clip edge",    def:0,sw:"#ff5cf0",desc:"each CLIP's pre-snap edge (first/last word's raw edge) + the band snap/carry moved it"},
   {id:"s_words",   lane:"src", label:"words",            def:1,sw:"#aeb6c4",desc:"every word of each track, incl. cut material (raw alignment start): its text where it fits, else a tick, else a count (+7) \u2014 hover for the words. Plain = in the sequence \u00b7 \u2702 = cut by a clip edge \u00b7 blue, dashed or hollow = on the track, not in the sequence \u00b7 orange, struck through or \u2715 = under a silence"},
@@ -389,7 +392,7 @@ function loadSegs(quiet=false, touched: Touched=null){
     // refScenes is in the no-op sig: a track redact changes NO comp geometry, but the lane
     // scene (and the reality play schedule derived from it) moved — that must reach V,
     // not early-return.
-    const sig=JSON.stringify(d.segments)+"§"+d.total+"§"+((d.words||[]).length)+"§"+(d.srcRef||"")+"§"+JSON.stringify(d.refScenes||{})+"§"+d.srcWords.length+"§"+d.srcWords.filter((w)=>w.state!=="played").map((w)=>w.state+w.t).join();
+    const sig=JSON.stringify(d.segments)+"§"+d.total+"§"+((d.words||[]).length)+"§"+(d.srcRef||"")+"§"+JSON.stringify(d.refScenes||{})+"§"+d.srcWords.length+"§"+d.srcWords.filter((w)=>w.state!=="played").map((w)=>w.state+w.t).join()+"§"+JSON.stringify(d.sections);
     drawnFor=viewOf();
     if(quiet&&!touched&&sig===V.viewSig){
       clearBusy();
@@ -398,7 +401,7 @@ function loadSegs(quiet=false, touched: Touched=null){
       return;
     }
     V.viewSig=sig;
-    V.segs=d.segments; V.total=asComp(d.total); V.words=(d.words||[]).slice().sort((a,b)=>a.t-b.t); V.srcWords=d.srcWords||[]; V.srcWordsByRef=d.srcWordsByRef||{}; V.refTracks=d.refTracks||{}; V.refTrackIds=d.refTrackIds||{}; V.refClips=d.refClips||{}; V.srcRef=d.srcRef||null; V.refScenes=d.refScenes||{}; V.removedSpans=d.removedSpans||{}; V.gapKinds=d.gapKinds||{}; V.sel=-1;
+    V.segs=d.segments; V.sections=d.sections; V.total=asComp(d.total); V.words=(d.words||[]).slice().sort((a,b)=>a.t-b.t); V.srcWords=d.srcWords||[]; V.srcWordsByRef=d.srcWordsByRef||{}; V.refTracks=d.refTracks||{}; V.refTrackIds=d.refTrackIds||{}; V.refClips=d.refClips||{}; V.srcRef=d.srcRef||null; V.refScenes=d.refScenes||{}; V.removedSpans=d.removedSpans||{}; V.gapKinds=d.gapKinds||{}; V.sel=-1;
     // Peak/blend tiles are keyed by SOURCE-clock window: comp-level edits (cut/trim)
     // don't change source audio, so their tiles stay valid — keeping them kills the
     // full-canvas blank+repaint on every reconcile. Track-level edits (redact/spread/
@@ -411,9 +414,9 @@ function loadSegs(quiet=false, touched: Touched=null){
       let i=keep.tauId!=null?V.segs.findIndex(s=>s.type==="kept"&&s.tauId===keep.tauId):-1;
       if(i<0 && keep.srcStart!=null){ let bd=1e9; for(let j=0;j<V.segs.length;j++){ const s=V.segs[j]; if(s.type!=="kept")continue; const dd=Math.abs(s.sourceStart-keep.srcStart); if(dd<bd){bd=dd;i=j;} } }
       if(i>=0){ V.sel=i; if(keep.srcFocus){ PB.srcFocus=true; PB.srcHead=keep.srcHead; PB.srcCenter=keep.srcCenter; PB.srcPxps=keep.srcPxps; A("#src").classList.add("focused"); } } }
-    A("#hdr").textContent=V.projName+" \u00b7 "+d.comp;
+    A("#hdr").textContent=d.sections.length?"":V.projName+" \u00b7 "+d.comp;   // its sections stand there instead (widgets/sections.ts)
     const kept=V.segs.filter(s=>s.type==="kept").length, cuts=V.segs.filter(s=>s.type==="visible-cut").length;
-    A("#stat").textContent=" \u00b7 "+kept+" kept / "+cuts+" visible-cut / "+V.segs.length+" segs";
+    A("#stat").textContent=(d.sections.length?"":" \u00b7 ")+kept+" kept / "+cuts+" visible-cut / "+V.segs.length+" segs";
     relayout(); drawSrc(); clearBusy(); bootMark("first-draw");
     // Row list truth WITHOUT waiting for the server relint (~1.4s): re-render now from
     // the previous LINT minus the rows just applied (pendingCleared — we know they're
@@ -424,7 +427,7 @@ function loadSegs(quiet=false, touched: Touched=null){
   // Synchronous local derive off store.doc.resolved — no network. Kept Promise-returning so
   // callers (applyHash, picker, redraw, threshold buttons) are untouched (A2).
   const rp=store.state.doc.resolved, rc=rp?pickCompByName(rp.compositions,V.comp):null;
-  const d=rp&&rc?deriveView(rp,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{}};
+  const d=rp&&rc?deriveView(rp,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{},sections:[]};
   return Promise.resolve().then(()=>apply(d)).catch(e=>{ clearBusy(); A("#hdr").textContent="derive failed: "+e; });
 }
 
@@ -527,7 +530,7 @@ const HOW_TO: readonly (readonly [string, string])[] = [
   ["Cut out a stretch:","click where it starts, Shift-click where it ends, then Delete. Shift-click again to move the nearer end."],
   ["Mute one mic:","the same in that mic's lane below."],
   ["Trim by ear:","stop at the spot, then [ drops everything in the clip before it, ] everything after."],
-  ["Get around:","two fingers to scroll, pinch to zoom."],
+  ["Get around:","two fingers to scroll, pinch to zoom. The section's name above the lane lists them all; Episode shows the whole of it."],
   ["Changed your mind:","Esc before it saves, ⌘Z after. A run of arrows is one undo."],
 ];
 function buildKeysPanel(){
@@ -628,7 +631,8 @@ try{ window.__docCache=docCacheStats; }catch(_){}
 const marquee = createMarquee({ foldFrame: () => fold.frame(), sourceFrame: () => sourceLane.frame(), draw, drawSrc, EDIT });
 // The fold lane (widgets/fold.ts). REG_CTX, transport and edits reach it through the hoisted
 // forwarders above, because they are created first.
-const fold = createFold({ startAt, audition, unfocusSrc, marquee, EDIT });
+const sections = createSections();   // Episode › the section, above the lane
+const fold = createFold({ startAt, audition, unfocusSrc, marquee, atSection: sections.at, EDIT });
 // The source panel (widgets/source-lane.ts).
 const sourceLane = createSourceLane({ updateStatus, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
   updateZoomLabel: fold.updateZoomLabel, marquee, EDIT });
@@ -669,6 +673,8 @@ const WIDGETS: Widget[] = [
   marquee.widget,
   // edge-pick: the picked edge; registers edge.pick, edge.go, edge.move and edge.clear.
   edgePick,
+  // sections: the breadcrumb and its list; registers section.tip.
+  sections.widget,
 ];
 for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // ── the keyboard surface, as a TABLE ──────────────────────────────────

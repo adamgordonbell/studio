@@ -133,6 +133,8 @@ export class PreviewBufferCache {
   private ctx: AudioContext;
   private cap: number;
   private sites = new Map<string, SiteBuffers>(); // insertion order = LRU order
+  /** what is on its way: a play that needs a page the fetch-ahead asked for waits for that one */
+  private coming = new Map<string, Promise<SiteBuffers>>();
   private fetchFn: typeof fetch;
 
   // Default fetchFn wraps the global fetch in an arrow so it keeps its window binding —
@@ -167,6 +169,14 @@ export class PreviewBufferCache {
       this.sites.set(k, hit);
       return hit;
     }
+    const asked = this.coming.get(k);
+    if (asked) return asked;
+    const p = this.load(k, ref, s0, s1, trackCount, opts).finally(() => this.coming.delete(k));
+    this.coming.set(k, p);
+    return p;
+  }
+
+  private async load(k: string, ref: string, s0: number, s1: number, trackCount: number, opts?: { raw?: boolean }): Promise<SiteBuffers> {
     const lanes = await Promise.all(
       Array.from({ length: trackCount }, (_, i) => this.fetchLane(ref, i, s0, s1, opts?.raw)),
     );
@@ -175,8 +185,11 @@ export class PreviewBufferCache {
       if (buf) set.set(i, buf);
     });
     if (set.size === 0) throw new Error(`preview: no lanes decoded for ${k}`);
-    this.sites.set(k, set);
-    this.evict();
+    // A lane that did not come is asked for again next time, or a dropped request mutes a speaker for good.
+    if (set.size === trackCount) {
+      this.sites.set(k, set);
+      this.evict();
+    }
     return set;
   }
 

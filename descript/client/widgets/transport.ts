@@ -157,12 +157,12 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       const AC = win.AudioContext || win.webkitAudioContext;
       if (!AC) return null;
       const ctx = new AC();
-      // Cap 8 pages (~45MB decoded at 44.1k × 2 lanes), not the plan's 4: a 60s comp
-      // window over cut-heavy material spans >120s of SOURCE (skips excluded from comp
-      // time), i.e. up to ~5-6 pages PER WINDOW — at cap 4 the LRU evicts the current
-      // window's own pages and every replay refetches. Correctness never depended on
+      // Cap 16 pages (~170MB decoded at 44.1k × 2 lanes): a 60s comp window over cut-heavy
+      // material spans >120s of SOURCE (skips excluded from comp time), i.e. up to ~5-7 pages
+      // PER WINDOW, and the next window's are fetched while this one plays (fetchAhead) — at
+      // a smaller cap they evict the current window's own pages and every replay refetches. Correctness never depended on
       // the cap (returned AudioBuffers stay valid after eviction); this is hit-rate.
-      rp.mixer = { ctx, player: new PreviewPlayer(ctx), cache: new PreviewBufferCache(ctx, 8) };
+      rp.mixer = { ctx, player: new PreviewPlayer(ctx), cache: new PreviewBufferCache(ctx, 16) };
     }
     const { ctx } = rp.mixer;
     if (ctx.state === "suspended" && ctx.resume) void ctx.resume(); // best effort: resume only fails on a closed context
@@ -189,6 +189,16 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function deriveWindow(c: number): { rw: RealityWindow; c1: number } {
     const c1 = Math.min(V.total, c + WIN);
     return { rw: mapWindowToRaw(realityWindow(V.segs, V.refTracks, c, c1), V.refScenes), c1 };
+  }
+  /** Fetch the audio of the window after this one while this one plays, so a slow line does not stop
+   *  playback at the join. Best effort: a page that fails is asked for again when its window starts. */
+  function fetchAhead(c: number): void {
+    if (c >= V.total - 0.05 || !rp.mixer) return;
+    const { rw } = deriveWindow(c);
+    const ref = rw.eligible ? rw.fetchSpans[0]?.ref : undefined;
+    if (!ref) return;
+    ensurePages(rp.mixer.cache, ref, pageWindowSlices(ref, rw.windowSlices).pages, rw.trackCount)
+      .then(() => alog("rp.ahead", { c0: Math.round(c * 100) / 100 }), () => alog("rp.aheadFail"));
   }
   function tryClientWindow(c: number, gen: number): Promise<boolean> {
     if (PB.rate !== 1) return Promise.resolve(false); // element path time-stretches without pitch shift (C-rate-A: fed by a LOCAL render)
@@ -220,6 +230,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
         PB.loadingNext = false;
         play("comp", "sound");
         alog("rp.play", { c0: Math.round(c * 100) / 100, c1: Math.round(c1 * 100) / 100, nodes: schedule.nodes.length });
+        fetchAhead(c1);
         return true;
       },
       () => {

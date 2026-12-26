@@ -174,6 +174,23 @@ describe("what it says", () => {
     expect(said()).toEqual(["cut: same", "redact: same", "revert:cut: same", "revert:revert:cut: same"]);
   });
 
+  it("an edit that cleared two findings has two rows: the undo of either is its own, unless the row holds a part", async () => {
+    const seen: EditSeen[] = [];
+    const e = editor({ opened: () => {}, saw: (x) => void seen.push(x), settled: async () => {}, close: () => {} });
+    await e.edit(mute(1));
+    await e.edit({ kind: "undo" });
+    const [made, undo] = seen, [row] = made.rows;
+    const part = { ...row, applied: row.applied?.map((l) => ({ ...l, bands: l.bands.map(([a, b]) => [a, (a + b) / 2]) })) } as typeof row;
+    for (const [its, is] of [[row, "same"], [part, "no command"]] as const) {
+      const w = watcher(inline());
+      w.opened(start);
+      w.saw({ ...made, rows: [{ ...row, id: "the other finding's" }, its] });
+      w.saw(undo);
+      await w.settled();
+      expect(said().slice(-2)).toEqual(["redact: same", `revert:redact: ${is}`]);
+    }
+  });
+
   it("an edit with no command is said to have none, and the edits before it can still be taken back", async () => {
     const w = watcher(inline()), e = editor(w);
     await e.edit(cut(1));

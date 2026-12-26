@@ -302,11 +302,11 @@ export class WritePipeline {
   }
 
   /** The edit is over, and the next one has its turn: nothing that goes wrong here is the edit's. */
-  private show({ request }: WriteOrder, { op, view, write, rev, outcome }: Made): void {
+  private show({ request }: WriteOrder, { op, view, write, rev, rows = [], outcome }: Made): void {
     if (!this.o.watcher || !write || !rev || rev.lost) return;
     try {
       this.o.watcher.saw({
-        request, op, projectId: view.session.projectId, seq: outcome.seq, at: write.at, rows: rev.rows,
+        request, op, projectId: view.session.projectId, seq: outcome.seq, at: write.at, rows: rows.map(({ id, applied }) => ({ id, applied })),
         pre: write.pre.doc, after: write.after.doc,
         ...(view.scope ? { scope: view.scope } : {}), ...(write.reversed?.id === undefined ? {} : { reverses: write.reversed.id }),
       });
@@ -392,7 +392,8 @@ export class WritePipeline {
 
   /** What follows the answer, before the next write's turn: its rows, then the relint. The rows come first:
    *  they are the only record of the write, and a lint can be worked out again. */
-  private async after(w: WriteOrder, { op, view, write, edits = [], rev, before }: Made): Promise<void> {
+  private async after(w: WriteOrder, made: Made): Promise<void> {
+    const { op, view, write, edits = [], rev, before } = made;
     if (!rev) return;
     let relinted = false;
     try {
@@ -414,6 +415,7 @@ export class WritePipeline {
         const run = write.reversed || rows.length === 0 ? undefined : newActionId();
         if (run) for (const r of rows) r.runStamp = { id: run };
         this.record(view, rev, rows, write.reversed);
+        made.rows = rows;
         const last = this.outcomes.get(rev.ticket)?.last;
         if (last?.ok) {
           if (run) last.run = run;
@@ -564,6 +566,8 @@ interface Made {
   /** all it did: a row is recorded from the part that is its own (`write.edits`) */
   edits?: Edit[];
   rev?: Revision;
+  /** its History rows, once they are written */
+  rows?: ActionEntry[];
   before?: ReturnType<Findings["cached"]>;
 }
 

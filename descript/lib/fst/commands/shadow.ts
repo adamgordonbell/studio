@@ -10,17 +10,18 @@
  *           (cli/fst/shadow.ts)
  */
 import type { ResolvedProject } from "../../types.js";
+import type { ActionEntry } from "../resolved.js";
 import type { WriteRequest } from "../write-request.js";
 import { capture, takeBack, type Captured } from "./capture.js";
 import type { Command } from "./command.js";
-import { heardApart, heardIn, saidApart } from "./heard.js";
+import { NEAR, heardApart, heardIn, saidApart } from "./heard.js";
 import { receive, replica, type Replica } from "./log.js";
 
 export interface RealEdit {
   request: WriteRequest;
   at: string;
-  /** the History rows it left */
-  rows: readonly string[];
+  /** the History rows it left: one for each finding it cleared */
+  rows: readonly Pick<ActionEntry, "id" | "applied">[];
   /** the row it takes back */
   reverses?: string;
 }
@@ -35,6 +36,13 @@ export type Verdict =
 
 /** What the worker asks of it. */
 export type Shadowing = Pick<Shadow, "lost" | "see">;
+
+/** What a row says was changed: which clip or track of what, from when to when. */
+type Taken = [what: string, from: number, to: number][];
+const tookIn = (r: Pick<ActionEntry, "applied"> | undefined): Taken =>
+  (r?.applied ?? []).flatMap((l) => l.bands.map(([a, b]): Taken[number] => [[l.kind, l.refId, l.track, l.comp].join(" "), a, b]));
+const sameTaken = (a: Taken, b: Taken): boolean =>
+  a.length === b.length && a.every(([what, from, to], i) => what === b[i][0] && Math.abs(from - b[i][1]) < NEAR && Math.abs(to - b[i][2]) < NEAR);
 
 export class Shadow {
   private copy: Replica | null = null;
@@ -67,7 +75,11 @@ export class Shadow {
     if (where !== null) return again({ is: "different", where: `the edit / its command: ${where}`, command });
     this.copy = next;
     this.made.push(command);
-    if (edit.rows.length === 1) this.byRow.set(edit.rows[0], command);
+    const all = tookIn(next.rows.get(command.id)?.row);
+    for (const r of edit.rows) {
+      // one row of several can hold a part of the edit: its undo is not the whole command taken back
+      if (r.id !== undefined && (edit.rows.length === 1 || sameTaken(tookIn(r), all))) this.byRow.set(r.id, command);
+    }
     return { is: "same", command };
   }
 

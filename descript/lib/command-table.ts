@@ -110,6 +110,7 @@ const TABLE = {
   chapters: { first: "project", saves: "read-only", exits: [0, 2], next: ["markers"] },
   open: { first: "open-editor", project: "checked-if-given", saves: "read-only", exits: [0, 1, 2], next: ["fst"] },
   problems: { first: "open-editor", project: "required", reading: ["list", "next", "show", "review", "fix --list"], saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "edge", "mute", "cut", "spread", "revert", "sync", "pull", "check"] },
+  "filler-baseline": { first: "other", saves: "read-only", exits: [0, 2], next: ["problems"] },
   plays: { first: "open-editor", project: "checked-if-given", saves: "read-only", exits: [0, 1, 2], next: ["edge", "cut"] },
   level: { first: "open-editor", project: "checked-if-given", saves: "read-only", exits: [0, 1, 2], next: [] },
   goto: { first: "open-editor", project: "checked-if-given", saves: "read-only", exits: [0, 1, 2], next: ["goto"] },

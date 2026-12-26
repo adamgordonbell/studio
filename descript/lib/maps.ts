@@ -15,6 +15,13 @@ export function pushTo<K, V>(map: Map<K, V[]>, key: K, ...values: V[]): void {
   getOrMake(map, key, () => []).push(...values);
 }
 
+/** The values in lists, one for each key, in the order each key is first seen. */
+export function groupBy<K, V>(values: Iterable<V>, key: (v: V) => K): Map<K, V[]> {
+  const out = new Map<K, V[]>();
+  for (const v of values) pushTo(out, key(v), v);
+  return out;
+}
+
 /** The value at `key`, which the caller knows is there; `what` names it in the error when it is not. */
 export function mustGet<K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V {
   const v = map.get(key);

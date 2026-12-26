@@ -78,6 +78,16 @@ describe("several rows and one option", () => {
   });
 });
 
+describe("list --rule filler --dense", () => {
+  const doc = FIXTURES.plain(), comp = compOf(doc).name ?? "";
+  const server = { ...replies(), "/doc": { doc }, "/lint": { comp, issues: [], notRun: [] } };
+  it("only reads, and says when nothing stands out; it goes with a list of fillers alone", async () => {
+    const r = await fst.run("problems", ["list", "--rule", "filler", "--dense", "--comp", comp], server);
+    expect(r).toMatchObject({ code: 0, sent: [], out: expect.stringMatching(/speaker by speaker[^]*no published episodes[^]*no stretch stands out/) as string });
+    expect(await fst.run("problems", ["list", "--dense", "--comp", comp], server)).toMatchObject({ code: 2, out: expect.stringMatching(/--dense goes with/) as string });
+  });
+});
+
 describe("a filler muted", () => {
   const row = (more: object) => ({ ...silence(1), rule: "tau-filler", text: "um", spanClock: "track", category: "free", ...more });
   const mute = async (more: object, ...who: string[]) => {

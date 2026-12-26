@@ -4,6 +4,7 @@
  *
  *   descript problems list --tier fix --comp <name>        start here: what the panel lists first
  *   descript problems [list] --comp <name> [--rule crosstalk|continuer|cut-sound|seam|run-on|tight-seam|gap|filler|silence] [--tier fix|check|info] [--all]
+ *   descript problems list --rule filler --dense --comp <name>       where each speaker's fillers are thickest, and which to take out
  *   descript problems next   --comp <name> [--rule crosstalk]
  *   descript problems show <id|next> --comp <name> [--pad <seconds>] [--near <comp time>]
  *   descript problems show --at <sequence time> [--span <seconds>] [--comp <name>]      any spot, row or not
@@ -59,6 +60,10 @@
  * their track and its time stays, so the pause around it is a natural one and `--rule silence … --trim` shortens
  * it where it is too long. `--cut` takes the time out as well, from this composition only.
  *
+ * `list --rule filler --dense` counts um, uh, like and right within 10 s of each one, speaker by speaker, and prints the
+ * stretches far over that speaker's normal, worst first, in context (cli/filler-dense.ts). The fillers it marks are
+ * suggestions to read; the command under them mutes them. It changes nothing itself.
+ *
  * Several ids take one option. An edge move, a cut, a trim, a mute or a cut's spread is made for all of them
  * as one batch: saved together, one relint after the last, and each row its own run in History.
  *
@@ -98,6 +103,8 @@ import { clipName } from "../lib/clip-name.js";
 import { get, post, inBatch, forgetClips, compClips, clipAround, editorLine, inComp, onProject, theProject, trackLabels, trackLevel, headAsked, type Clip } from "./fst-client.js";
 import { keepingStdout } from "./say-receipt.js";
 import { acting, planned, RECEIPT_FLAGS, type Did } from "./acting.js";
+import { thickLines, thickReport } from "./filler-dense.js";
+import { heardIn } from "../lib/plays.js";
 import { newRoughJoins } from "./rough-joins.js";
 import { HURRIED, hurriedCuts } from "../lib/lint/rough-joins.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
@@ -642,13 +649,14 @@ function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSp
 
 const FLAGS = {
   values: ["project", "comp", "rule", "tier", "pad", "spread", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], optional: ["mute"], writes: ["out"],
-  booleans: [...RECEIPT_FLAGS.booleans, "all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "unignore", "before", "after"],
+  booleans: [...RECEIPT_FLAGS.booleans, "all", "dense", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "unignore", "before", "after"],
 } as const;
 
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags("problems", FLAGS);
   const verb = (["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift() : undefined) ?? "list";
   if (options.rule != null) ruleOf(options.rule); // an unknown one is a typo, not an empty list
+  if ("dense" in options && (verb !== "list" || options.rule !== "filler")) throw new Error("--dense goes with `list --rule filler`: where the fillers are thickest");
   if (options.tier != null && !TIERS.includes(options.tier)) throw new Error(`--tier is one of ${TIERS.join(", ")}, not "${options.tier}"`);
   const filter = { rule: options.rule, tier: options.tier };
   const writes = verb === "resolve" || (verb === "fix" && !("list" in options));
@@ -660,7 +668,13 @@ export async function main(): Promise<void> {
   const listCmd = editorLine("problems", { more: ["list"], flags: { comp } });
   if (verb === "list") {
     const l = await rows(comp, { ...filter, all: "all" in options });
-    if (asJson()) console.log(JSON.stringify({ project: theProject(), comp: l.comp, rows: l.rows.map(asListed), notRun: l.notRun }, null, 2));
+    if ("dense" in options) {
+      if (l.notRun.length > 0) for (const n of l.notRun) console.log(n); // no row to suggest is not "nothing to thin"
+      const { words } = heardIn((await compClips(l.comp)).project, l.comp);
+      const report = thickReport(words, l.rows);
+      if (asJson()) console.log(JSON.stringify({ project: theProject(), comp: l.comp, ...report }, null, 2));
+      else for (const line of thickLines(report, words, (ids) => editorLine("problems", { more: ["resolve", ...ids], typed: "--mute", flags: { comp: l.comp } }), "all" in options)) console.log(line);
+    } else if (asJson()) console.log(JSON.stringify({ project: theProject(), comp: l.comp, rows: l.rows.map(asListed), notRun: l.notRun }, null, 2));
     else printList(l.comp, l.rows, l.notRun);
     return;
   }

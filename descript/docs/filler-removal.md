@@ -152,6 +152,22 @@ word is, stays as it is. The word leaves the sequence's text with its sound, so 
 join can be too tight. It says first which cuts would leave under 0.25 s of quiet between the words on either side
 (by level: a transcript's word often runs on over the pause after it); add `--list` to be told and cut nothing.
 
+### Where they are thickest
+
+`descript problems list --rule filler --dense --comp <name>` counts um, uh, like and right within 10 s either side
+of each one, one speaker at a time, and prints the stretches that go far over that speaker's own normal, worst
+first, with the words around them (`lib/filler-density.ts`). In each it marks fillers that could go (trusted label,
+quiet at both edges, nobody else talking), an um or uh before a like or right, counting again after each and
+stopping at the speaker's normal: the aim is to thin the worst, not to scrub. It ends with the ids as one `--mute`
+command and changes nothing. It counts words, and cannot tell "it was, like, huge" from "it's like chess".
+
+It also holds the composition against episodes already published with the same people in them. `descript
+filler-baseline <name>=<backup>#<composition> …` makes that file (`~/.config/studio/filler-baseline.json`; it is one
+person's, so it is not in this repo), and with no arguments makes it again from the same sources. Only a composition
+gives all four words. A published transcript has had its ums and uhs cleaned out, so from one of those like and right
+alone are counted, and the two are never mixed. Who is talking matters as much: a script read alone has a third of
+the like and right of the same person in conversation. Below five episodes the report calls it a rough guide.
+
 ### The pools (tiers of "safe to remove")
 
 Predicate in `inPool()` — **must stay identical to the FST chip classification**

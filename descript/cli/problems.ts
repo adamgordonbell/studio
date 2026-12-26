@@ -8,7 +8,7 @@
  *   descript problems show <id|next> --comp <name> [--pad <seconds>] [--near <comp time>]
  *   descript problems show --at <sequence time> [--span <seconds>] [--comp <name>]      any spot, row or not
  *   descript problems review --comp <name> [--rule <r>] [--tier <t>] [--out <file.md>]   every open row's view + a suggested option, as one sheet
- *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute <speaker> | --move-edge | --close-seam | --trim | --cut | --ignore | --unignore  --comp <name> --project <id>
+ *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute [<speaker>] | --move-edge | --close-seam | --trim | --cut | --ignore | --unignore  --comp <name> --project <id>
  *   descript problems resolve <id> --edge-to <seq time|+s|-s|seam> | --edge-to-word "<words>" [--before|--after] [--word-at <seq time>]  --comp <name> --project <id>
  *   descript problems fix [--rule cut-sound] --comp <name> --project <id> | --list
  *
@@ -55,6 +55,10 @@
  * An id is five hex characters from the rule and where the row sits on its own track, so it
  * outlives a spread made earlier in the episode. `next` is the first open row.
  *
+ * A filler is taken out with `--mute` (no speaker to name: it is its own speaker's): the word goes silent on
+ * their track and its time stays, so the pause around it is a natural one and `--rule silence … --trim` shortens
+ * it where it is too long. `--cut` takes the time out as well, from this composition only.
+ *
  * Several ids take one option. An edge move, a cut, a trim, a mute or a cut's spread is made for all of them
  * as one batch: saved together, one relint after the last, and each row its own run in History.
  *
@@ -100,7 +104,7 @@ import { readCut, refused } from "../lib/fst/read-body.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { runMain } from "./exit.js";
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
-import { knownRows, listRows, rowAt, spotNow } from "./problem-rows.js";
+import { knownRows, listRows, rowAt, rowId, spotNow } from "./problem-rows.js";
 import { Refused } from "../lib/refused.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, wordsOf, type Lbl } from "../lib/edit-points.js";
 import { movesIn } from "../lib/offer.js";
@@ -461,7 +465,8 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   }
   if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`${editorLine("spread", { flags: { at: formatTimeHundredths(r.srcStart), first: "<speaker>", span: (r.srcEnd - r.srcStart).toFixed(1), comp } })}\`)`);
   if (r.rule === "tau-silence") opt(`trim (−${(r.savedS ?? 0).toFixed(2)} s): shortens this ${(r.durationS ?? 0).toFixed(2)} s pause (the marked span is what goes)`, resolveCmd("--trim"));
-  if (r.rule === "tau-filler" && r.otherTalking && CLI.fillerUnderSpeech === "silence-only") console.log(`  (no cut: someone else is talking over it; ${silenceHint(r, comp)})`);
+  if (r.rule === "tau-filler" && (r.category === "free" || r.category === "near")) opt(`mute (nothing gets shorter): silences “${r.text ?? "the filler"}” on ${r.speaker ?? "its speaker"}'s own track, everywhere the sequence is used; the pause stays, and a silence trim shortens it where it is long`, resolveCmd("--mute"));
+  if (r.rule === "tau-filler" && r.otherTalking && CLI.fillerUnderSpeech === "silence-only") console.log(`  (no cut: someone else is talking over it)`);
   else if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
   if (seam) {
     const [e, s] = seam;
@@ -555,7 +560,7 @@ async function resolveOne(r: IdRow, comp: string, options: Options<typeof FLAGS>
   const { clips } = await compClips(comp);
   const cmd = rowCommand(r, action, await timeline(comp), comp, CLI);
   if ("refused" in cmd) {
-    if (cmd.refused === "under-speech") throw new Refused(`${cmd.why}; ${silenceHint(r, comp)}`);
+    if (cmd.refused === "under-speech") throw new Refused(`${cmd.why}; --mute silences it on its speaker's own track instead`);
     if (!cmd.done) throw new Refused(cmd.why);
     console.log(cmd.why);
     return;
@@ -595,10 +600,6 @@ async function timeline(comp: string): Promise<ClipLike[]> {
   const cc = await compClips(comp);
   return loadCompSegments(requireComposition(cc.project.compositions, cc.comp)).map((s) => (s.kind === "audio" ? { ...s, type: "kept" } : s.kind === "struck" ? { type: "struck" } : { type: "silence", outStart: s.outStart, outEnd: s.outEnd }));
 }
-/** The filler silenced on its speaker's own track, everyone else playing on. */
-const silenceHint = (r: FindingRow, comp: string): string =>
-  r.speaker && r.seqStart != null && r.seqEnd != null ? `silence it instead: \`${editorLine("mute", { flags: { at: r.seqStart.toFixed(2), span: (r.seqEnd - r.seqStart).toFixed(2), speaker: r.speaker, comp } })}\`` : "silence it in the editor instead (key m)";
-
 /** The row's action the flags name, or an error that says why this row hasn't got it. */
 function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSpec {
   if ("move-edge" in options) return { kind: "move-edge" };
@@ -624,16 +625,22 @@ function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSp
     if (r.rule !== "tau-cut-sound" || r.seamGap == null) throw new Refused("this row has no seam to close");
     return { kind: "close-seam" };
   }
+  if (options.mute !== undefined && r.rule === "tau-filler") {
+    if (options.mute && options.mute !== r.speaker) throw new Refused(`this filler is ${r.speaker ?? "nobody"}'s, not ${options.mute}'s`);
+    if (r.category !== "free" && r.category !== "near") throw new Refused(`this filler runs into the word beside it, and a mute would clip that: \`${editorLine("problems", { more: ["show", rowId(r)], flags: { comp: options.comp } })}\` shows it`);
+    return { kind: "silence-filler" };
+  }
+  if (options.mute === "") throw new Refused(`--mute whom? This row has a mute for ${(r.mutes ?? []).map((x) => x.speaker).join(", ") || "nobody"}`);
   if (options.mute) {
     const mute = (r.mutes ?? []).find((x) => x.speaker === options.mute);
     if (!mute) throw new Refused(`no mute for ${options.mute} on this row (speakers: ${(r.mutes ?? []).map((x) => x.speaker).join(", ") || "none"})`);
     return { kind: "mute", mute };
   }
-  throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --move-edge, --close-seam, --edge-to <seq time|+s|-s|seam>, --edge-to-word \"<words>\" [--before|--after], --trim, --cut, --ignore, --unignore");
+  throw new Error("give one of --spread <speaker>-first, --mute [<speaker>], --move-edge, --close-seam, --edge-to <seq time|+s|-s|seam>, --edge-to-word \"<words>\" [--before|--after], --trim, --cut, --ignore, --unignore");
 }
 
 const FLAGS = {
-  values: ["project", "comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], writes: ["out"],
+  values: ["project", "comp", "rule", "tier", "pad", "spread", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], optional: ["mute"], writes: ["out"],
   booleans: [...RECEIPT_FLAGS.booleans, "all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "unignore", "before", "after"],
 } as const;
 

@@ -11,6 +11,10 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { draftModel } from "../lib/build/draft-model.js";
 import { legalCut } from "../lib/episode/legal-cut.js";
 import { inStep } from "../lib/episode/comp-plays.js";
+import { editClips } from "../lib/episode/walk-edits.js";
+import { buildFstEdits } from "../lib/fst/edits.js";
+import { asSeq } from "../lib/clock-types.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
 import { wordKeys } from "../lib/word-key.js";
 import {
   COMP,
@@ -152,6 +156,19 @@ describe("an episode, from its first build to its last", () => {
     expect(spread.draft).toBe(ep.draft);
     expect(spread.draft).toMatch(/talk to me\. the whole goal/i);
     await byEar(spread, false);
+  });
+
+  it("5d. a word muted on its speaker's own track, as a filler is: nothing gets shorter, and the text follows", async () => {
+    const quote = clipSaying(ep.doc, "When lunchtime came"), at = quote.audioSegment!;
+    const project = resolveProject(structuredClone(ep.doc));
+    const w = project.sequences.find((s) => s.mediaRef.id === at.mediaRefId)!.formattedWords.find((x) => x.startTime > at.offset + 1 && x.endTime < at.offset + at.duration && x.endTime - x.startTime > 0.15)!;
+    const track = trackByName(asTrackName(String(project.voiceMap.byId.get(w.speaker!.speakerId)).toLowerCase()));
+    const muted = editClips(ep, (p) => buildFstEdits(p, { op: "redact", clock: "seq", track, s0: asSeq(w.startTime), s1: asSeq(w.endTime) }));
+    const clips = (e: Episode) => tausOf(e.doc).map((t) => [t.id, t.audioSegment?.offset, t.audioSegment?.duration]);
+    expect(clips(muted)).toEqual(clips(ep));
+    const said = (e: Episode) => wordKeys(clipSaying(e.doc, "When lunchtime came").text.string).length;
+    expect(said(muted)).toBe(said(ep) - 1);
+    await byEar(sync(muted), false); // sync takes the word out of the transcript and the draft: a pull has nothing left to do
   });
 
   it("6. words fixed in each transcript and pushed to its sequence: draft and composition both follow", async () => {

@@ -11,6 +11,15 @@ import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers";
 import { planSilence, wordGapAround, FRONT_PAD, BACK_PAD } from "../lib/audio/silence-plan";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
+import { combineOnSequenceClock, sceneSegsForTrack } from "../lib/audio/audio-energy.js";
+import { trackMeta } from "../lib/audio/resolve-energy.js";
+import { asSeq } from "../lib/clock-types.js";
+import { buildFstEdits } from "../lib/fst/edits.js";
+import { trackByName } from "../lib/id-types.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import type { ResolvedProject } from "../lib/types.js";
+import { tierEdit } from "./ui-edit-slice.js";
+import { buildWordTimingMap } from "../lib/audio/silence-plan.js";
 import type { EnergyMap } from "../lib/audio/audio-energy";
 import type { WordTimingMap } from "../lib/audio/trim-silence";
 
@@ -140,5 +149,37 @@ describe("planSilence", () => {
     expect(plan.tauEdits).toHaveLength(1);
     const { keeps } = plan.tauEdits[0] as { keeps: { offset: number; duration: number }[] };
     expect(keeps.some((k) => k.offset <= 7 && k.offset + k.duration >= 8)).toBe(true);
+  });
+});
+
+// A filler is taken out by silencing it on its speaker's own track. Its time stays, so the pause is then the one
+// before it, the word, and the one after: each too short to trim by itself, and together too long.
+describe("the pause a muted filler leaves", () => {
+  /** Loud where a track has a word and plays it, as the audio of the sequence is. */
+  const heard = (p: ResolvedProject): EnergyMap => {
+    const [seq] = p.sequences;
+    const laid = p.tracks.map((t, i) => {
+      const rms = new Float64Array(1100 * HZ).fill(1e-4);
+      for (const w of trackMeta(p, t, i)!.words) for (let k = Math.round(w.t * HZ); k < Math.round(w.e * HZ); k++) rms[k] = 0.3;
+      return { rms, segs: sceneSegsForTrack(t, rms.length).segs };
+    });
+    return new Map([[seq.mediaRef.id, { rms: combineOnSequenceClock(laid, 1100), hz: HZ }]]);
+  };
+  it("is trimmed to a pause of the usual length; one muted in the composition, as a patched word is, is not", () => {
+    const p = tierEdit(), [seq] = p.sequences, at = seq.formattedWords.findIndex((w) => w.bare === "um" && w.startTime > 1024);
+    const [before, um, after] = seq.formattedWords.slice(at - 1, at + 2);
+    const who = p.tracks.map((t, i) => trackMeta(p, t, i)!).find((m) => m.speakerId === um.speaker!.speakerId)!.name;
+    const muted = applyEdits(p, buildFstEdits(p, { op: "redact", clock: "seq", track: trackByName(who), s0: um.startTime, s1: um.endTime }));
+    const piece = (id: string, from: RefT, to: RefT, more = {}) => Object.assign(makeTau({ text: "words", mediaRefId: seq.mediaRef.id, offset: from, duration: to - from, ...more }), { id });
+    const [from, to] = [asSeq(1020), asSeq(1030)], whole = [piece("a", from, to)];
+    const inPause = (taus: ReturnType<typeof piece>[], project: ResolvedProject) =>
+      planSilence(taus, heard(project), buildWordTimingMap(project), { silenceThreshold: THR }).items.filter((i) => i.srcStart >= before.endTime && i.srcEnd <= after.startTime);
+    expect(inPause(whole, p)).toEqual([]);
+    const [trim] = inPause(whole, muted);
+    expect(after.startTime - before.endTime - trim.saved).toBeCloseTo(FRONT_PAD + BACK_PAD, 1);
+    // the same word made silent in the composition alone: someone else's words or picture are laid over it
+    const patched = [piece("a", from, um.startTime), piece("p", um.startTime, um.endTime, { gain: 0 }), piece("b", um.endTime, to)];
+    expect(inPause(patched, p).map((i) => i.tauId)).not.toContain("p");
+    expect(inPause(patched, p).flatMap((i) => i.edits).filter((e) => "tauId" in e && e.tauId === "p")).toEqual([]);
   });
 });

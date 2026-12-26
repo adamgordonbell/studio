@@ -67,13 +67,31 @@ describe("descript problems", () => {
 
 describe("several rows and one option", () => {
   const filler = (srcStart: number, text: string) => ({ ...silence(srcStart), rule: "tau-filler", text, seqStart: srcStart, seqEnd: srcStart + 0.4, message: text });
-  it.each([["--cut", [filler(1, "um"), filler(5, "uh")], "/edit/cut"], ["--trim", [silence(1), silence(5)], "/edit/trim-silence"]] as const)("%s: each row its own write, once, all in one batch; what was refused is named", async (flag, issues, route) => {
+  const own = (srcStart: number, text: string) => ({ ...filler(srcStart, text), spanClock: "track", category: "free" });
+  it.each([["--cut", [filler(1, "um"), filler(5, "uh")], "/edit/cut"], ["--mute", [own(1, "um"), own(5, "uh")], "/edit/redact"], ["--trim", [silence(1), silence(5)], "/edit/trim-silence"]] as const)("%s: each row its own write, once, all in one batch; what was refused is named", async (flag, issues, route) => {
     const { doc } = { doc: FIXTURES.plain() }, comp = compOf(doc).name ?? "";
-    const server = { ...replies(), "/doc": { doc }, "/lint": { comp, issues, notRun: [] }, [route]: { ok: true, queued: true, ticket: "w1" } };
+    const server = { ...replies(), "/doc": { doc }, "/lint": { comp, issues, notRun: [] }, "/labels": { name: "adam", labels: [] }, [route]: { ok: true, queued: true, ticket: "w1" } };
     const [a, b] = ids((await fst.run("problems", ["list", "--comp", comp], server)).out);
     const r = await fst.run("problems", ["resolve", a, b, a, "zzzzz", flag, "--project", "p1", "--comp", comp], server);
     expect(r.sent.map((s) => [s.route, (s.body as { defer?: boolean }).defer])).toEqual([[route, true], [route, true]]);
     expect(r).toMatchObject({ code: 3, out: expect.stringMatching(/zzzzz: NOT done: no row zzzzz/) as string });
+  });
+});
+
+describe("a filler muted", () => {
+  const row = (more: object) => ({ ...silence(1), rule: "tau-filler", text: "um", spanClock: "track", category: "free", ...more });
+  const mute = async (more: object, ...who: string[]) => {
+    const { out, sent } = await fst.run("problems", ["resolve", "next", "--mute", ...who, ...ON], { ...replies(), "/labels": { name: "adam", labels: [] }, "/lint": { comp: "c", issues: [row(more)], notRun: [] }, "/edit/redact": { ok: true, queued: true, ticket: "w1" } });
+    return sent.length ? sent[0].body : out;
+  };
+  it("is its own speaker's word on their track, also under someone else's; not another's, nor one run into the word beside it", async () => {
+    const word = expect.objectContaining({ clock: "track", s0: 1, s1: 2 }) as object;
+    expect([await mute({}), await mute({}, "adam"), await mute({ otherTalking: true })]).toEqual([word, word, word]);
+    expect(await mute({}, "don")).toMatch(/this filler is adam's, not don's/);
+    expect(await mute({ category: "embedded" })).toMatch(/runs into the word beside it/);
+  });
+  it("on a row of another kind, --mute alone asks whom", async () => {
+    expect(await mute({ rule: "tau-cut-sound", mutes: [{ speaker: "don", s0: 1, s1: 2 }] })).toMatch(/--mute whom\? This row has a mute for don/);
   });
 });
 

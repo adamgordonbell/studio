@@ -139,6 +139,18 @@ What actually happens per hit: the same interior cut the FST Remove button makes
 two), hits in the same clip merged into one replaceTau. Hits whose span was already
 trimmed away are skipped and counted.
 
+### Mute, or cut
+
+One filler at a time (or several ids, saved as one batch), `descript problems resolve <ids> --mute` silences the
+word on its speaker's own track. Nothing gets shorter: the pause is then the one before the word, the word, and
+the one after, which inside a phrase sounds like a pause. Where that is longer than the silence trim allows
+(0.8 s), the trim sees one silence and shortens it to its usual 0.5 s, like any other
+(`problems resolve <ids> --trim`, or `edit silence`). A clip at gain 0 in the composition itself, as a patched
+word is, stays as it is. The word leaves the sequence's text with its sound, so `descript sync` follows.
+
+`--cut` takes the time out as well, from this composition alone, and joins the two pauses' ends: quicker, and the
+join can be too tight.
+
 ### The pools (tiers of "safe to remove")
 
 Predicate in `inPool()` — **must stay identical to the FST chip classification**

@@ -6,7 +6,8 @@
  * a sequence or a composition. A command says which recorded tape, in which composition or on which track.
  *
  *   owns    the types, which writes have a command, and when one command builds on another
- *   not     reading a write (capture.ts), finding its place (locate.ts), what order they go in (log.ts)
+ *   not     reading a write (capture.ts), finding its place (locate.ts), what order they go in (log.ts), or
+ *           what becomes of two that disagree (conflict-rule.ts)
  *
  * Plain JSON, so it can be kept in the browser and sent.
  */
@@ -101,19 +102,5 @@ export function buildsOn(later: Deed, earlier: Deed): boolean {
   if ("runs" in a && a.runs.length > 1 && "comp" in b && b.comp === a.comp && tookAClip(b)) return true;
   return shareTape(later, earlier, MIN_TRIM_DUR);
 }
-const shareTape = (a: Deed, b: Deed, within?: number): boolean => touched(a).some((x) => touched(b).some((y) => x.home === y.home && tapesMeet(x.tape, y.tape, within)));
-
-/** Whether it is to have tape heard, or not heard. */
-function wantsHeard(d: Deed): boolean {
-  switch (d.kind) {
-    case "cut":
-    case "delete-range":
-    case "silence": return false;
-    case "restore": return true;
-    case "trim": return d.way === "out";
-    case "revert": return !wantsHeard(d.of);
-  }
-}
-/** Whether one would have some of the same tape heard that the other would not: made one after the other, the
- *  second would undo part of the first without a word. */
-export const opposes = (a: Deed, b: Deed): boolean => wantsHeard(a) !== wantsHeard(b) && shareTape(a, b);
+/** Whether they touch some of the same tape, in the same composition or on the same track. */
+export const shareTape = (a: Deed, b: Deed, within?: number): boolean => touched(a).some((x) => touched(b).some((y) => x.home === y.home && tapesMeet(x.tape, y.tape, within)));

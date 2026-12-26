@@ -5,7 +5,7 @@
  *   out     the next replica; `standing` says what waits, for what, and which numbers never came
  *   owns    the rules of order: a command that came twice is made once; one whose `needs` have not come waits,
  *           and is made as soon as they have; the others go on without it; one that builds on a command that
- *           was not made is not made either; nor is one that wants the opposite of another for the same audio,
+ *           was not made is not made either; nor is one that conflict-rule.ts says conflicts with another,
  *           when neither was made knowing of the other
  *   not     where commands are kept or sent, or finding a command's place (locate.ts)
  *
@@ -15,7 +15,8 @@
 import { applyEdits } from "../../store/apply-edits.js";
 import type { ResolvedProject } from "../../types.js";
 import { rowsForWrite } from "../write-record.js";
-import { commandId, opposes, type Command, type CommandId, type Deed, type Made } from "./command.js";
+import { commandId, type Command, type CommandId, type Deed, type Made } from "./command.js";
+import { whenUnaware } from "./conflict-rule.js";
 import { locate, tapesOf, type Rows } from "./locate.js";
 
 export type Outcome =
@@ -52,7 +53,7 @@ function make(r: Replica, c: Command, at: string): Replica {
   const settle = (o: Outcome, more: Partial<Replica> = {}): Replica => ({ ...r, ...more, outcomes: new Map([...r.outcomes, [c.id, o]]) });
   const lame = c.needs.find((id) => r.outcomes.get(id)?.is === "conflict");
   if (lame !== undefined) return settle({ is: "conflict", why: `it builds on ${lame}, which could not be made` });
-  const against = inForce(r).find((d) => !c.needs.includes(d.id) && opposes(c.does, d.does));
+  const against = inForce(r).find((d) => !c.needs.includes(d.id) && whenUnaware(c.does, d.does) === "conflict");
   if (against) return settle({ is: "conflict", why: `${against.id}, which it was made without knowing of, wants the opposite for the same audio` });
   const found = locate(r.project, c.does, r.rows);
   if (found.is !== "once") return settle(found);

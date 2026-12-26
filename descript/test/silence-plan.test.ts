@@ -106,4 +106,39 @@ describe("planSilence", () => {
     expect(plan.items).toHaveLength(0);
     expect(plan.edits).toEqual([]);
   });
+
+  // ep122 at 41:07: a pause at the end of one clip, then a clip whose first words are said quietly
+  // (-25 to -36 dB, under the local bar of -24). One "1.62 s silence" ran through "I think Snap", and
+  // its trim took them.
+  const QUIET_WORDS = {
+    taus: [clip("a", 29.25, 2), clip("b", 32.85, 1.415), clip("c", 34.269, 1.843)],
+    energy: energy(40, [[30.95, 34.1]]),
+    words: words([29.6, 30.95], [33.149, 33.169], [33.189, 33.349], [33.389, 33.729], [34.089, 34.109], [34.109, 34.269], [34.349, 35.6]),
+  };
+  it("leaves words said too quietly to hear as sound", () => {
+    const { taus, energy, words } = QUIET_WORDS;
+    const plan = planSilence(taus, energy, words, { silenceThreshold: THR });
+    // 0.6 s really is silent: less than a trim is worth, so nothing is listed as a silence
+    expect(plan.items).toEqual([]);
+    expect(plan.edits).toEqual([]);
+  });
+
+  it("trims the silence beside quiet words, and says how long that is", () => {
+    const { taus, energy, words } = QUIET_WORDS;
+    const longer = [clip("a", 29.25, 3.25), ...taus.slice(1)];
+    const plan = planSilence(longer, energy, words, { silenceThreshold: THR });
+    expect(plan.items).toHaveLength(1);
+    const [it0] = plan.items;
+    expect(it0.region.duration).toBeCloseTo(32.5 - 30.95 + (33.149 - 32.85), 2);
+    expect(it0.edits.map((e) => "tauId" in e && e.tauId)).toEqual(["a"]);
+    expect(it0.srcEnd).toBeLessThanOrEqual(33.149);
+  });
+
+  it("keeps the quiet words in the middle of a silence, and cuts on both sides of them", () => {
+    const plan = planSilence([clip("a", 0, 20)], energy(20, [[4, 12]]), words([0, 4], [7, 7.4], [7.5, 8], [12, 20]), { silenceThreshold: THR });
+    expect(plan.items.map((i) => i.run)).toEqual([[4, 7], [8, 12]]);
+    expect(plan.tauEdits).toHaveLength(1);
+    const { keeps } = plan.tauEdits[0] as { keeps: { offset: number; duration: number }[] };
+    expect(keeps.some((k) => k.offset <= 7 && k.offset + k.duration >= 8)).toBe(true);
+  });
 });

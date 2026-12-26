@@ -21,10 +21,11 @@ import type {
   SilentRegion,
   TauEdit,
 } from "../types.js";
-import { tauCompStarts, clipSrc, playsFor } from "../coordinate-clock.js";
+import { tauCompStarts, clipOut, clipSrc, compPlaces, playsFor } from "../coordinate-clock.js";
 import { isHeard } from "../heard.js";
 import { candidates } from "../span-index.js";
 import { pushTo } from "../maps.js";
+import { wordsInSpan } from "../word-slice.js";
 
 // --- Constants ---
 const FRONT_PAD: PlayDur = 0.35;          // 350ms after previous sound
@@ -42,6 +43,48 @@ function wordsOverlapping(words: Timed[], start: RefT, end: RefT): Timed[] {
 }
 
 // --- Layer 3: Edit ---
+
+/**
+ * The silent regions with every kept word taken out of them: a region with words in it is the
+ * stretches before, between and after them.
+ *
+ * "Silent" is under a bar set by the speech within 8 s, so words said quietly beside loud ones are
+ * under it: on ep122 at 41:07 "I think Snap" is at -25 to -36 dB after a line at -12, and the bar
+ * there was -24. The region ran through all three words, and the trim took them. A word over a
+ * region's edge was always kept (`planEdits` clamps to it); one wholly inside was seen by nothing.
+ *
+ * A word is the clip's as its text has it (lib/word-slice.ts), so a scrap of a word the
+ * composition cut holds nothing back.
+ */
+export function silencesBetweenWords(regions: SilentRegion[], taus: TauMapping["taus"], words: WordTimingMap): SilentRegion[] {
+  const places = compPlaces(taus);
+  let first = 0; // the regions and the clips are both in order
+  return regions.flatMap((region) => {
+    while (first < places.length && places[first].end <= region.start) first++;
+    const said: { start: number; end: number }[] = [];
+    for (let i = first; i < places.length && places[i].start < region.end; i++) {
+      const { tau, start } = places[i];
+      const list = isHeard(tau) ? words.get(tau.audioSegment.mediaRefId) : undefined;
+      if (!list || !isHeard(tau)) continue;
+      const as = tau.audioSegment;
+      const from = later(as.offset, clipSrc(as, start, later(start, asComp(region.start))));
+      const to = earlier(plus(as.offset, as.duration), clipSrc(as, start, earlier(places[i].end, asComp(region.end))));
+      const held = new Set(wordsInSpan(wordsOverlapping(list, as.offset, plus(as.offset, as.duration)), as.offset, plus(as.offset, as.duration)));
+      for (const w of wordsOverlapping(list, from, to)) {
+        if (held.has(w)) said.push({ start: Math.max(start, clipOut(as, start, w.startTime)), end: Math.min(places[i].end, clipOut(as, start, w.endTime)) });
+      }
+    }
+    const inside = said.filter((w) => w.start >= region.start && w.end <= region.end).sort((a, b) => a.start - b.start);
+    if (inside.length === 0) return [region];
+    const out: SilentRegion[] = [];
+    let at = region.start;
+    for (const w of [...inside, { start: region.end, end: region.end }]) {
+      if (w.start > at) out.push({ start: at, end: w.start, duration: w.start - at });
+      at = Math.max(at, w.end);
+    }
+    return out;
+  });
+}
 
 /**
  * Snap keep boundaries to alignment word edges so no word straddles a cut.
@@ -188,7 +231,8 @@ export function placeCut(
  * - If it's at the start/end of a tau → shrink
  * - If it's in the middle of a tau → split (keep audible parts, cut silent middle)
  *
- * Keep boundaries are snapped to alignment word edges to prevent straddling.
+ * A word the clip keeps is never cut: a region is planned as the silences around the words in it
+ * (`silencesBetweenWords`), and keep boundaries are snapped to word edges to prevent straddling.
  */
 export function planEdits(
   regions: SilentRegion[],
@@ -206,7 +250,7 @@ export function planEdits(
   // the same space renderAudio/buildTauMap stitched.
   const tauStarts = tauCompStarts(taus);
 
-  for (const region of regions) {
+  for (const region of silencesBetweenWords(regions, taus, wordTimingMap)) {
     const cut = placeCut(region, tauIndex, taus, tauStarts, sampleRate, frontPad, backPad);
     if (!cut) continue; // pad consumed the entire region
     const { cutStart, cutEnd } = cut;

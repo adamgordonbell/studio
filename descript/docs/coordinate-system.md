@@ -280,6 +280,8 @@ Word snapping ensures cuts don't split words: if a boundary straddles a word, sn
 
 **Pads across a clip boundary.** Each cut keeps a front pad (0.35 s) after the sound before it and a back pad (0.15 s) before the sound after it. Where one silence spans a clip boundary (a cut the build made), each pad stays on the clip that holds the sound it adjoins, and the cut slides, at the same length, to make up what that clip can't hold from the other side (`placeCut` in `lib/audio/trim-silence.ts`). Otherwise a pad reaching across the boundary would leave a scrap of the other clip as a clip of its own with no words between two cuts. For the same reason, the word clamp that re-bases pads on word edges counts only the words a clip plays, never one just past its end in source that the composition cut.
 
+**A kept word is never trimmed.** Silent means under a bar set by the speech within 8 s, so words said quietly beside loud ones can be under it. A silent region with words of its clips in it is planned as the silences between them (`silencesBetweenWords`), each its own row, and none where what is left is not worth a cut.
+
 ### Drift validation
 
 Every clip's text is held to the words its media has in the clip's span, on that media's clock: the sequence's for a clip of a sequence, the recording's for a clip of a track (`textProblems`, `lib/checked-clips.ts`). It does not compare a track with the sequence: the merge leaves words out by design.

@@ -316,7 +316,8 @@ export function buildFillerCutEdit(project: ResolvedProject, spec: CutSpec): Edi
 export function buildCompCutBatchEdits(
   project: ResolvedProject,
   comp: string,
-  spans: { s0: RefT; s1: RefT }[],
+  /** `tauId`: only in that clip. Without it the first clip that has the span, wrong where two do. */
+  spans: { s0: RefT; s1: RefT; tauId?: string }[],
   /** Only clips playing from this mediaRefId (the spans' clock). Without it a span lands on
    *  ANY clip covering its seconds — wrong once a comp plays from two sequences. */
   refId?: string,
@@ -336,6 +337,7 @@ export function buildCompCutBatchEdits(
       return (
         !!a?.mediaRefId &&
         (!refId || a.mediaRefId === refId) &&
+        (!spec.tauId || t.id === spec.tauId) &&
         a.offset != null &&
         a.duration != null &&
         a.offset - EPS <= spec.s0 &&

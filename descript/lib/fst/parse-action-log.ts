@@ -24,6 +24,8 @@ const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !
 const isStr = (x: unknown): boolean => typeof x === "string";
 const isNum = (x: unknown): boolean => Number.isFinite(x);
 const isPair = (x: unknown): boolean => Array.isArray(x) && x.length === 2 && x.every(isNum);
+const isBeside = (x: unknown): boolean => x === null || isPair(x);
+const isEnds = (x: unknown): boolean => Array.isArray(x) && x.length === 2 && x.every((e) => isObj(e) && isBeside(e.before) && isBeside(e.after));
 const listOf = (is: (x: unknown) => boolean) => (x: unknown): boolean => Array.isArray(x) && x.every(is);
 /** A clip without its text; `blank`, when there, is what a clip with no words held: never a word. */
 const isClip = (x: unknown): boolean => isObj(x) && isStr(x.id) && (x.blank === undefined || (typeof x.blank === "string" && x.blank.trim() === ""));
@@ -39,10 +41,12 @@ const FIELD: Record<Keys<AppliedLane>, (x: unknown) => boolean> = {
   bands: (x) => Array.isArray(x) && x.length > 0 && x.every(isPair),
   trim: (x) => typeof x === "boolean",
   src: (x) => isObj(x) && isStr(x.track) && listOf(isPair)(x.bands),
+  ends: listOf((x) => isObj(x) && isStr(x.track) && listOf(isEnds)(x.bands) && (x.host === undefined || isEnds(x.host))),
   host: isSpan,
   clip: isClip,
   anchors: listOf((x) => isObj(x) && isStr(x.id) && isNum(x.location) && (x.tie === undefined || isNum(x.tie))),
   said: isStr,
+  to: (x) => isObj(x) && isStr(x.id) && isSpan(x),
   before: (x) => x === null || isStr(x),
   ahead: listOf(isStr),
   wentWith: (x) => isObj(x) && isObj(x.components) && [...Object.values(x.components), x.layerOrder ?? [], x.cues ?? [], x.pinScenes ?? []].every(listOf((t) => isObj(t) && (isStr(t.was) || (isObj(t.was) && isStr(t.was.id))) && (t.before === null || isStr(t.before)))),
@@ -60,10 +64,10 @@ type OnA<Home extends "comp" | "track", K> = Home extends "track" ? Extract<Appl
 /** What each kind of lane holds, by whose clip it was made on; checked against the types both ways. */
 const HOLDS: { [Home in "comp" | "track"]: { [K in LaneKind]: Record<Holds<OnA<Home, K>>, true> } } = {
   comp: {
-    cut: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
-    mute: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
-    unmute: { comp: true, trim: true, src: true },
-    restore: { comp: true, trim: true, host: true, clip: true, said: true },
+    cut: { comp: true, trim: true, src: true, ends: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
+    mute: { comp: true, trim: true, src: true, ends: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
+    unmute: { comp: true, trim: true, src: true, ends: true, to: true },
+    restore: { comp: true, trim: true, src: true, ends: true, host: true, clip: true, said: true, to: true },
     silence: { comp: true, trim: true },
   },
   track: {

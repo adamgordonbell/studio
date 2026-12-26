@@ -18,7 +18,7 @@
 
 import { partsFault } from "../store/swap-parts.js";
 import { wordKeys } from "../word-key.js";
-import { between, later, playedLen, plus, earlier, type RefT, type TrackT } from "../clock-types.js";
+import { between, later, playedLen, plus, earlier, refAsSeq, type RefT, type TrackT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau, TrackTau } from "../types.js";
 import { isAudioTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
@@ -27,14 +27,16 @@ import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
 import { MIN_TRIM_DUR, buildTrackRedactBatchEdits, buildCompCutBatchEdits } from "./edits.js";
 import type { ActionEntry } from "./resolved.js";
-import { endInSequence, type AppliedLane, type Band, type CompCutLane, type CompUnmuteLane, type TrackSilenceLane } from "./action-log.js";
+import { endInSequence, type AppliedLane, type Band, type CompCutLane, type CompRestoreLane, type CompUnmuteLane, type TrackSilenceLane } from "./action-log.js";
 import { laneComp, laneTrack } from "./lane-home.js";
+import { spanNow, type Edge, type TrackEnds } from "./track-ends.js";
 import { reversalOf } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
 import { sceneClocks } from "../audio/track-clock.js";
 import { holdsSpan, renderedDuration, SAME, type TrackSeg } from "../coordinate-clock.js";
 import { recordedUnder, silencedIn } from "./removed-spans.js";
 import { spacerSpec } from "../spacer.js";
+import { isBlank } from "../text-of-clip.js";
 import { fadesGivenBack, keptByPieces, pieceOf } from "../clip-piece.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
 import { sequencesWithTrack } from "../track-sequences.js";
@@ -86,18 +88,26 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
   }
 }
 
-function revertLanes(project: ResolvedProject, lanes: AppliedLane[]): RevertPlan {
+function revertLanes(project: ResolvedProject, recorded: readonly AppliedLane[]): RevertPlan {
   const edits: Edit[] = [];
   const touchedTracks = new Set<string>();
   // Re-project each source-anchored lane onto the CURRENT sequence before locating it,
   // so a length-changing edit (a spread) landing before it since it was recorded
   // doesn't strand its stored sequence coordinates. Clocks built once, only if needed.
-  let clocks: Map<TrackName, TrackSeg[]> | null = null;
-  const refresh = <L extends CompCutLane | CompUnmuteLane>(lane: L): L => {
-    if (!lane.src) return lane;
-    if (!clocks) clocks = sceneClocks(project);
-    return refreshFromSource(lane, clocks);
-  };
+  let clocks: Clocks | null = null, lost = false, moved = false;
+  const lanes = recorded.map((l) => {
+    if (l.track !== undefined || l.kind === "silence" || (!l.src && !l.ends)) return l;
+    const now = whereLaneIs(l, (clocks ??= sceneClocks(project)));
+    if (!now) lost = true;
+    else if (now.bands.some((b, k) => Math.abs(b[0] - l.bands[k][0]) > SAME || Math.abs(b[1] - l.bands[k][1]) > SAME)) moved = true;
+    return now ?? l;
+  });
+  // A layer that went with the last clip comes back as it was recorded: with its own audio, that must still be there.
+  const layers = lanes.flatMap((l) => (l.track === undefined && l.kind === "cut" && l.wentWith?.pinScenes) || []).flatMap(({ was }) => was.timeline.superTau.taus.filter(isAudioTau));
+  if (layers.some(({ audioSegment: a, text }) => project.sequences.some((sq) => sq.mediaRef.id === a.mediaRefId) && (moved || saidNow(project, a.mediaRefId, a, text.string) !== text.string))) {
+    return { ok: false, reason: "a layer that went with it plays audio that later edits moved or silenced — use undo" };
+  }
+  if (lost) return { ok: false, reason: "later edits changed the tracks right at its edge, so where it is now can't be told — use undo" };
 
   // PASS 1 — the flag lanes, resolved against the LIVE doc into per-tau requests. They run
   // first because they are the only lanes that DON'T emit their own edit up front: a mute
@@ -106,7 +116,7 @@ function revertLanes(project: ResolvedProject, lanes: AppliedLane[]): RevertPlan
   // one tau cannot both land — the failure that produced blocker 1. So the flip is expressed
   // as a request, folded into whatever geometry edit the other lanes build for that tau, and
   // emitted on its own only for taus nobody else touches.
-  const flagPlan = planFlagFlips(project, lanes.flatMap((l) => (l.kind !== "mute" && l.kind !== "unmute" ? [] : [l.track === undefined ? refresh(l) : l])));
+  const flagPlan = planFlagFlips(project, lanes.filter((l) => l.kind === "mute" || l.kind === "unmute"));
   if ("reason" in flagPlan) return { ok: false, reason: flagPlan.reason };
 
   // the stored trailing the silence lanes recorded, for the rebuild to put back
@@ -120,7 +130,7 @@ function revertLanes(project: ResolvedProject, lanes: AppliedLane[]): RevertPlan
     if (lane.kind === "mute" || lane.kind === "unmute") continue; // pass 1
     if (lane.kind === "cut") {
       if (lane.track !== undefined) return { ok: false, reason: `a cut made on the track "${lane.track}" can't be taken back from History — use undo` };
-      const r = revertCutLane(project, refresh(lane), flagPlan);
+      const r = revertCutLane(project, lane, flagPlan);
       if ("reason" in r) return { ok: false, reason: r.reason };
       edits.push(...r.edits);
       continue; // comp-level: no sequence rebuild (matches buildFillerCutEdit)
@@ -214,16 +224,20 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
     if ("reason" in found) return { reason: found.reason };
     const what = wantBlocked ? "restored" : "struck";
     for (const [b0, b1] of lane.bands) {
-      const hits = found.taus
+      const on = found.taus
         .filter(isAudioTau)
         .map((tau) => ({ tau, a: tau.audioSegment }))
         .filter(({ a }) => a.mediaRefId === lane.refId && a.offset != null && a.duration != null)
-        .map(({ tau, a }) => ({ tau, lo: a.offset, hi: plus(a.offset, a.duration), a }))
+        .map(({ tau, a }) => ({ tau, lo: a.offset, hi: plus(a.offset, a.duration), a }));
+      // of a composition that plays the stretch twice, the clip it was made in
+      const own = lane.track !== undefined ? null : lane.kind === "unmute" ? piecesFrom(on, lane.to?.id) : lane.kind === "mute" ? ownPieces(on, lane) : null;
+      const hits = (own ?? on)
         .filter((c) => c.lo < b1 - EPS && c.hi > b0 + EPS)
         .sort((x, y) => x.lo - y.lo);
       if (hits.length === 0) {
         return { reason: `the ${what} span is no longer in this ${lane.track === undefined ? "composition" : "track"} — use undo` };
       }
+      if (hits.some((c, i) => i > 0 && c.lo < hits[i - 1].hi - EPS)) return { reason: `the composition plays the ${what} span in more than one clip, and the one it was made in is gone — use undo` };
       for (const c of hits) {
         if ((c.tau.isBlocked === true) === wantBlocked) {
           return { reason: `this span is already ${wantBlocked ? "muted" : "audible"} here (a later edit changed it) — use undo` };
@@ -325,13 +339,33 @@ function stampFlagFlips(edits: Edit[], plan: FlagFlip[]): { edits: Edit[] } | { 
 
 // ─── cut (filler Remove / remove-pool rows / delete-range) ───────────────────
 
-/** Re-derive a source-anchored lane's sequence bands from its immutable track-source anchor
- *  against the LIVE doc. Maps each source band back up through the speaking track's CURRENT
- *  scene clock (`trackToSeq`), so a spread (or any insert) that shifted the sequence since the
- *  edit was recorded is absorbed. Falls back to the stored bands when the track clock is gone
- *  or any endpoint no longer plays (e.g. the source was later redacted) — the lane's own
- *  revert then guards on the stale bands and greys, never mis-reverts. */
-function refreshFromSource<L extends CompCutLane | CompUnmuteLane>(lane: L, clocks: Map<TrackName, TrackSeg[]>): L {
+type Anchored = CompCutLane | CompUnmuteLane | CompRestoreLane;
+type Clocks = Map<TrackName, TrackSeg[]>;
+
+/** A lane with its bands, and its clip's span, where they are on the sequence now, so that a spread (or any
+ *  insert) before or in them since it was recorded is absorbed. Null when that cannot be known. */
+function whereLaneIs<L extends Anchored>(lane: L, clocks: Clocks): L | null {
+  const { ends } = lane;
+  if (!ends) return refreshFromSource(lane, clocks);
+  // The clip it was made in, or that has it. What is muted is a clip itself, whatever is beside it.
+  const clip = lane.kind === "cut" ? lane.host : lane.kind === "restore" ? lane.to : undefined, end = clip && plus(clip.offset, clip.duration);
+  const now = ([a, b]: Band, of: (e: NonNullable<Anchored["ends"]>[number]) => TrackEnds | undefined, edges: readonly [Edge, Edge]) =>
+    spanNow(clocks, [refAsSeq(a), refAsSeq(b)], ends.map((e) => ({ track: e.track, ends: of(e) })), edges);
+  const at = (x: RefT, edge: RefT | undefined): boolean => edge === undefined || Math.abs(x - edge) < SAME;
+  const bands: Band[] = [];
+  for (const [k, b] of lane.bands.entries()) {
+    const is = now(b, (e) => e.bands[k], [at(b[0], clip?.offset) ? "starts" : "ends", at(b[1], end) ? "ends" : "starts"]);
+    if (!is || is[1] - is[0] < EPS) return null;
+    bands.push(is);
+  }
+  if (lane.kind === "unmute" || !lane.host) return { ...lane, bands };
+  const { offset, duration } = lane.host, span = now([offset, plus(offset, duration)], (e) => e.host, ["starts", "ends"]);
+  return { ...lane, bands, host: span ? { offset: span[0], duration: Math.abs(span[1] - span[0] - duration) < SAME ? duration : span[1] - span[0] } : undefined };
+}
+
+/** The same for a row recorded before `ends`, by the one track it names. It falls back to the stored bands when
+ *  that is gone or no longer plays there: the lane's own revert then guards on them. */
+function refreshFromSource<L extends Anchored>(lane: L, clocks: Clocks): L {
   if (!lane.src?.bands.length || !lane.bands.length) return lane;
   const segs = clocks.get(lane.src.track);
   if (!segs) return lane;
@@ -347,11 +381,27 @@ function refreshFromSource<L extends CompCutLane | CompUnmuteLane>(lane: L, cloc
   // dropped (the cut's undo then judges against every clip on the recording, as before `host`).
   const d = bands.length === lane.bands.length ? bands[0][0] - lane.bands[0][0] : NaN;
   const even = !Number.isNaN(d) && bands.every((x, i) => Math.abs(x[0] - lane.bands[i][0] - d) < EPS && Math.abs(x[1] - lane.bands[i][1] - d) < EPS);
-  const { host } = lane;
+  const host = lane.kind === "unmute" ? undefined : lane.host;
   if (even && Math.abs(d) < SAME) return lane; // nothing before it moved: the recorded numbers, to the bit
-  return { ...lane, bands, host: host && even ? { offset: plus(host.offset, d), duration: host.duration } : undefined };
+  return { ...lane, bands, ...(host ? { host: even ? { offset: plus(host.offset, d), duration: host.duration } : undefined } : {}) };
 }
 
+/** What a clip that comes back whole says: what it said (`said`), but for the words that are others now. One
+ *  silenced on its track since is no longer the sequence's, and the app refuses a clip that says it is. */
+export function saidNow(project: ResolvedProject, refId: string, { offset, duration }: { offset: RefT; duration: number }, said: string): string {
+  const words = project.sequenceWordsById.get(refId);
+  if (!words) return said;
+  const now = sliceFormattedWords(words, offset, duration);
+  const was = [...said.matchAll(/(\S+)(\s*)/g)].map(([as, word]) => ({ as, key: wordKeys(word).join(" ") }));
+  let from = 0;
+  const text = now.map((w) => {
+    const at = was.findIndex((x, i) => i >= from && x.key === wordKeys(w.formatted).join(" "));
+    if (at < 0) return w.formatted + w.trailing;
+    from = at + 1;
+    return was[at].as;
+  });
+  return text.length === was.length && from === was.length ? said : text.join("") || (isBlank(said) ? said : " ");
+}
 
 /** Revert a comp-level cut: re-open exactly the recorded band inside a live removed
  *  band, as a trim-out/extend of the neighbouring same-ref clip (or an inserted piece
@@ -380,7 +430,7 @@ function revertCutLane(
   const { said, clip, host: was } = lane, before = lane.ahead?.find((id) => taus.some((t) => t.id === id)) ?? lane.before;
   if (before !== undefined && said !== undefined && clip && was && !taus.some((t) => t.id === clip.id) && (before === null || taus.some((t) => t.id === before))) {
     const { offset, duration } = was;
-    return { edits: [{ type: "restoreTaus", compositionId: rc.composition.id, beforeTauId: before, newTaus: [{ mediaRefId: lane.refId, offset, duration, text: said, clip }], ...(lane.wentWith ? { wentWith: lane.wentWith } : {}) }] };
+    return { edits: [{ type: "restoreTaus", compositionId: rc.composition.id, beforeTauId: before, newTaus: [{ mediaRefId: lane.refId, offset, duration, text: saidNow(project, lane.refId, was, said), clip }], ...(lane.wentWith ? { wentWith: lane.wentWith } : {}) }] };
   }
   // Same-ref kept clips in comp order, with their source coverage.
   const allClips = taus.flatMap((tau, order) => {
@@ -530,18 +580,17 @@ function revertCutLane(
  * caller then judges against every clip on the recording, as rows without the record always were.
  */
 function ownPieces<C extends { tau: Tau; lo: RefT; hi: RefT }>(clips: C[], lane: CompCutLane): C[] | null {
-  const was = lane.clip?.id;
-  if (!was || !lane.host) return null;
-  const w0 = lane.host.offset;
-  const w1 = lane.host.offset + lane.host.duration;
-  const k = clips.findIndex((c) => c.tau.id === was);
+  return lane.host ? piecesFrom(clips, lane.clip?.id, [lane.host.offset, plus(lane.host.offset, lane.host.duration)]) : null;
+}
+/** The clip with this id and those after it that go on in the recording from where the last one ended, inside `within`. */
+function piecesFrom<C extends { tau: Tau; lo: RefT; hi: RefT }>(clips: C[], id: string | undefined, within?: Band): C[] | null {
+  const k = clips.findIndex((c) => c.tau.id === id);
   if (k < 0) return null;
   const out: C[] = [];
-  let end = -Infinity;
   for (const c of clips.slice(k)) {
-    if (c.lo < w0 - EPS || c.hi > w1 + EPS || c.lo < end - EPS) break;
+    const last = out.at(-1);
+    if ((within && (c.lo < within[0] - EPS || c.hi > within[1] + EPS)) || (last && c.lo < last.hi - EPS)) break;
     out.push(c);
-    end = c.hi;
   }
   return out.length > 0 ? out : null;
 }
@@ -625,7 +674,8 @@ const addBands = <T extends RefT>(to: Band<T>[], more: Band<T>[]): void => {
   to.push(...more);
   to.sort((a, b) => a[0] - b[0]);
 };
-type RestoreLane = Extract<AppliedLane, { kind: "restore" }>;
+/** `owners`: whose each band of a composition's is (`GivenTo.to`), where a row says. */
+type RestoreLane = Extract<AppliedLane, { kind: "restore" }> & { owners?: Map<Band, string> };
 
 /**
  * Invert a `restore` lane — material that BECAME audible (a trim-out extend, the restore
@@ -663,13 +713,17 @@ function withRestoresMerged(lanes: AppliedLane[]): AppliedLane[] {
   const out: AppliedLane[] = [];
   for (const l of lanes) {
     if (l.kind !== "restore") { out.push(l); continue; }
+    const of = l.track === undefined ? l.to?.id : undefined, owners = of === undefined ? [] : l.bands.map((b): [Band, string] => [b, of]);
     const k = `${l.refId}|${l.comp ?? ""}|${l.track ?? ""}|${l.trim ?? ""}`;
     const f = first.get(k);
     if (!f) {
-      const copy = l.track === undefined ? { ...l, bands: [...l.bands] } : { ...l, bands: [...l.bands] };
+      const copy: RestoreLane = l.track === undefined ? { ...l, bands: [...l.bands], owners: new Map(owners) } : { ...l, bands: [...l.bands] };
       first.set(k, copy);
       out.push(copy);
-    } else if (f.track === undefined) addBands(f.bands, l.bands);
+    } else if (f.track === undefined) {
+      addBands(f.bands, l.bands);
+      for (const [b, id] of owners) f.owners?.set(b, id);
+    }
     else if (l.track !== undefined) addBands(f.bands, l.bands);
   }
   return out;
@@ -690,8 +744,16 @@ function revertRestoreLane(
     // A band that is a clip of its own (one an undo put back whole) goes whole.
     const taus = laneComp(project, lane)?.composition.timeline.superTau.taus ?? [];
     const isBand = ({ audioSegment: a }: Tau, [b0, b1]: Band) => a?.mediaRefId === lane.refId && Math.abs(a.offset - b0) < 1e-6 && Math.abs(a.offset + a.duration - b1) < 1e-6;
-    const whole = taus.filter((t) => lane.bands.some((b) => isBand(t, b)));
-    const parts = bands.filter((b) => !whole.some((t) => isBand(t, b)));
+    const whole: Tau[] = [], parts: { s0: RefT; s1: RefT; tauId: string }[] = [];
+    for (const b of lane.bands) {
+      const has = taus.filter(({ audioSegment: a }) => a?.mediaRefId === lane.refId && holdsSpan(a, b[0], b[1], 1e-6));
+      const t = has.find((x) => x.id === lane.owners?.get(b)) ?? (has.length === 1 ? has[0] : undefined);
+      if (has.length > 1 && !t) return { reason: "the composition plays this in more than one clip now, and the one it was given to is gone — use undo" };
+      if (t && isBand(t, b)) whole.push(t);
+      else if (!bands.includes(b)) continue;
+      else if (t) parts.push({ s0: b[0], s1: b[1], tauId: t.id });
+      else return { reason: `can't re-cut this span (no kept clip contains [${b[0].toFixed(3)}, ${b[1].toFixed(3)}]) — use undo` };
+    }
     // Comp-level: excise every other band again. Grouped by covering clip inside the builder, which
     // resolves clips fresh against the live comp, so a split since the restore is absorbed.
     // This used to refuse anything but a single band, on the reasoning that a comp restore is
@@ -700,7 +762,7 @@ function revertRestoreLane(
     // removed, in one lane. Refusing it made redo of a two-strike `apply-strikes` impossible.
     let batch;
     try {
-      batch = buildCompCutBatchEdits(project, name, parts.map(([s0, s1]) => ({ s0, s1 })), lane.refId);
+      batch = buildCompCutBatchEdits(project, name, parts, lane.refId);
     } catch (err) {
       return { reason: `can't re-cut this span (${(err as Error).message}) — use undo` };
     }

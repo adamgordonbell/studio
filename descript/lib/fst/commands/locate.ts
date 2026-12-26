@@ -16,13 +16,10 @@ import type { Edit } from "../../store/types.js";
 import { isAudioTau, type AudioTau, type ResolvedComposition, type ResolvedProject } from "../../types.js";
 import { Refused } from "../../refused.js";
 import type { AppliedLane } from "../action-log.js";
-import { renderFormattedWords } from "../../text/formatted-word.js";
-import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
-import { wordKeys } from "../../word-key.js";
 import { computeEditorRevert } from "../editor-revert.js";
 import { MIN_TRIM_DUR, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackRedactBatchEdits, buildTrackRestoreEdit } from "../edits.js";
 import { buildActionRow, reversedIds, type ActionEntry } from "../resolved.js";
-import { computeRevert } from "../revert.js";
+import { computeRevert, saidNow } from "../revert.js";
 import { laneComp, laneTrack } from "../lane-home.js";
 import type { Command, CommandId, Deed, Run } from "./command.js";
 import { TOL, findTape, laneOf, lanesOf, partsIn, tapeBetween, tapesMeet, type Band, type Lane, type Span, type Tape } from "./tape.js";
@@ -225,13 +222,6 @@ function giveBack(project: ResolvedProject, lane: Lane, ref: TrackRef, parts: re
 export const tapesOf = (project: ResolvedProject, row: ActionEntry): Tape[][] =>
   (row.applied ?? []).map((l) => (l.track === undefined ? l.bands.map(([a, b]) => tapeBetween(lanesOf(project, l.refId), a, b)) : []));
 
-/** A clip's text as its row has it, unless the words there are others now: one silenced on its track since is
- *  no longer the sequence's, and a clip that says it is one the app refuses. */
-function saidNow(project: ResolvedProject, ref: string, { offset, duration }: { offset: RefT; duration: number }, said: string): string {
-  const now = renderFormattedWords(sliceFormattedWords(project.sequenceWordsById.get(ref) ?? [], offset, duration));
-  return wordKeys(now).join(" ") === wordKeys(said).join(" ") ? said : now || " ";
-}
-
 /** The row with its bands in compositions where their tape is now. (`computeRevert` moves them by one track's
  *  clock: where a spread came between the two, that gives back other audio than was taken.) */
 function rowHere(project: ResolvedProject, { row, tapes }: Trace): ActionEntry | null {
@@ -248,7 +238,7 @@ function rowHere(project: ResolvedProject, { row, tapes }: Trace): ActionEntry |
     const still = by.every((d) => Math.abs(d) < SAME), even = by.every((d) => Math.abs(d - by[0]) < TOL);
     // the clip it was taken from is known by its span: that has moved too, or been stretched
     const host = !lane.host || !even ? undefined : still ? lane.host : { ...lane.host, offset: plus(lane.host.offset, by[0]) };
-    const at = { ...lane, bands: still ? lane.bands : bands, src: undefined };
+    const at = { ...lane, bands: still ? lane.bands : bands, src: undefined, ends: undefined };
     if (at.kind === "unmute" || at.kind === "silence") return at;
     return { ...at, host, ...(at.said !== undefined && host ? { said: saidNow(project, at.refId, host, at.said) } : {}) };
   });

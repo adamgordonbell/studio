@@ -30,11 +30,12 @@ import { invertSetSequenceWords } from "../sequence-words.js";
 import { sequencesOf } from "../audio/sequence-of.js";
 import type { OneTimeline } from "../place.js";
 import { seqToTrack } from "../audio/track-clock.js";
-import { asTrackTau, outOf, playsInstant, renderedDuration, SAME, segAt, srcOf, trackPlaces, trackSlots, type TrackSeg } from "../coordinate-clock.js";
+import { asTrackTau, holdsSpan, outOf, playsInstant, renderedDuration, SAME, segAt, srcOf, trackPlaces, trackSlots, type TrackSeg } from "../coordinate-clock.js";
 import type { TrackWord } from "../text-layer.js";
 import { isSpacer } from "../spacer.js";
 import { endingOf, isBlank } from "../text-of-clip.js";
-import { laneTrack } from "./lane-home.js";
+import { laneComp, laneTrack } from "./lane-home.js";
+import { endsOn, type TrackEnds } from "./track-ends.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { None } from "../none.js";
 import { asTrackName, type TrackName } from "../id-types.js";
@@ -92,6 +93,13 @@ interface AroundCut {
   wentWith?: WentWith;
 }
 
+/** Audio given back to a composition: whose it is again. */
+interface GivenTo {
+  /** The clip that has it once the write is done, and its span: taking it away again goes by that. A composition
+   *  can play the same stretch in two clips. Absent on rows recorded before 2026-12-26. */
+  to?: { id: string; offset: RefT; duration: number };
+}
+
 /** Made on a track's clip. */
 interface OnTrack {
   track: TrackName;
@@ -125,6 +133,9 @@ interface SplitClip<T extends RefT> {
  */
 interface Anchored {
   src?: { track: TrackName; bands: TrackBand[] };
+  /** Where the ends of the bands were on every track (track-ends.ts), and those of the clip it was made in
+   *  (`SplitClip.host`). Absent on rows recorded before 2026-12-26, whose undo goes by `src`. */
+  ends?: { track: TrackName; bands: TrackEnds[]; host?: TrackEnds }[];
 }
 
 /** What silencing a track's words dropped with them. */
@@ -188,9 +199,9 @@ type OfKind<K extends LaneKind, L> = K extends LaneKind ? L & { kind: K } : neve
 
 /** A composition's cut or strike. */
 export type CompCutLane = OfKind<"cut" | "mute", LaneBase<RefT> & OnComp & Anchored & SplitClip<RefT> & AroundCut & None<keyof SilencedWords | keyof AroundSilence>>;
-export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & None<keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundSilence | keyof AroundCut> & { kind: "unmute" };
+export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & GivenTo & None<keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundSilence | keyof AroundCut> & { kind: "unmute" };
 /** Audio given to a composition: by growing a clip (which is recorded, since 2026-12-23), or as one of its own. */
-export type CompRestoreLane = LaneBase<RefT> & OnComp & SplitClip<RefT> & Pick<AroundCut, "said"> & None<keyof Anchored | keyof SilencedWords | keyof AroundSilence | "anchors" | "before"> & { kind: "restore" };
+export type CompRestoreLane = LaneBase<RefT> & OnComp & Anchored & SplitClip<RefT> & GivenTo & Pick<AroundCut, "said"> & None<keyof SilencedWords | keyof AroundSilence | "anchors" | "before"> & { kind: "restore" };
 /** The log cannot take it back. */
 export type CompSilenceLane = LaneBase<RefT> & OnComp & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundSilence | keyof AroundCut> & { kind: "silence" };
 /** A redact. */
@@ -416,6 +427,19 @@ export function notePartings(project: ResolvedProject, lanes: readonly AppliedLa
   }
 }
 
+/** Note on the audio an undo gave back which clip of `after` has it (`GivenTo`): the undo joins the pieces again
+ *  into the clip the row being undone recorded, whichever piece it put the audio beside. */
+export function noteOwners(after: ResolvedProject, lanes: readonly AppliedLane[], undone: readonly AppliedLane[]): void {
+  const recorded = new Set(undone.flatMap((l) => (l.track === undefined && l.clip ? [l.clip.id] : [])));
+  for (const lane of lanes) {
+    if (lane.track !== undefined || (lane.kind !== "restore" && lane.kind !== "unmute")) continue;
+    const taus = laneComp(after, lane)?.composition.timeline.superTau.taus ?? [];
+    const has = taus.flatMap(({ id, audioSegment: a }) => (a?.mediaRefId === lane.refId && lane.bands.every(([b0, b1]) => holdsSpan(a, b0, b1, EPS)) ? [{ id, offset: a.offset, duration: a.duration }] : []));
+    const its = has.find((c) => c.id === lane.to?.id) ?? has.find((c) => recorded.has(c.id)) ?? (has.length === 1 ? has[0] : undefined);
+    if (its) lane.to = its;
+  }
+}
+
 export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): AppliedLane[] {
   // A contiguous-run MERGE has no lanes, and must not be given fake ones. Coverage diffing
   // sees the surviving tau's span grow (reads as `restore`) and the absorbed taus' spans
@@ -444,7 +468,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
   for (const ed of edits) {
     if (ed.type === "restoreTaus") {
       const comp = project.doc.compositions.find((c) => c.id === ed.compositionId)?.name;
-      for (const { mediaRefId: refId, offset, duration } of ed.newTaus) out.push({ refId, comp, kind: "restore", bands: [[offset, plus(offset, duration)]] });
+      for (const { mediaRefId: refId, offset, duration, clip } of ed.newTaus) out.push({ refId, comp, kind: "restore", bands: [[offset, plus(offset, duration)]], ...(clip ? { to: { id: clip.id, offset, duration } } : {}) });
     }
     if (ed.type !== "replaceTau") continue;
     const clip = clipAt(project, ed.tauId);
@@ -492,11 +516,14 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
           out.push(cut);
           if (gone && ahead.length <= (whole.get(addr.id)?.ahead?.length ?? Infinity)) whole.set(addr.id, cut);
         }
-        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string });
+        if (restored.length > 0) {
+          const from = restored.map(([a]) => a).reduce(earlier, host.offset), end = restored.map(([, b]) => b).reduce(later, plus(host.offset, host.duration));
+          out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string, to: { id: tau.id, offset: from, duration: end - from } });
+        }
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the
         // pieces and joins them into the clip as it was, as for a cut
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted, host, clip: recordClip(tau), said: tau.text.string, ...(removed.length > 0 ? {} : around) });
-        if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
+        if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted, to: { id: tau.id, ...host } });
       }
     }
     if (!audio) {
@@ -707,8 +734,8 @@ export function endInSequence(segs: TrackSeg[], t: TrackT, inward: number): SeqT
  *  midpoint, and every band mapped onto its raw-source clock. Null unless one track maps
  *  all of them (a band spanning a speaker turn, or unmappable edge — falls back to the
  *  sequence-coordinate locator). */
-function sourceAnchor(clocks: OneTimeline<SeqT>, bands: Band[]): { track: TrackName; bands: TrackBand[] } | null {
-  if (bands.length === 0) return null;
+function sourceAnchor(clocks: OneTimeline<SeqT>, bands: Band[]): Anchored["src"] {
+  if (bands.length === 0) return undefined;
   // `bands` are comp-cut bands: spans on the cut clips' ref clock, the sequence.
   const mid0 = refAsSeq(between(bands[0][0], bands[0][1]));
   for (const [track, segs] of clocks) {
@@ -726,7 +753,7 @@ function sourceAnchor(clocks: OneTimeline<SeqT>, bands: Band[]): { track: TrackN
     }
     if (ok) return { track, bands: out };
   }
-  return null;
+  return undefined;
 }
 
 /**
@@ -744,9 +771,11 @@ export function attachSourceAnchors(project: ResolvedProject, lanes: AppliedLane
   const sequences = sequencesOf(project);
   for (const lane of lanes) {
     const on = sequences.asSequence(lane.refId);
-    if (lane.track !== undefined || lane.kind === "restore" || lane.kind === "silence" || !on) continue;
-    const src = sourceAnchor(sequences.clocks(on), lane.bands);
+    if (lane.track !== undefined || lane.kind === "silence" || !on) continue;
+    const clocks = sequences.clocks(on), src = sourceAnchor(clocks, lane.bands), host = lane.kind === "unmute" ? undefined : lane.host;
+    const at = (segs: readonly TrackSeg[], [a, b]: Band) => endsOn(segs, [refAsSeq(a), refAsSeq(b)]);
     if (src) lane.src = src;
+    lane.ends = [...clocks].map(([track, segs]) => ({ track, bands: lane.bands.map((b) => at(segs, b)), ...(host ? { host: at(segs, [host.offset, plus(host.offset, host.duration)]) } : {}) }));
   }
 }
 
@@ -844,7 +873,11 @@ function narrowLane(lane: AppliedLane, f: FindingSpans): AppliedLane | null {
   const kept = <T>(list: T[]): T[] => (list.length === lane.bands.length ? list.filter((_x, k) => keep.has(lane.bands[k])) : list);
   if (lane.text) return { ...lane, bands: kept(lane.bands), text: kept(lane.text) };
   if (lane.track !== undefined) return { ...lane, bands: kept(lane.bands) };
-  return lane.src ? { ...lane, bands: kept(lane.bands), src: { track: lane.src.track, bands: kept(lane.src.bands) } } : { ...lane, bands: kept(lane.bands) };
+  const { src, ends } = lane;
+  const own = { ...lane, bands: kept(lane.bands) };
+  if (src) own.src = { track: src.track, bands: kept(src.bands) };
+  if (ends) own.ends = ends.map((e) => ({ ...e, bands: kept(e.bands) }));
+  return own;
 }
 
 /** The lanes (narrowed to their matching bands) that belong to ONE finding; empty when none do. */

@@ -333,8 +333,8 @@ export class TestInputs {
   }
 
   private app?: string[];
-  /** The editor: its server, what the server builds or starts by name (the page, the save-check
-   *  worker), and all they import. The other commands are not in it. */
+  /** The editor: its server, what the server builds or starts by name (the page, the workers of the save
+   *  check and the shadow), and all they import. The other commands are not in it. */
   private editor(): string[] {
     if (this.app) return this.app;
     const files = new Set<string>();
@@ -343,7 +343,7 @@ export class TestInputs {
       for (const f of this.closure(entry)) {
         if (files.has(f)) continue;
         files.add(f);
-        if (!/\besbuild\b/.test(strip(this.file(f).text))) continue;
+        if (!/\b(?:esbuild|bundledWorker)\b/.test(strip(this.file(f).text))) continue;
         for (const [, name] of strip(this.file(f).text).matchAll(/["']([\w./-]+\.ts)["']/g)) {
           todo.push(...[path.join(path.dirname(f), name), path.join(this.root, name)].filter((x) => fs.existsSync(x)));
         }

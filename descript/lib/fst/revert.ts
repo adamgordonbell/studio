@@ -214,16 +214,20 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
     if ("reason" in found) return { reason: found.reason };
     const what = wantBlocked ? "restored" : "struck";
     for (const [b0, b1] of lane.bands) {
-      const hits = found.taus
+      const on = found.taus
         .filter(isAudioTau)
         .map((tau) => ({ tau, a: tau.audioSegment }))
         .filter(({ a }) => a.mediaRefId === lane.refId && a.offset != null && a.duration != null)
-        .map(({ tau, a }) => ({ tau, lo: a.offset, hi: plus(a.offset, a.duration), a }))
+        .map(({ tau, a }) => ({ tau, lo: a.offset, hi: plus(a.offset, a.duration), a }));
+      // of a composition that plays the stretch twice, the clip it was made in
+      const own = lane.track !== undefined ? null : lane.kind === "unmute" ? piecesFrom(on, lane.of) : lane.kind === "mute" ? ownPieces(on, lane) : null;
+      const hits = (own ?? on)
         .filter((c) => c.lo < b1 - EPS && c.hi > b0 + EPS)
         .sort((x, y) => x.lo - y.lo);
       if (hits.length === 0) {
         return { reason: `the ${what} span is no longer in this ${lane.track === undefined ? "composition" : "track"} — use undo` };
       }
+      if (hits.some((c, i) => i > 0 && c.lo < hits[i - 1].hi - EPS)) return { reason: `the composition plays the ${what} span in more than one clip, and the one it was made in is gone — use undo` };
       for (const c of hits) {
         if ((c.tau.isBlocked === true) === wantBlocked) {
           return { reason: `this span is already ${wantBlocked ? "muted" : "audible"} here (a later edit changed it) — use undo` };
@@ -547,18 +551,17 @@ function revertCutLane(
  * caller then judges against every clip on the recording, as rows without the record always were.
  */
 function ownPieces<C extends { tau: Tau; lo: RefT; hi: RefT }>(clips: C[], lane: CompCutLane): C[] | null {
-  const was = lane.clip?.id;
-  if (!was || !lane.host) return null;
-  const w0 = lane.host.offset;
-  const w1 = lane.host.offset + lane.host.duration;
-  const k = clips.findIndex((c) => c.tau.id === was);
+  return lane.host ? piecesFrom(clips, lane.clip?.id, [lane.host.offset, plus(lane.host.offset, lane.host.duration)]) : null;
+}
+/** The clip with this id and those after it that go on in the recording from where the last one ended, inside `within`. */
+function piecesFrom<C extends { tau: Tau; lo: RefT; hi: RefT }>(clips: C[], id: string | undefined, within?: Band): C[] | null {
+  const k = clips.findIndex((c) => c.tau.id === id);
   if (k < 0) return null;
   const out: C[] = [];
-  let end = -Infinity;
   for (const c of clips.slice(k)) {
-    if (c.lo < w0 - EPS || c.hi > w1 + EPS || c.lo < end - EPS) break;
+    const last = out.at(-1);
+    if ((within && (c.lo < within[0] - EPS || c.hi > within[1] + EPS)) || (last && c.lo < last.hi - EPS)) break;
     out.push(c);
-    end = c.hi;
   }
   return out.length > 0 ? out : null;
 }
@@ -642,7 +645,8 @@ const addBands = <T extends RefT>(to: Band<T>[], more: Band<T>[]): void => {
   to.push(...more);
   to.sort((a, b) => a[0] - b[0]);
 };
-type RestoreLane = Extract<AppliedLane, { kind: "restore" }>;
+/** `owners`: whose each band of a composition's is (`GivenTo.of`), where a row says. */
+type RestoreLane = Extract<AppliedLane, { kind: "restore" }> & { owners?: Map<Band, string> };
 
 /**
  * Invert a `restore` lane — material that BECAME audible (a trim-out extend, the restore
@@ -680,13 +684,17 @@ function withRestoresMerged(lanes: AppliedLane[]): AppliedLane[] {
   const out: AppliedLane[] = [];
   for (const l of lanes) {
     if (l.kind !== "restore") { out.push(l); continue; }
+    const of = l.track === undefined ? l.of : undefined, owners = of === undefined ? [] : l.bands.map((b): [Band, string] => [b, of]);
     const k = `${l.refId}|${l.comp ?? ""}|${l.track ?? ""}|${l.trim ?? ""}`;
     const f = first.get(k);
     if (!f) {
-      const copy = l.track === undefined ? { ...l, bands: [...l.bands] } : { ...l, bands: [...l.bands] };
+      const copy: RestoreLane = l.track === undefined ? { ...l, bands: [...l.bands], owners: new Map(owners) } : { ...l, bands: [...l.bands] };
       first.set(k, copy);
       out.push(copy);
-    } else if (f.track === undefined) addBands(f.bands, l.bands);
+    } else if (f.track === undefined) {
+      addBands(f.bands, l.bands);
+      for (const [b, id] of owners) f.owners?.set(b, id);
+    }
     else if (l.track !== undefined) addBands(f.bands, l.bands);
   }
   return out;
@@ -707,8 +715,16 @@ function revertRestoreLane(
     // A band that is a clip of its own (one an undo put back whole) goes whole.
     const taus = laneComp(project, lane)?.composition.timeline.superTau.taus ?? [];
     const isBand = ({ audioSegment: a }: Tau, [b0, b1]: Band) => a?.mediaRefId === lane.refId && Math.abs(a.offset - b0) < 1e-6 && Math.abs(a.offset + a.duration - b1) < 1e-6;
-    const whole = taus.filter((t) => lane.bands.some((b) => isBand(t, b)));
-    const parts = bands.filter((b) => !whole.some((t) => isBand(t, b)));
+    const whole: Tau[] = [], parts: { s0: RefT; s1: RefT; tauId: string }[] = [];
+    for (const b of lane.bands) {
+      const has = taus.filter(({ audioSegment: a }) => a?.mediaRefId === lane.refId && holdsSpan(a, b[0], b[1], 1e-6));
+      const t = has.find((x) => x.id === lane.owners?.get(b)) ?? (has.length === 1 ? has[0] : undefined);
+      if (has.length > 1 && !t) return { reason: "the composition plays this in more than one clip now, and the one it was given to is gone — use undo" };
+      if (t && isBand(t, b)) whole.push(t);
+      else if (!bands.includes(b)) continue;
+      else if (t) parts.push({ s0: b[0], s1: b[1], tauId: t.id });
+      else return { reason: `can't re-cut this span (no kept clip contains [${b[0].toFixed(3)}, ${b[1].toFixed(3)}]) — use undo` };
+    }
     // Comp-level: excise every other band again. Grouped by covering clip inside the builder, which
     // resolves clips fresh against the live comp, so a split since the restore is absorbed.
     // This used to refuse anything but a single band, on the reasoning that a comp restore is
@@ -717,7 +733,7 @@ function revertRestoreLane(
     // removed, in one lane. Refusing it made redo of a two-strike `apply-strikes` impossible.
     let batch;
     try {
-      batch = buildCompCutBatchEdits(project, name, parts.map(([s0, s1]) => ({ s0, s1 })), lane.refId);
+      batch = buildCompCutBatchEdits(project, name, parts, lane.refId);
     } catch (err) {
       return { reason: `can't re-cut this span (${(err as Error).message}) — use undo` };
     }

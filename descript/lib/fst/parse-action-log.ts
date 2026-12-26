@@ -45,6 +45,7 @@ const FIELD: Record<Keys<AppliedLane>, (x: unknown) => boolean> = {
   clip: isClip,
   anchors: listOf((x) => isObj(x) && isStr(x.id) && isNum(x.location) && (x.tie === undefined || isNum(x.tie))),
   said: isStr,
+  of: isStr,
   before: (x) => x === null || isStr(x),
   ahead: listOf(isStr),
   wentWith: (x) => isObj(x) && isObj(x.components) && [...Object.values(x.components), x.layerOrder ?? [], x.cues ?? [], x.pinScenes ?? []].every(listOf((t) => isObj(t) && (isStr(t.was) || (isObj(t.was) && isStr(t.was.id))) && (t.before === null || isStr(t.before)))),
@@ -64,8 +65,8 @@ const HOLDS: { [Home in "comp" | "track"]: { [K in LaneKind]: Record<Holds<OnA<H
   comp: {
     cut: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
     mute: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
-    unmute: { comp: true, trim: true, src: true },
-    restore: { comp: true, trim: true, host: true, clip: true, said: true },
+    unmute: { comp: true, trim: true, src: true, of: true },
+    restore: { comp: true, trim: true, host: true, clip: true, said: true, of: true },
     silence: { comp: true, trim: true },
   },
   track: {

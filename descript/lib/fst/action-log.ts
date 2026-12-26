@@ -95,6 +95,13 @@ interface AroundCut {
   wentWith?: WentWith;
 }
 
+/** Audio given back to a composition: whose it is again. */
+interface GivenTo {
+  /** The clip that has it once the write is done, which taking it away again goes by: a composition can play the
+   *  same stretch in two clips. Absent on rows recorded before 2026-12-26. */
+  of?: string;
+}
+
 /** Made on a track's clip. */
 interface OnTrack {
   track: TrackName;
@@ -202,9 +209,9 @@ type OfKind<K extends LaneKind, L> = K extends LaneKind ? L & { kind: K } : neve
 
 /** A composition's cut or strike. */
 export type CompCutLane = OfKind<"cut" | "mute", LaneBase<RefT> & OnComp & Anchored & SplitClip<RefT> & AroundCut & None<keyof SilencedWords | keyof AroundSilence>>;
-export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & None<keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundSilence | keyof AroundCut> & { kind: "unmute" };
+export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & GivenTo & None<keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundSilence | keyof AroundCut> & { kind: "unmute" };
 /** Audio given to a composition: by growing a clip (which is recorded, since 2026-12-23), or as one of its own. */
-export type CompRestoreLane = LaneBase<RefT> & OnComp & SplitClip<RefT> & Pick<AroundCut, "said"> & None<keyof Anchored | keyof SilencedWords | keyof AroundSilence | "anchors" | "before"> & { kind: "restore" };
+export type CompRestoreLane = LaneBase<RefT> & OnComp & SplitClip<RefT> & GivenTo & Pick<AroundCut, "said"> & None<keyof Anchored | keyof SilencedWords | keyof AroundSilence | "anchors" | "before"> & { kind: "restore" };
 /** The log cannot take it back. */
 export type CompSilenceLane = LaneBase<RefT> & OnComp & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundSilence | keyof AroundCut> & { kind: "silence" };
 /** A redact. */
@@ -430,6 +437,20 @@ export function notePartings(project: ResolvedProject, lanes: readonly AppliedLa
   }
 }
 
+/** Note on the audio an undo gave back which clip has it (`GivenTo`): the undo joins the pieces again into the
+ *  clip the row being undone recorded, whichever piece it put the audio beside. */
+export function noteOwners(lanes: readonly AppliedLane[], undone: readonly AppliedLane[]): void {
+  const meet = (a: AppliedLane, b: AppliedLane) => a.bands.some(([x0, x1]) => b.bands.some(([y0, y1]) => x0 < y1 - EPS && y0 < x1 - EPS));
+  const were = undone.flatMap((l) => (l.track === undefined && (l.kind === "cut" || l.kind === "mute") && l.clip ? [{ lane: l, id: l.clip.id }] : []));
+  for (const lane of lanes) {
+    if (lane.track !== undefined || (lane.kind !== "restore" && lane.kind !== "unmute")) continue;
+    const from = were.filter((w) => w.lane.refId === lane.refId && w.lane.comp === lane.comp && meet(w.lane, lane));
+    if (from.some((w) => w.id === lane.of)) continue;
+    const ids = new Set(from.map((w) => w.id));
+    if (ids.size === 1) [lane.of] = ids;
+  }
+}
+
 export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): AppliedLane[] {
   // A contiguous-run MERGE has no lanes, and must not be given fake ones. Coverage diffing
   // sees the surviving tau's span grow (reads as `restore`) and the absorbed taus' spans
@@ -458,7 +479,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
   for (const ed of edits) {
     if (ed.type === "restoreTaus") {
       const comp = project.doc.compositions.find((c) => c.id === ed.compositionId)?.name;
-      for (const { mediaRefId: refId, offset, duration } of ed.newTaus) out.push({ refId, comp, kind: "restore", bands: [[offset, plus(offset, duration)]] });
+      for (const { mediaRefId: refId, offset, duration, clip } of ed.newTaus) out.push({ refId, comp, kind: "restore", bands: [[offset, plus(offset, duration)]], ...(clip ? { of: clip.id } : {}) });
     }
     if (ed.type !== "replaceTau") continue;
     const clip = clipAt(project, ed.tauId);
@@ -506,11 +527,11 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
           out.push(cut);
           if (gone && ahead.length <= (whole.get(addr.id)?.ahead?.length ?? Infinity)) whole.set(addr.id, cut);
         }
-        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string });
+        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string, of: tau.id });
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the
         // pieces and joins them into the clip as it was, as for a cut
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted, host, clip: recordClip(tau), said: tau.text.string, ...(removed.length > 0 ? {} : around) });
-        if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
+        if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted, of: tau.id });
       }
     }
     if (!audio) {

@@ -548,7 +548,7 @@ function ownPieces<C extends { tau: Tau; lo: RefT; hi: RefT }>(clips: C[], lane:
 
 // ─── silence (redact-family) ─────────────────────────────────────────────────
 
-interface SpacerSpan<C extends RefT = RefT> {
+export interface SpacerSpan<C extends RefT = RefT> {
   tau: Tau<C>;
   /** the spacer's slice of the lane's SOURCE clock (what its gain:0 gap displaced) */
   src: Band | null; // null = unmappable (neighbour gap disagrees with spacer length)
@@ -562,7 +562,7 @@ type MappedSpacer = SpacerSpan<TrackT> & { src: Band };
  *  audio neighbours splits the gap sequentially; a run at the scene edge infers from
  *  its one audio side; a run whose durations disagree with the neighbour gap (alignment
  *  broken by a foreign edit) maps to null — the guard treats those as gone. */
-function mapSpacers<C extends RefT>(taus: Tau<C>[], refId: string): SpacerSpan<C>[] {
+export function mapSpacers<C extends RefT>(taus: Tau<C>[], refId: string): SpacerSpan<C>[] {
   const out: SpacerSpan<C>[] = [];
   let run: Tau<C>[] = [];
   let left: { end: RefT; speed?: number } | null = null;

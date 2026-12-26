@@ -45,6 +45,9 @@ export type Band<T extends RefT = RefT> = [T, T];
 /** [start, end] in TRACK time — a position in one speaker's recording, which no edit moves. */
 export type TrackBand = Band<TrackT>;
 
+/** Where a span's two ends are in one track's recording; null: the track plays nothing there. */
+export type TrackEnds = [TrackT | null, TrackT | null];
+
 /** Which way a lane's audio went:
  *  cut     — removed from the lane (output shortens)
  *  silence — silenced in place (a gain:0 spacer holds the length)
@@ -124,7 +127,18 @@ interface SplitClip<T extends RefT> {
  * sequence-coordinate locator). A track's own lanes are already source-clocked.
  */
 interface Anchored {
-  src?: { track: TrackName; bands: TrackBand[] };
+  src?: {
+    track: TrackName;
+    bands: TrackBand[];
+    /** The other tracks there, by the same bands: where each end was in their recordings (null: it played
+     *  nothing). A spread puts its silences in at two points, and between them the tracks move apart; the
+     *  composition goes with the one that is behind. Absent when there is none, and on rows recorded before
+     *  2026-12-26, whose undo goes by `track` alone. */
+    others?: { track: TrackName; bands: TrackEnds[] }[];
+    /** The ends of the clip it was made in (`SplitClip.host`), on every track: a spread inside it makes it
+     *  longer. Absent on rows recorded before 2026-12-26. */
+    host?: { track: TrackName; ends: TrackEnds }[];
+  };
 }
 
 /** What silencing a track's words dropped with them. */
@@ -703,11 +717,13 @@ export function endInSequence(segs: TrackSeg[], t: TrackT, inward: number): SeqT
   return seg ? outOf(seg, t) : null;
 }
 
+const endsOnTrack = (segs: readonly TrackSeg[], [a, b]: Band): TrackEnds => [endOnTrack(segs, refAsSeq(a), 1), endOnTrack(segs, refAsSeq(b), -1)];
+
 /** The track-source projection of comp-cut bands: the track that PLAYS the first band's
  *  midpoint, and every band mapped onto its raw-source clock. Null unless one track maps
  *  all of them (a band spanning a speaker turn, or unmappable edge — falls back to the
  *  sequence-coordinate locator). */
-function sourceAnchor(clocks: OneTimeline<SeqT>, bands: Band[]): { track: TrackName; bands: TrackBand[] } | null {
+function sourceAnchor(clocks: OneTimeline<SeqT>, bands: Band[]): NonNullable<Anchored["src"]> | null {
   if (bands.length === 0) return null;
   // `bands` are comp-cut bands: spans on the cut clips' ref clock, the sequence.
   const mid0 = refAsSeq(between(bands[0][0], bands[0][1]));
@@ -724,7 +740,12 @@ function sourceAnchor(clocks: OneTimeline<SeqT>, bands: Band[]): { track: TrackN
       }
       out.push([sa, sb]);
     }
-    if (ok) return { track, bands: out };
+    if (!ok) continue;
+    const others = [...clocks].flatMap(([other, on]) => {
+      const ends = bands.map((b) => endsOnTrack(on, b));
+      return other !== track && ends.flat().some((t) => t !== null) ? [{ track: other, bands: ends }] : [];
+    });
+    return { track, bands: out, ...(others.length > 0 ? { others } : {}) };
   }
   return null;
 }
@@ -745,8 +766,10 @@ export function attachSourceAnchors(project: ResolvedProject, lanes: AppliedLane
   for (const lane of lanes) {
     const on = sequences.asSequence(lane.refId);
     if (lane.track !== undefined || lane.kind === "restore" || lane.kind === "silence" || !on) continue;
-    const src = sourceAnchor(sequences.clocks(on), lane.bands);
-    if (src) lane.src = src;
+    const clocks = sequences.clocks(on), src = sourceAnchor(clocks, lane.bands);
+    if (!src) continue;
+    const { host } = lane, span: Band | undefined = host && [host.offset, plus(host.offset, host.duration)];
+    lane.src = { ...src, ...(span ? { host: [...clocks].map(([track, segs]) => ({ track, ends: endsOnTrack(segs, span) })) } : {}) };
   }
 }
 
@@ -844,7 +867,8 @@ function narrowLane(lane: AppliedLane, f: FindingSpans): AppliedLane | null {
   const kept = <T>(list: T[]): T[] => (list.length === lane.bands.length ? list.filter((_x, k) => keep.has(lane.bands[k])) : list);
   if (lane.text) return { ...lane, bands: kept(lane.bands), text: kept(lane.text) };
   if (lane.track !== undefined) return { ...lane, bands: kept(lane.bands) };
-  return lane.src ? { ...lane, bands: kept(lane.bands), src: { track: lane.src.track, bands: kept(lane.src.bands) } } : { ...lane, bands: kept(lane.bands) };
+  const { src } = lane;
+  return src ? { ...lane, bands: kept(lane.bands), src: { ...src, bands: kept(src.bands), ...(src.others ? { others: src.others.map((o) => ({ ...o, bands: kept(o.bands) })) } : {}) } } : { ...lane, bands: kept(lane.bands) };
 }
 
 /** The lanes (narrowed to their matching bands) that belong to ONE finding; empty when none do. */

@@ -49,7 +49,7 @@ it("offers, on 120", async () => {
   const p = fullRebuild(resolveProject(stretchOf(doc, comp, [0, 600])));
   const { tried, wrong } = await sweepDamaged(p, { comp, labelsDir: wordLabels(p), audio: madeUp(p, 7) }, 1, 5, "kind");
   expect(wrong).toEqual([]);
-  expect([...tried.keys()].sort()).toEqual(["absorb", "close-seam", "merge", "move-edge", "mute", "remove-sliver", "spread", "spread-out", "trim-silence"]); // as on all of it
+  expect([...tried.keys()].sort()).toEqual(["absorb", "close-seam", "merge", "move-edge", "mute", "remove-sliver", "silence-filler", "spread", "spread-out", "trim-silence"]); // as on all of it
 });
 
 // ui-edit needs none, and 116 the same as 112

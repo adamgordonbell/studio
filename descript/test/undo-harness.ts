@@ -7,6 +7,8 @@
  * document the ones before it left, so later ones cut pieces, run into silences and reach the joins of
  * earlier ones.
  */
+import { findComp } from "../lib/comp-edits.js";
+import { joinBeside, pauseEdits } from "../lib/comp-pause.js";
 import { expect } from "vitest";
 import { asComp, asRef, asSeq, asTrack, plus, type RefT } from "../lib/clock-types.js";
 import { pieceOf } from "../lib/clip-piece.js";
@@ -148,6 +150,11 @@ export const WRITES = {
     const at = listMarkers(p, c.name!);
     return at.length ? setMarkerTextEdits(p, c.name!, at.map((m) => ({ id: m.id, text: `${m.text} ${Math.floor(rnd() * 1e6)}` }))) : null;
   },
+  // silence where two clips meet; beside one that is there, it is refused
+  pause: onClip((p, comp, t, rnd) => {
+    const rc = findComp(p, comp);
+    return pauseEdits(rc, joinBeside(p, rc, t, rnd() < 0.5 ? "before" : "after"), 0.1 + rnd());
+  }),
   "remove clips": onClip((p, comp, t) => op(p, { op: "remove-taus", comp, tauIds: [t.id] })),
   // …and all that stood on them
   "remove every clip": onClip((p, comp) => op(p, { op: "remove-taus", comp, tauIds: p.compositions.find((c) => c.composition.name === comp)!.composition.timeline.superTau.taus.map((t) => t.id) })),

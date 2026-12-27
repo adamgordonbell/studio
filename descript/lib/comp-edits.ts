@@ -21,6 +21,11 @@
  *   {"op":"move",   "clip":["838b7c13"], "before":"1c3626e0"|"end"} reorder: lift these clips (in this
  *                                                                   order) and reinsert them before
  *                                                                   that one — ids, spans, text unchanged
+ *   {"op":"pause",  "at":<comp time>, "seconds":0.35}              silence where two clips meet: a gap that
+ *                                                                   plays nothing and moves what follows
+ *                                                                   later by as much (lib/comp-pause.ts).
+ *                                                                   "before" or "after": a clip's id, in
+ *                                                                   place of "at"
  *
  * A clip is named as every listing prints it (lib/clip-name.ts); a time is seconds or `m:ss.ss`, as
  * printed. `idx` is the older spelling of `clip`. A number is a position among the composition's audio
@@ -39,7 +44,7 @@
  * Pure: no I/O, no transport. Loading, the gate report and saving live in `cli/edit-comp.ts`.
  */
 
-import { type RecDur, type RefT } from "./clock-types.js";
+import { type CompT, type PlayDur, type RecDur, type RefT } from "./clock-types.js";
 import { holdsSpan, compPlaces, compLength, isActiveAudioTau } from "./coordinate-clock.js";
 import { pieceOf } from "./clip-piece.js";
 import type { ResolvedProject, ResolvedComposition, Tau, AudioTau, TimedTau } from "./types.js";
@@ -52,6 +57,8 @@ import { formatTimeHundredths, readTime } from "./utils.js";
 import { found } from "./address.js";
 import { clipName, clipNamed, type ClipRef } from "./clip-name.js";
 import { requireComposition } from "./pick-comp.js";
+import { describePause, heardAround, joinAt, joinBeside, PAUSE_MAX_S, PAUSE_MIN_S, pauseEdits } from "./comp-pause.js";
+import type { TrackEnergy } from "./audio/resolve-energy.js";
 
 // ─── Spec ─────────────────────────────────────────────────────────────────────
 
@@ -61,19 +68,23 @@ export type CompEditSpec =
   | { op: "merge"; clip: ClipRef }
   | { op: "cut"; s0: RefT; s1: RefT; ref?: string }
   | { op: "set"; clip: ClipRef; pieces: [RefT, RefT][] }
-  | { op: "move"; clip: ClipRef[]; before: ClipRef };
+  | { op: "move"; clip: ClipRef[]; before: ClipRef }
+  | ({ op: "pause"; seconds: PlayDur } & PausePlace);
+/** Where a pause goes: a composition time as of before any edit, or a clip and its side. */
+type PausePlace = { at: CompT } | { clip: ClipRef; side: "before" | "after" };
 
-export const COMP_EDIT_OPS = ["trim", "remove", "merge", "cut", "set", "move"] as const;
+export const COMP_EDIT_OPS = ["trim", "remove", "merge", "cut", "set", "move", "pause"] as const;
 
 /** One video frame at 29.97 fps: a cut edge this close to a clip edge is the clip edge (no sliver). */
 export const FRAME: RecDur = 1001 / 30000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isClip = (v: unknown): v is ClipRef => (typeof v === "number" ? Number.isInteger(v) && v >= 0 : typeof v === "string" && v.trim() !== "");
-/** A moment of a clip's own source, as the file gives it: seconds, or `m:ss.ss`. Null when it is neither. */
-const timeOf = (v: unknown): RefT | null => {
+/** A time as the file gives it: seconds, or `m:ss.ss`. Null when it is neither. A moment of a clip's own
+ *  source, but for a pause's place. */
+const timeOf = <T extends CompT | RefT = RefT>(v: unknown): T | null => {
   const t = typeof v === "string" ? readTime(v) : typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
-  return t as RefT | null;
+  return t as T | null;
 };
 
 /** Validate a parsed edits.json. Throws naming the offending entry (`edits[3]: …`); never guesses. */
@@ -132,6 +143,21 @@ export function parseCompEditSpecs(raw: unknown): CompEditSpec[] {
         if (!isClip(e.before)) throw new Error(`${at}: move needs "before": a clip's id, or "end"`);
         return { op, clip, before: e.before };
       }
+      case "pause": {
+        const { seconds } = e;
+        if (typeof seconds !== "number" || !(seconds >= PAUSE_MIN_S && seconds <= PAUSE_MAX_S)) throw new Error(`${at}: pause needs "seconds", from ${PAUSE_MIN_S} to ${PAUSE_MAX_S} (got ${JSON.stringify(seconds)})`);
+        const given = (["at", "before", "after"] as const).filter((k) => e[k] !== undefined);
+        if (given.length !== 1) throw new Error(`${at}: pause needs one of "at" (a composition time), "before" or "after" (a clip's id)${given.length ? `, not ${given.join(" and ")}` : ""}`);
+        const [side] = given;
+        if (side !== "at") {
+          const clip = e[side];
+          if (!isClip(clip)) throw new Error(`${at}: pause "${side}" must be a clip's id`);
+          return { op, seconds, clip, side };
+        }
+        const t = timeOf<CompT>(e.at);
+        if (t === null) throw new Error(`${at}: pause "at" must be a composition time (seconds or m:ss.ss)`);
+        return { op, seconds, at: t };
+      }
       default:
         throw new Error(`${at}: unknown op ${JSON.stringify(op)} (one of ${COMP_EDIT_OPS.join(", ")})`);
     }
@@ -167,8 +193,9 @@ const span = (a: { offset: number; duration: number }): string => `${formatTimeH
 
 /** Resolve every clip against the composition as it is now and lay out the steps. Throws on one that
  *  is not there or a set/trim/merge aimed at a spacer; nothing is applied. `byIndex`: a number in the
- *  file is a clip's place, from 0 (lib/clip-name.ts). */
-export function planCompEdits(project: ResolvedProject, compName: string, specs: CompEditSpec[], { byIndex = false } = {}): CompEditPlan {
+ *  file is a clip's place, from 0 (lib/clip-name.ts). `energy`: how loud each track is, for the report of
+ *  a pause; without it that says the quiet was not measured. */
+export function planCompEdits(project: ResolvedProject, compName: string, specs: CompEditSpec[], { byIndex = false, energy = [] }: { byIndex?: boolean; energy?: readonly TrackEnergy[] } = {}): CompEditPlan {
   const rc = findComp(project, compName);
   const before = audioTaus(rc);
   const comp = rc.composition.name ?? compName;
@@ -184,6 +211,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
   };
   const fst = (e: FstEdit, touched: string[]) => (p: ResolvedProject) => ({ edits: buildFstEdits(p, e), touched });
 
+  const paused = new Set<string>();
   const steps: PlannedStep[] = specs.map((spec) => {
     switch (spec.op) {
       case "trim": {
@@ -235,6 +263,17 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
             edits: [{ type: "moveTaus", tauIds: taus.map((t) => t.id), beforeTauId: target?.id ?? null }],
             touched: taus.map((t) => t.id),
           }),
+        };
+      }
+      case "pause": {
+        const join = "at" in spec ? joinAt(project, rc, spec.at) : joinBeside(project, rc, tauAt(spec.clip, "pause"), spec.side);
+        const next = join.after.tau.id;
+        if (paused.has(next)) throw new Error(`pause: two of the edits put one at ${formatTimeHundredths(join.at)}: give its whole length once`);
+        paused.add(next);
+        return {
+          spec,
+          describe: describePause(join, spec.seconds, heardAround(project, rc, join, energy)).join("\n"),
+          build: (p) => ({ edits: pauseEdits(findComp(p, comp), join, spec.seconds), touched: [join.before.tau.id, next] }),
         };
       }
       case "cut": {

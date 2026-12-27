@@ -88,6 +88,42 @@ What the bytes hold that the audio does not, and what gives it back:
 | all that stands on a composition's clips, when the last of them goes: cards, headings, layers with their scenes, their order and their cues | the recorded lists (`wentWith`), each member before the one it stood before |
 | a silence beside a silence | one silence, where the two are as long as the recording under them: it grows, and the undo splits it again. Elsewhere it stays its own, or nothing would say where in it the clip was |
 
+## A pause in a composition
+
+`edit-comp`'s `pause` puts silence where two clips of a composition meet (`lib/comp-pause.ts`). It is an
+`insertTaus` of one gap: a clip with a length and no recording (`lib/spacer.ts`). Everything after it plays
+that much later. Markers and cards name clips, not times, so none of them is written, and the sequence and
+its tracks are not touched.
+
+There were two ways to do it:
+
+| | A gap | A clip of quiet tape |
+|---|---|---|
+| The app | has it of its own ("Add gap clip"); cuts made in the app are full of them | plays it like any clip |
+| Silence trim | leaves it: a clip with no recording is a pause somebody asked for | cannot tell it from a pause to shorten, and shortens it |
+| Slivers | does not look at it | under half a second with no words is what the rule looks for, so it is reported |
+| Undo | one clip out, by its id | a clip of a recording, which a row holds as spans of its source |
+| Sound | digital silence | the room, if the recording has one |
+
+Only the last row is for the tape, and it depends on the recording. Tracks that went through a noise gate
+are near digital silence between words, so there is nothing to match, and the gap is the one no pass can
+mistake for residue. Where the room can be heard (over -60 dB in the quiet near the join) the dry run says
+that the gap may sound like a hole. There is no tape option for that case.
+
+What a pause does not mend is a cut through sound. A clip that stops at speech level is masked by the next
+one; beside silence it is bare. The dry run gives the level right at the cut on both sides and says so.
+
+The passes that shorten silence measure the quiet on each side of a gap by itself (`outsidePauses`,
+`lib/audio/render.ts`). Counted as one stretch, a pause of 0.35 s between two short quiet ends made a
+silence over the limit, and the pass took from the ends what the pause had added.
+
+A gap has no source, so no lane can hold one. Its row has the inverse stored: take out the clip of that id
+(`invertGaps`, `lib/fst/action-log.ts`), and to do it again, put that clip back before the one that followed
+it. Neither names a time.
+
+A draft does not write pauses down. `check`, `pull` and `apply` neither see one nor move it, and a rebuild
+drops it, so `build --replace` refuses, naming the `edit-comp`, as for any edit made by ear.
+
 ## Not given back
 
 - What a row recorded before 2026-12-24 did not keep (`split`, `silences`, `ahead`, `tie`,

@@ -63,6 +63,8 @@ export const EXACT_TESTS = [
   // the whole walk of `descript live-walk`, about 40 commands, against a Descript in memory: run it after
   // touching a command the walk runs
   "test/live-walk-offline.test.ts",
+  // the same for a pause put in with edit-comp: build, save, check, pull, apply, rebuild, revert, silence trim
+  "test/comp-pause-commands.test.ts",
 ];
 
 // Random walks: edits drawn at random from a seed, each followed by the command check names, against a

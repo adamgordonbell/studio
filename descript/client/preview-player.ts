@@ -44,7 +44,16 @@ export class PreviewPlayer {
   /** Schedule + start every node. buffers: bufferKey → decoded AudioBuffer. */
   play(schedule: PreviewSchedule, buffers: Map<string, AudioBuffer>, when = 0): void {
     this.stop();
-    const base = this.ctx.currentTime + Math.max(0, when) + PLAY_LEAD_IN; // small lead-in
+    this.add(schedule, buffers, this.ctx.currentTime + Math.max(0, when) + PLAY_LEAD_IN); // small lead-in
+  }
+
+  /** Put `schedule` behind what is playing, its first sample at context time `at`. What is playing is left to
+   *  run out: a window started over the one before it cuts off that one's end. */
+  follow(schedule: PreviewSchedule, buffers: Map<string, AudioBuffer>, at: number): void {
+    this.add(schedule, buffers, at);
+  }
+
+  private add(schedule: PreviewSchedule, buffers: Map<string, AudioBuffer>, base: number): void {
     for (const node of schedule.nodes) {
       const buf = buffers.get(node.bufferKey);
       if (!buf) continue; // a missing lane just drops out (per-region fallback upstream)
@@ -61,7 +70,9 @@ export class PreviewPlayer {
       } catch {
         continue; // offset past buffer end etc. — skip this node
       }
-      this.live.push({ src, gain });
+      const one = { src, gain };
+      this.live.push(one);
+      src.onended = () => { src.disconnect(); gain.disconnect(); this.live = this.live.filter((l) => l !== one); };
     }
   }
 

@@ -25,15 +25,20 @@ export function nextPlay(now: Play, on: Going["on"], ev: PlayEvent): Play {
 /** Is this transport the one that can be heard? */
 export const sounds = (now: Play, on: Going["on"]): boolean => now?.on === on && now.sounding;
 
-/** How long before a window runs out the next one is asked for (seconds). */
-const PAGE_AHEAD = 0.25;
+/** How long before a window runs out the next one is asked for (seconds): time to read its audio back and decode
+ *  it on a busy machine. It is put behind this one, never over it (widgets/transport.ts). */
+const PAGE_AHEAD = 4;
 
 /** Where a playing window is: its place on the timeline, the seconds into it, and whether it ran out. */
 export interface Clock { head: number; pos: number; ended: boolean }
 
+/** A client schedule: where on the timeline it starts, when on the context's clock, and how long it is.
+ *  `behind`: the window before it plays until then, up to where this one starts. */
+export interface Scheduled { startHeadC: number; startCtx: number; dur: number; behind: boolean }
+
 /** The clock of a client schedule, which starts anywhere in its window and holds at its end. */
-export function scheduleClock(on: { startHeadC: number; startCtx: number; dur: number }, ctxNow: number, rate: number, winC0: number): Clock {
-  const played = Math.max(0, Math.min(on.dur, (ctxNow - on.startCtx) * rate));
+export function scheduleClock(on: Scheduled, ctxNow: number, rate: number, winC0: number): Clock {
+  const played = Math.max(on.behind ? -Infinity : 0, Math.min(on.dur, (ctxNow - on.startCtx) * rate));
   return { head: on.startHeadC + played, pos: on.startHeadC - winC0 + played, ended: played >= on.dur - 0.005 };
 }
 

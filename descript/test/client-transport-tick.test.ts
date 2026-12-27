@@ -16,9 +16,9 @@ describe("the composition", () => {
   it("moves the head, and selects the clip under it", () => {
     expect(frame(at(55))).toEqual({ state: { headC: 55, sel: 2, stopAtC: null, stoppedAtEnd: false, loadingNext: false }, effects: [PAINT] });
   });
-  it("asks once for the next window, just before this one runs out", () => {
-    expect(frame(at(59.7)).effects).toEqual([PAINT]);
-    expect(frame(at(59.8))).toMatchObject({ state: { loadingNext: true }, effects: [{ kind: "page", from: 60 }, PAINT] });
+  it("asks once for the next window, a few seconds before this one runs out", () => {
+    expect(frame(at(55.9)).effects).toEqual([PAINT]);
+    expect(frame(at(56))).toMatchObject({ state: { loadingNext: true }, effects: [{ kind: "page", from: 60 }, PAINT] });
     expect(frame(at(59.9), { loadingNext: true }).effects).toEqual([PAINT]);
   });
   it("stops at the end of the last window, and not before", () => {
@@ -48,10 +48,16 @@ describe("the composition", () => {
 });
 
 it("a client schedule starts anywhere in its window, runs at the rate, and holds at its end", () => {
-  const on = { startHeadC: 70, startCtx: 5, dur: 50 };
+  const on = { startHeadC: 70, startCtx: 5, dur: 50, behind: false };
   expect(scheduleClock(on, 4, 1, 60)).toEqual({ head: 70, pos: 10, ended: false });
   expect(scheduleClock(on, 15, 2, 60)).toEqual({ head: 90, pos: 30, ended: false });
   expect(scheduleClock(on, 500, 1, 60)).toEqual({ head: 120, pos: 60, ended: true });
+});
+
+it("a schedule put behind another counts up to its start, so the head goes on through the join", () => {
+  const next = { startHeadC: 60, startCtx: 65, dur: 60, behind: true };
+  expect(scheduleClock(next, 62, 1, 60)).toEqual({ head: 57, pos: -3, ended: false });
+  expect(scheduleClock(next, 66, 1, 60)).toEqual({ head: 61, pos: 1, ended: false });
 });
 
 it("the source panel holds still until the head nears an edge, and pages its audio", () => {

@@ -32,6 +32,8 @@ export interface Did {
   rows?: readonly IdRow[];
   done?: number;
   notDone?: string[];
+  /** the History row of each, by its id, where one write did several */
+  rowOf?: ReadonlyMap<string, string>;
   /** the command that takes back what is no edit */
   undo?: string;
 }
@@ -113,7 +115,7 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
     head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)], undo: did.undo, notDone: did.notDone,
     noUndo: known ? noUndo : `${UNKNOWN}; ${advice("revert", id, { preview: true })} lists what was recorded`,
     ...(rows ? { rows: {
-      asked: rows.asked.map(({ row, state, now }) => ({ id: row.id, state, ...(now ? { now: saidRow(now) } : {}) })),
+      asked: rows.asked.map(({ row, state, now }) => ({ id: row.id, state, ...(now ? { now: saidRow(now) } : {}), ...(did.rowOf?.has(row.id) ? { row: did.rowOf.get(row.id)?.slice(0, 8) } : {}) })),
       new: rows.made.map(saidRow),
       cleared: rows.cleared.map((r) => ({ id: r.id, tier: r.tier ?? "check" })),
       open: rows.open,

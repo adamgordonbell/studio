@@ -28,8 +28,9 @@ export interface RowSaid {
 /** The Problems rows after the write, against those before it. */
 export interface RowsAfter {
   /** each row the command was given: is its problem gone? `now`: the row that is the same problem still there.
-   *  And any other row whose problem only moved with the edit, always `not fixed` */
-  asked: { id: string; state: "fixed" | "not fixed" | "ignored" | "open again"; now?: RowSaid }[];
+   *  And any other row whose problem only moved with the edit, always `not fixed`. `row`: its own row in History, where
+   *  one write did several: `Receipt.undoOne` takes it */
+  asked: { id: string; state: "fixed" | "not fixed" | "ignored" | "open again"; now?: RowSaid; row?: string }[];
   /** open rows that were not there before: the write made them */
   new: RowSaid[];
   /** other rows it cleared */
@@ -64,6 +65,8 @@ export interface Receipt extends Did {
   then: Step[];
   /** the command that takes back this write and nothing else */
   undo?: string;
+  /** the command that takes back one row of a write that did several, with `<row>` for the `row` it gives that one */
+  undoOne?: string;
   /** why no command does */
   noUndo?: string;
 }
@@ -89,9 +92,10 @@ export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "r
 /** The receipt of what was written. An undo is offered only when it takes back all of it. */
 export function receiptOf({ did, open = false, left = [], noUndo, wayBack, then = [], undo: given, notDone, ...of }: Written): Receipt {
   const undo = given ?? commandLine("revert", of.project.id, { flags: { ...(open ? { open: true } : {}), run: of.runs.map((r) => r.slice(0, 8)).join(",") } });
+  const one = of.rows?.asked.some((a) => a.row !== undefined) ? { undoOne: commandLine("revert", of.project.id, { flags: { ...(open ? { open: true } : {}), row: "<row>" } }) } : {};
   const why = of.head.before === of.head.after ? undefined
     : noUndo ?? (!of.runs.length ? "not in History: nothing was recorded of it" : left.length ? `\`${undo}\` takes back only part of it (not ${left.join(", ")})` : undefined);
-  return { applied: true, ...of, ...did, then: [...then], ...(why !== undefined ? { noUndo: [why, ...(wayBack ? [wayBack] : [])].join("; ") } : of.runs.length || given ? { undo } : {}), ...(notDone?.length ? { notDone } : {}) };
+  return { applied: true, ...of, ...did, then: [...then], ...(why !== undefined ? { noUndo: [why, ...(wayBack ? [wayBack] : [])].join("; ") } : of.runs.length || given ? { undo, ...one } : {}), ...(notDone?.length ? { notDone } : {}) };
 }
 
 /** `--if-head <revision>`: a receipt's `after`, or the start of it. Refuses when the project is elsewhere. */
@@ -162,13 +166,13 @@ export function receiptLines(r: Receipt): string[] {
     ...head("refused", r.refused ?? []),
     ...head("not done", few(r.notDone ?? [], "reasons")),
     ...(rows ? head("rows", [
-      ...rows.asked.map((a) => `${a.id} ${a.state}${a.now ? `: still ${a.now.id === a.id ? "" : "there, as "}${rowLine(a.now)}` : ""}`),
+      ...rows.asked.map((a) => `${a.id} ${a.state}${a.row ? `  (row ${a.row})` : ""}${a.now ? `: still ${a.now.id === a.id ? "" : "there, as "}${rowLine(a.now)}` : ""}`),
       ...few(toRead(rows.new).map((n) => `NEW ${rowLine(n)}`), "new rows"),
       ...(toRead(rows.cleared).length ? [`also cleared: ${few(toRead(rows.cleared).map((c) => c.id), "rows").join(" ")}`] : []),
       `${toRead(rows.new).length ? "" : "no new row; "}${rows.open} open in this composition${infos(rows)}`,
     ]) : []),
     ...head("rows", r.rowsUnread === undefined ? [] : [`NOT rechecked: ${r.rowsUnread}`]),
     ...head("then", r.then.flatMap((s) => [s.run, `  ${s.why}`])),
-    ...head("undo", r.undo ? [r.undo] : r.noUndo ? [`none: ${r.noUndo}`] : []),
+    ...head("undo", r.undo ? [r.undo, ...(r.undoOne ? [`one of them alone, by its row above: ${r.undoOne}`] : [])] : r.noUndo ? [`none: ${r.noUndo}`] : []),
   ];
 }

@@ -15,8 +15,8 @@
  * Embedded fillers (an edge ≥candDb) are not surfaced for a cut — removing them clicks.
  *
  * Beside the tier, which is about a CUT, each row says if the filler is free to MUTE: `quiet`, from the quiet
- * just before it to the quiet just after (lib/filler-quiet.ts), or `noQuiet`, the side that has none. One free
- * to mute is a row whatever its tier. A run ("right, um") that is no row as a whole, its edge loud or a
+ * just before it to the quiet just after, or to the dip before the next word where only the start is quiet
+ * (lib/filler-quiet.ts); and `noQuiet`, the side that has none. One with quiet on both sides is a row whatever its tier. A run ("right, um") that is no row as a whole, its edge loud or a
  * cut through it, is looked at word by word; what that finds, and a word whose edge a clip's end trims, is
  * filed as `embedded`: for a mute only, so what may be cut stays what the cut pools take.
  *
@@ -56,16 +56,24 @@ export type TauFillerPayload = {
   text: string;
   conf: string;
   confWhy: string | undefined;
-  /** where a mute of it would run: from the quiet before it to the quiet after it, on its speaker's track */
+  /** where a mute of it would run, on its speaker's track: from the quiet before it to the quiet after it, or to the
+   *  dip before the next word */
   quiet?: QuietSpan;
-  /** or where there is no quiet beside it */
+  /** where there is no quiet beside it; "after" with a `quiet` that ends at the dip */
   noQuiet?: Side;
-  /** or where the quiet is too brief to call it free: a mute to make by ear */
+  /** where the quiet is too brief to call it free */
   shortQuiet?: Side;
 } & TrackSpan;
 
 /** A run, whether there is quiet to mute it between, and its words each looked at alone (none for a run of one). */
 type Rated = FillerHit & { beside: FillerQuiet; alone: Rated[] };
+
+/** The row's words for whether it is free to mute. */
+const quietSaid = ({ span, short, none }: FillerQuiet): string => [
+  ...(span && !short ? ["free to mute"] : []),
+  ...(short ? [`short quiet ${short === "both sides" ? "on both sides" : `${short} it`}`] : []),
+  ...(none ? [`no quiet ${none === "both sides" ? "on either side" : `${none} it`}`] : []),
+].map((x) => `, ${x}`).join("");
 
 export const tauFillerRule = defineRule({
   name: "tau-filler",
@@ -198,7 +206,8 @@ export const tauFillerRule = defineRule({
           const inside = run.s0 >= srcStart - 1e-6 && run.s1 <= srcEnd + 1e-6;
           if (run.s1 <= srcStart || run.s0 >= srcEnd) return;
           const cat = inside && whole ? h.category : "embedded"; // no cut pool takes part of a run, or a word a clip's end trims
-          const mute = "span" in h.beside && Math.min(run.s1, srcEnd) - Math.max(run.s0, srcStart) >= (run.s1 - run.s0) * WORD_OCCUPANCY;
+          // Quiet on both sides: with none after it, an embedded one runs on into the next word at speech level: a mute would stop in sound.
+          const mute = h.beside.span !== undefined && h.beside.none === undefined && Math.min(run.s1, srcEnd) - Math.max(run.s0, srcStart) >= (run.s1 - run.s0) * WORD_OCCUPANCY;
           // run-together, and nothing to mute it between: not a candidate. A run's words may be, each alone.
           if (cat === "embedded" && !(mute && (inside || m.parts.length === 0))) {
             for (const part of m.parts) take(part, false);
@@ -239,7 +248,7 @@ export const tauFillerRule = defineRule({
           rule: "tau-filler",
           severity: "warn",
           at: atComp(asComp(f.ct0)),
-          message: `filler "${f.text}" (${f.name}, edge ${f.sdb.toFixed(0)}/${f.edb.toFixed(0)}dB) — ${f.cat === "embedded" ? "no clean cut" : f.cat}${"span" in f.beside ? (f.beside.short ? `, short quiet ${f.beside.short === "both sides" ? "on both sides" : f.beside.short + " it"}` : ", free to mute") : `, no quiet ${f.beside.none === "both sides" ? "on either side" : f.beside.none + " it"}`}${f.other ? ", under the other speaker (silence only)" : ""}, cut ${(f.ctWordEnd - f.ct0).toFixed(2)}s${f.ct1 - f.ctWordEnd > 0.005 ? ` +${(f.ct1 - f.ctWordEnd).toFixed(2)}s tail` : ""}${f.conf === "low" ? ` \u26a0 low-conf: ${f.confWhy}` : f.conf === "rescued" ? ` \u2691 rescued: ${f.confWhy}` : ""}`,
+          message: `filler "${f.text}" (${f.name}, edge ${f.sdb.toFixed(0)}/${f.edb.toFixed(0)}dB) — ${f.cat === "embedded" ? "no clean cut" : f.cat}${quietSaid(f.beside)}${f.other ? ", under the other speaker (silence only)" : ""}, cut ${(f.ctWordEnd - f.ct0).toFixed(2)}s${f.ct1 - f.ctWordEnd > 0.005 ? ` +${(f.ct1 - f.ctWordEnd).toFixed(2)}s tail` : ""}${f.conf === "low" ? ` \u26a0 low-conf: ${f.confWhy}` : f.conf === "rescued" ? ` \u2691 rescued: ${f.confWhy}` : ""}`,
           subject: compClip(f.tauId, compId),
           fixable: false,
           data: {
@@ -258,7 +267,9 @@ export const tauFillerRule = defineRule({
             text: f.text,
             conf: f.conf,
             confWhy: f.confWhy,
-            ...("span" in f.beside ? { quiet: f.beside.span, ...(f.beside.short ? { shortQuiet: f.beside.short } : {}) } : { noQuiet: f.beside.none }),
+            ...(f.beside.span ? { quiet: f.beside.span } : {}),
+            ...(f.beside.none ? { noQuiet: f.beside.none } : {}),
+            ...(f.beside.short ? { shortQuiet: f.beside.short } : {}),
           },
         });
       }

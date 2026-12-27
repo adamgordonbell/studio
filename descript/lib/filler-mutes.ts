@@ -1,20 +1,41 @@
 /**
- * lib/filler-mutes.ts — `descript problems list --rule filler --mutes`: the fillers that are free to mute.
+ * lib/filler-mutes.ts — `descript problems list --rule filler --mutes`: which fillers may be muted, and who decides.
  *
- * In: the words a composition plays and its open filler rows. Out: what to print: the ums and uhs with real quiet around
- * them as one command, and each "like" and "right" in its sentence, with why it may be one to keep. Those are never in
- * the command: only a reader can say which are doing work, so they go by the ids the reader names. It writes nothing.
+ * In: the words a composition plays and its open filler rows. Out: three lists, and what to print of them. `auto`: an um or
+ * an uh with lasting quiet before it and a label that can be trusted, to mute with no reading. `judge`: the likes, rights and
+ * hmms that are as safe by their sound; which of them do no work only a reader can say, a person or a model, so each comes
+ * with the words around it and who says them. `unsafe`: the rest, each with why. It writes nothing.
  */
 import { isUm, mayBeKept } from "./filler-keep.js";
+import { quietSides, whyNotTogether } from "./filler-quiet.js";
 import type { HeardWord } from "./plays.js";
 import type { IdRow } from "./problem-loop.js";
 import { formatTimeTenths } from "./utils.js";
 
-export interface ToMute { id: string; at: number; speaker: string; text: string; sentence: string; under: boolean; keep?: string }
-export interface Mutes { batch: ToMute[]; read: ToMute[]; short: ToMute[]; doubtful: ToMute[] }
+export interface ToMute {
+  id: string;
+  /** s, in the composition */
+  at: number;
+  /** the same as m:ss.s */
+  time: string;
+  speaker: string;
+  text: string;
+  /** the filler in [brackets], a few words each side */
+  sentence: string;
+  /** the same with enough on each side to judge what it means, "name:" wherever the speaker changes */
+  context: string;
+  /** someone else is talking over it: they are not touched */
+  under: boolean;
+  /** where there is quiet beside it; absent where there is none before it */
+  quiet?: "both" | "before";
+  /** why it may be doing work: a hint, never a decision */
+  keep?: string;
+}
+export type Unsafe = ToMute & { why: string };
+export interface Mutes { auto: ToMute[]; judge: ToMute[]; unsafe: Unsafe[] }
 
-/** Words of it to show each side. */
-const SIDE = 9;
+/** Words to show each side: in a sentence, and to judge by. */
+const SIDE = 9, BEFORE = 25, AFTER = 15;
 
 /** The word a row is of, among those played; -1 when its word is not in the transcript there. */
 function wordOf(words: readonly HeardWord[], r: IdRow): number {
@@ -22,28 +43,39 @@ function wordOf(words: readonly HeardWord[], r: IdRow): number {
   return words.findIndex((w) => w.start >= from && w.start <= to && w.speaker.toLowerCase() === r.speaker && said.includes(w.key));
 }
 
+/** `words[i]` … `words[i + n - 1]` in brackets among those around them. */
+function around(words: readonly HeardWord[], i: number, n: number, [before, after]: readonly [number, number], names: boolean): string {
+  const from = Math.max(0, i - before);
+  return words.slice(from, i + n + after).map((w, k) => {
+    const at = from + k, turn = names && (k === 0 || words[at - 1].speaker !== w.speaker);
+    return `${turn ? `${w.speaker}: ` : ""}${at === i ? "[" : ""}${w.text}${at === i + n - 1 ? "]" : ""}`;
+  }).join(" ");
+}
+
 export function mutesOf(words: readonly HeardWord[], rows: readonly IdRow[]): Mutes {
-  const out: Mutes = { batch: [], read: [], short: [], doubtful: [] };
+  const out: Mutes = { auto: [], judge: [], unsafe: [] };
   for (const r of rows) {
-    if (r.rule !== "tau-filler" || !r.quiet || r.compTime == null) continue;
+    if (r.rule !== "tau-filler" || r.compTime == null) continue;
     const i = wordOf(words, r), n = (r.text ?? "").split(/\s+/).length, um = isUm(r.text);
-    const near = (a: number, b: number) => words.slice(Math.max(0, a), b).map((w) => w.text).join(" ");
-    const keep = i < 0 || um ? undefined : Array.from({ length: n }, (_, k) => mayBeKept(words, i + k)).find(Boolean);
+    const keep = i < 0 || um ? undefined : Array.from({ length: Math.min(n, words.length - i) }, (_, k) => mayBeKept(words, i + k)).find(Boolean);
+    const lone = `[${r.text ?? ""}]`, why = whyNotTogether(r) ?? (i < 0 ? "the transcript has no such word there" : undefined);
     const m: ToMute = {
-      id: r.id, at: r.compTime, speaker: r.speaker ?? "?", text: r.text ?? "", under: !!r.otherTalking,
-      sentence: i < 0 ? `[${r.text}] (not in the transcript there)` : `${near(i - SIDE, i)} [${near(i, i + n)}] ${near(i + n, i + n + SIDE)}`.trim(), ...(keep ? { keep } : {}),
+      id: r.id, at: r.compTime, time: formatTimeTenths(r.compTime), speaker: r.speaker ?? "?", text: r.text ?? "",
+      sentence: i < 0 ? lone : around(words, i, n, [SIDE, SIDE], false), context: i < 0 ? lone : around(words, i, n, [BEFORE, AFTER], true),
+      under: !!r.otherTalking, ...(r.quiet ? { quiet: quietSides(r) } : {}), ...(keep ? { keep } : {}),
     };
-    (r.conf === "low" || i < 0 ? out.doubtful : r.shortQuiet ? out.short : um ? out.batch : out.read).push(m);
+    if (why !== undefined) out.unsafe.push({ ...m, why });
+    else (um ? out.auto : out.judge).push(m);
   }
   return out;
 }
 
-export function mutesLines({ batch, read, short, doubtful }: Mutes, mute: (ids: string[]) => string): string[] {
-  const line = (m: ToMute) => `  ${m.id}  ${formatTimeTenths(m.at).padStart(8)}  ${m.speaker}: ${m.sentence}${m.under ? "  (someone else is talking: they are not touched)" : ""}${m.keep ? `  KEEP? ${m.keep}` : ""}`;
-  const out = [`${batch.length} um / uh with quiet on both sides, free to mute together:`, ...batch.map(line)];
-  if (batch.length > 0) out.push("", `  ${mute(batch.map((m) => m.id))}`);
-  out.push("", `${read.length} like / right with quiet on both sides. Read each sentence, and mute the ones that do no work by id. KEEP? is a hint, not a decision:`, ...read.map(line));
-  if (short.length > 0) out.push("", `${short.length} not free: the quiet beside them is very short, the next word almost runs in. Listen, then mute by id:`, ...short.map(line));
-  if (doubtful.length > 0) out.push("", `${doubtful.length} whose label is in doubt (another word may be under it, or the transcript has no such word there): listen first:`, ...doubtful.map(line));
+export function mutesLines({ auto, judge, unsafe }: Mutes, mute: (ids: string[]) => string, fromFile: string): string[] {
+  const line = (m: ToMute) => `  ${m.id}  ${m.time.padStart(8)}  ${m.speaker}: ${m.sentence}${m.under ? "  (someone else is talking: they are not touched)" : ""}${m.keep ? `  KEEP? ${m.keep}` : ""}`;
+  const out = [`${auto.length} um / uh with quiet before them, free to mute together with no reading:`, ...auto.map(line)];
+  if (auto.length > 0) out.push("", `  ${mute(auto.map((m) => m.id))}`);
+  out.push("", `${judge.length} like / right / hmm that are as safe to mute. Read each sentence, and mute the ones that do no work by id. KEEP? is a hint, not a decision:`, ...judge.map(line));
+  if (judge.length > 0) out.push("", `  (--json has more of what is said around each; ids chosen from it go in a file: ${fromFile})`);
+  if (unsafe.length > 0) out.push("", `${unsafe.length} not safe with others. Listen to each, then mute it by itself:`, ...unsafe.map((m) => `${line(m)}  — ${m.why}`));
   return out;
 }

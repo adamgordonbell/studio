@@ -1,9 +1,9 @@
 /**
- * filler-quiet.ts — is a filler free to MUTE: is there real quiet just before it and just after it?
+ * filler-quiet.ts — is a filler free to MUTE: is there real quiet just before it, and is there just after?
  *
  *   in      a speaker's level and word tiles, and a word (or a run of them) on that speaker's track
- *   out     the stretch from the quiet before it to the quiet after it, or which side has none
- *   owns    what counts as quiet beside a filler, and how far a mute may reach
+ *   out     where a mute of it starts and ends, and which side has no quiet
+ *   owns    what counts as quiet beside a filler, how far a mute may reach, and what may be muted unheard
  *   not     what may be CUT (`category`, filler-detect.ts): that is a stricter question, about the join a cut makes
  *
  * `category` asks if an edge is within 10 dB of the noise floor. On a gated or denoised recording the floor is digital
@@ -13,8 +13,10 @@
  * A mute never goes past a neighbouring word's tile to find its quiet. The quiet on the far side of a short word
  * ("it's, like") is real, and muting from there takes the word too, though the transcript may not show it lost.
  *
- * "Free" asks for the quiet to last. Where it is there but brief (`short`), the mute can still be made, by someone who
- * has listened; it goes in no batch.
+ * QUIET BEFORE IT IS ENOUGH (`whyNotTogether`), when it lasts. Then the mute starts on nothing, and where the next word
+ * follows at once it stops at the dip between the two: what is lost there is a few hundredths of a second of the filler's
+ * own end, or silence. With speech running INTO the filler there is no such start, and the mute clips the word before.
+ * 8 of the first kind were heard, all clean, and 26 more measured (docs/filler-removal.md).
  */
 import { earlier, later, plus, type TrackT } from "./clock-types.js";
 import { dbFromAmp } from "./energy-db.js";
@@ -35,8 +37,21 @@ const SLACK = 0.02;
 
 export interface QuietSpan { t0: TrackT; t1: TrackT }
 export type Side = "before" | "after" | "both sides";
-/** `short`: there is quiet to mute it between, too brief on this side to call it free. */
-export type FillerQuiet = { span: QuietSpan; short?: Side } | { none: Side };
+/** `short`: the quiet on this side is there and too brief to call it free. `none`: this side has none; with a `span`
+ *  it is always "after", and the mute ends at the dip before the next word. */
+export type FillerQuiet = { span: QuietSpan; short?: Side; none?: "after" } | { span?: undefined; none: Side; short?: "before" };
+
+/** What a filler's row says of its quiet, and of its label. */
+export interface MuteFacts { quiet?: QuietSpan; noQuiet?: Side; shortQuiet?: Side; conf?: string; confWhy?: string }
+/** Why a filler may not be muted along with others, unheard; undefined when it may. */
+export function whyNotTogether({ quiet, noQuiet, shortQuiet, conf, confWhy }: MuteFacts): string | undefined {
+  if (conf === "low") return `its label is in doubt${confWhy ? ` (${confWhy})` : ""}`;
+  if (shortQuiet === "before" || shortQuiet === "both sides") return "the quiet before it is very short";
+  if (noQuiet === "before" || noQuiet === "both sides") return "no quiet before it, so a mute may clip the word before";
+  return quiet ? undefined : "where it starts and ends is not known";
+}
+/** Quiet on both sides, or before it alone. */
+export const quietSides = (r: MuteFacts): "both" | "before" => (r.noQuiet || r.shortQuiet ? "before" : "both");
 const sideOf = (before: boolean, after: boolean): Side | undefined => (before && after ? "both sides" : before ? "before" : after ? "after" : undefined);
 
 /** Level under which a track is quiet; per envelope and words, since each edit asks again. */
@@ -67,11 +82,21 @@ export function quietAround(track: Pick<TrackEnergy, "rms" | "hz">, words: reado
     }
     return undefined;
   };
+  /** Where a word meets the next: the middle of the quietest frame from `from` up to `to`. */
+  const dip = (from: number, to: number): TrackT => {
+    let at = Math.max(from, 0);
+    for (let k = at + 1; k < Math.min(to, rms.length); k++) if (rms[k] <= rms[at]) at = k;
+    return plus(start, (at + 0.5) / hz - start);
+  };
   const slack = Math.min(SLACK, (end - start) / 4);
   const [low, high] = [i > 0 ? words[i - 1].end : plus(start, -REACH), j + 1 < words.length ? words[j + 1].start : plus(end, REACH)]; // the neighbours
   const before = first(frame(start + slack), frame(Math.max(start - REACH, low - SLACK, 0)), -1);
   const after = first(frame(end - slack), Math.min(frame(Math.min(end + REACH, high + SLACK)), rms.length), 1);
-  if (!before || !after) return { none: sideOf(!before, !after) ?? "both sides" };
+  if (!before) return { none: after ? "before" : "both sides" };
+  if (!after) {
+    if (!before.lasts) return { none: "after", short: "before" };
+    return { span: { t0: later(before.at, low), t1: earlier(dip(frame(end - slack), frame(end)), earlier(end, high)) }, none: "after" };
+  }
   const short = sideOf(!before.lasts, !after.lasts);
   return { span: { t0: later(before.at, low), t1: earlier(after.at, high) }, ...(short ? { short } : {}) };
 }

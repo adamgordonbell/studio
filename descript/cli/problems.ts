@@ -105,14 +105,14 @@ import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipName } from "../lib/clip-name.js";
-import { get, post, inBatch, forgetClips, compClips, clipAround, editorLine, inComp, onProject, theProject, trackLabels, trackLevel, headAsked, type Clip } from "./fst-client.js";
+import { get, post, inBatch, forgetClips, compClips, clipAround, editorLine, inComp, onProject, theProject, trackLabels, trackLevel, trackNames, headAsked, type Clip } from "./fst-client.js";
 import { keepingStdout } from "./say-receipt.js";
 import { acting, planned, RECEIPT_FLAGS, type Did } from "./acting.js";
 import { mutesLines, mutesOf } from "../lib/filler-mutes.js";
+import { whyNotTogether } from "../lib/filler-quiet.js";
+import { muteTogether, type TrackSaid } from "../lib/mute-together.js";
 import { thickLines, thickReport } from "./filler-dense.js";
 import { heardIn } from "../lib/plays.js";
-import { tokenKey } from "../lib/word-key.js";
-import { wordsInSpan } from "../lib/word-slice.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { newRoughJoins } from "./rough-joins.js";
 import { HURRIED, hurriedCuts } from "../lib/lint/rough-joins.js";
@@ -482,7 +482,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   }
   if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`${editorLine("spread", { flags: { at: formatTimeHundredths(r.srcStart), first: "<speaker>", span: (r.srcEnd - r.srcStart).toFixed(1), comp } })}\`)`);
   if (r.rule === "tau-silence") opt(`trim (−${(r.savedS ?? 0).toFixed(2)} s): shortens this ${(r.durationS ?? 0).toFixed(2)} s pause (the marked span is what goes)`, resolveCmd("--trim"));
-  if (r.rule === "tau-filler") opt(`mute (${r.quiet ? `from quiet to quiet; nothing gets shorter${r.shortQuiet ? "; ⚠ the quiet is very short: listen first" : ""}` : `⚠ no quiet ${sideOf(r)}: it may clip`}): silences “${r.text ?? "the filler"}” on ${r.speaker ?? "its speaker"}'s own track, everywhere the sequence is used; the pause stays, and a silence trim shortens it where it is long`, resolveCmd("--mute"));
+  if (r.rule === "tau-filler") opt(`mute (${whyNotTogether(r) ? `⚠ ${whyNotTogether(r)}: listen first` : `${r.noQuiet ? "from the quiet before it to the dip before the next word" : "from quiet to quiet"}; nothing gets shorter`}): silences “${r.text ?? "the filler"}” on ${r.speaker ?? "its speaker"}'s own track, everywhere the sequence is used; the pause stays, and a silence trim shortens it where it is long`, resolveCmd("--mute"));
   if (r.rule === "tau-filler" && r.otherTalking && CLI.fillerUnderSpeech === "silence-only") console.log(`  (no cut: someone else is talking over it)`);
   else if (r.rule === "tau-filler" && r.category === "embedded") console.log(`  (no cut: it would land on a sound)`);
   else if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
@@ -546,17 +546,17 @@ function offering(r: IdRow, options: Options<typeof FLAGS>): IdRow {
 }
 
 /** Does it, and says which of the row's findings it was done for. */
-async function resolve(row: IdRow, comp: string, options: Options<typeof FLAGS>, many = false): Promise<IdRow[]> {
+async function resolve(row: IdRow, comp: string, options: Options<typeof FLAGS>): Promise<IdRow[]> {
   if ("ignore" in options || "unignore" in options) {
     for (const r of reasons(row)) await resolveOne(r, comp, options);
     return reasons(row);
   }
   const r = offering(row, options);
   if (r.id !== row.id) console.log(`${row.id}: done as ${r.id}, the finding at this cut that offers it`);
-  await resolveOne(r, comp, options, many);
+  await resolveOne(r, comp, options);
   return [r];
 }
-async function resolveOne(r: IdRow, comp: string, options: Options<typeof FLAGS>, many = false): Promise<void> {
+async function resolveOne(r: IdRow, comp: string, options: Options<typeof FLAGS>): Promise<void> {
   if (options["edge-to"] || options["edge-to-word"]) {
     if (CLI.spedClip === "refuse" && onSpedClip(r, await timeline(comp))) throw new Refused(SPED_WHY);
     // the row's clip edge, anywhere: the generic edge move with the row's clip
@@ -591,7 +591,7 @@ async function resolveOne(r: IdRow, comp: string, options: Options<typeof FLAGS>
       return;
     }
     case "redact":
-      if (r.rule === "tau-filler") await mayMute(r, comp, { speaker: cmd.body.track.name, t0: asTrack(cmd.body.s0), t1: asTrack(cmd.body.s1) }, many);
+      if (r.rule === "tau-filler") await mayMute(r, comp, { speaker: cmd.body.track.name, t0: asTrack(cmd.body.s0), t1: asTrack(cmd.body.s1) });
       await muteSpan({ speaker: cmd.body.track.name, s0: cmd.body.s0, s1: cmd.body.s1, comp, clock: "track" });
       return;
     case "spread": {
@@ -614,28 +614,54 @@ async function resolveOne(r: IdRow, comp: string, options: Options<typeof FLAGS>
   }
 }
 
-const sideOf = (r: Pick<FindingRow, "noQuiet">): string => (r.noQuiet === "both sides" ? "on either side of it" : `${r.noQuiet ?? "beside"} it`);
-
-/** The words other than the filler's own that a track no longer says with this span of it silent: those it has less than
- *  half of left on either side, as the mute itself will carve them (lib/word-slice.ts). */
-async function othersLost(r: IdRow, comp: string, { speaker, t0, t1 }: { speaker: string; t0: TrackT; t1: TrackT }): Promise<string[]> {
+/** The words a track says, by its speaker's name. */
+async function saidOn(comp: string): Promise<(speaker: string) => readonly TrackSaid[]> {
   const { project } = await compClips(comp);
-  const words = project.tracks.flatMap((t, k) => (trackMeta(project, t, k)?.name === speaker ? t.formattedWords : [])).filter((w) => w.endTime > t0 && w.startTime < t1);
-  const kept = new Set([...wordsInSpan(words, asTrack(0), t0), ...wordsInSpan(words, t1, asTrack(Infinity))]);
-  const own = (r.text ?? "").split(/\s+/).map(tokenKey);
-  return words.filter((w) => !kept.has(w)).flatMap((w) => {
-    const k = own.indexOf(tokenKey(w.formatted));
-    if (k < 0) return [w.formatted];
-    own.splice(k, 1);
-    return [];
-  });
+  return (speaker) => project.tracks.flatMap((t, k) => (trackMeta(project, t, k)?.name === speaker ? t.formattedWords : []));
 }
-/** Before a filler is muted: a mute that takes another word is refused, and of several so is one with no quiet to stop in. */
-async function mayMute(r: IdRow, comp: string, span: { speaker: string; t0: TrackT; t1: TrackT }, many: boolean): Promise<void> {
-  if (!r.quiet && many) throw new Refused(`no quiet ${sideOf(r)}, so a mute may clip: listen to it, and mute it by itself`);
-  const lost = await othersLost(r, comp, span);
-  if (lost.length > 0) throw new Refused(`a mute here would also take ${lost.map((w) => `“${w}”`).join(", ")}`);
-  if (!r.quiet) console.log(`${r.id}: ⚠ no quiet ${sideOf(r)}: listen for a clipped edge`);
+const takesMore = (words: readonly string[]): string => `a mute here would also take ${words.map((w) => `“${w}”`).join(", ")}`;
+/** Before one filler is muted: a mute that takes another word is refused, and one with no quiet before it is warned of. */
+async function mayMute(r: IdRow, comp: string, span: { speaker: string; t0: TrackT; t1: TrackT }): Promise<void> {
+  const { not } = muteTogether(await saidOn(comp), [{ text: r.text, ...span }]);
+  if (not.length > 0) throw new Refused(takesMore(not[0].takes));
+  const why = whyNotTogether(r);
+  if (why) console.log(`${r.id}: ⚠ ${why}: listen for a clipped edge`);
+}
+
+/** Several fillers muted as one write: one save, one relint, and a row in History for each. One that may not go unheard, or
+ *  would take another word with the rest made, is left out (`not`). Gives back those done, with their rows. */
+async function muteFillers(rows: readonly IdRow[], comp: string, options: Options<typeof FLAGS>, not: (id: string, why: string) => void): Promise<Map<string, string | undefined>> {
+  const done = new Map<string, string | undefined>(), clips = await timeline(comp), names = await trackNames(comp);
+  const wanted = rows.flatMap((r) => {
+    try {
+      const why = whyNotTogether(r);
+      if (why) throw new Refused(`${why}: listen to it, and mute it by itself`);
+      const cmd = rowCommand(r, askedAction(r, options), clips, comp, CLI);
+      if ("refused" in cmd) throw new Refused(cmd.why);
+      if (cmd.write !== "redact") throw new Refused("it is no mute");
+      const { track, s0, s1 } = cmd.body;
+      if (!names.includes(track.name)) throw new Refused(`no track of ${track.name}'s (tracks: ${names.join(", ")})`);
+      return [{ id: r.id, text: r.text, speaker: track.name, track, t0: asTrack(s0), t1: asTrack(s1) }];
+    } catch (e) {
+      not(r.id, (e as Error).message);
+      return [];
+    }
+  });
+  const { go, not: more } = muteTogether(await saidOn(comp), wanted);
+  for (const { mute, takes } of more) not(mute.id, takesMore(takes));
+  if (go.length === 0) return done;
+  const last = await make("silence-fillers", { comp, spans: go.map(({ track, t0, t1 }) => ({ track, s0: t0, s1: t1 })) }, "mute").catch((e: unknown) => {
+    if (!(e instanceof Refused)) throw e;
+    for (const m of go) not(m.id, e.message);
+  });
+  if (!last) return done;
+  for (const [i, m] of go.entries()) {
+    const { left, row } = last.fillers?.[i] ?? {};
+    if (left !== undefined) { not(m.id, left); continue; }
+    done.set(m.id, row);
+    console.log(`${m.id}: muted ${m.speaker} for ${(m.t1 - m.t0).toFixed(2)} s (track ${formatTimeHundredths(m.t0)}–${formatTimeHundredths(m.t1)})`);
+  }
+  return done;
 }
 
 /** The composition as the planner reads it: its clips with the silences between them. */
@@ -682,9 +708,26 @@ function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSp
 }
 
 const FLAGS = {
-  values: ["project", "comp", "rule", "tier", "pad", "spread", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], optional: ["mute"], writes: ["out"],
+  values: ["project", "comp", "rule", "tier", "pad", "spread", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], optional: ["mute"], writes: ["out"], reads: ["ids"],
   booleans: [...RECEIPT_FLAGS.booleans, "all", "dense", "mutes", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "unignore", "before", "after"],
 } as const;
+
+/** The ids a file names: a JSON list of ids, or of things with an `id` (`list … --mutes --json` gives those). */
+function idsIn(file: string): string[] {
+  const said = `--ids ${file} is not a JSON list of ids, or of objects with an id`;
+  let list: unknown;
+  try {
+    list = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new Error(`${said}: ${(e as Error).message}`);
+  }
+  if (!Array.isArray(list)) throw new Error(said);
+  return list.map((x: unknown) => {
+    const id = typeof x === "object" && x !== null && "id" in x ? x.id : x;
+    if (typeof id !== "string" || !id) throw new Error(said);
+    return id;
+  });
+}
 
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags("problems", FLAGS);
@@ -692,6 +735,7 @@ export async function main(): Promise<void> {
   if (options.rule != null) ruleOf(options.rule); // an unknown one is a typo, not an empty list
   if ("dense" in options && (verb !== "list" || options.rule !== "filler")) throw new Error("--dense goes with `list --rule filler`: where the fillers are thickest");
   if ("mutes" in options && (verb !== "list" || options.rule !== "filler" || "dense" in options)) throw new Error("--mutes goes with `list --rule filler`, without --dense: the fillers that are free to mute");
+  if ("ids" in options && verb !== "resolve") throw new Error("--ids goes with `resolve`: a file of the ids to resolve");
   if (options.tier != null && !TIERS.includes(options.tier)) throw new Error(`--tier is one of ${TIERS.join(", ")}, not "${options.tier}"`);
   const filter = { rule: options.rule, tier: options.tier };
   const writes = verb === "resolve" || (verb === "fix" && !("list" in options));
@@ -700,6 +744,11 @@ export async function main(): Promise<void> {
   const spot = verb === "show" && options.at !== undefined;
   await onProject("problems", options, { doing: verb === "fix" && !writes ? "fix --list" : verb, comp: !spot });
   const comp = options.comp ?? ""; // none only for a spot
+  if (options.ids !== undefined) {
+    positional.push(...idsIn(options.ids));
+    // with no id `resolve` takes the first open row, which nobody here asked for
+    if (positional.length === 0) { console.log(`no ids in ${options.ids}: nothing to do`); return planned([]); }
+  }
   const listCmd = editorLine("problems", { more: ["list"], flags: { comp } });
   if (verb === "list") {
     const l = await rows(comp, { ...filter, all: "all" in options });
@@ -709,7 +758,7 @@ export async function main(): Promise<void> {
       const mute = (ids: string[]) => editorLine("problems", { more: ["resolve", ...ids], typed: "--mute", flags: { comp: l.comp } });
       const report = "dense" in options ? thickReport(words, l.rows) : mutesOf(words, l.rows);
       if (asJson()) console.log(JSON.stringify({ project: theProject(), comp: l.comp, ...report }, null, 2));
-      else for (const line of "stretches" in report ? thickLines(report, words, mute, "all" in options) : mutesLines(report, mute)) console.log(line);
+      else for (const line of "stretches" in report ? thickLines(report, words, mute, "all" in options) : mutesLines(report, mute, editorLine("problems", { more: ["resolve"], typed: "--ids <file.json> --mute", flags: { comp: l.comp } }))) console.log(line);
     } else if (asJson()) console.log(JSON.stringify({ project: theProject(), comp: l.comp, rows: l.rows.map(asListed), notRun: l.notRun }, null, 2));
     else printList(l.comp, l.rows, l.notRun);
     return;
@@ -743,7 +792,7 @@ export async function main(): Promise<void> {
     await sayNewJoins(asked, open.comp);
     if ("list" in options) return planned(asked.map((r) => ({ run: editorLine("problems", { more: ["resolve", r.id], typed: "--cut", flags: { comp: open.comp } }), why: saidOf(r) })));
   }
-  if (verb === "resolve" && positional.length > 1) return acting(open.comp, options, async () => { const did = await resolveSeveral(positional, open, filter, options); return { ...did, ...back(did.rows ?? []) }; });
+  if (verb === "resolve" && (positional.length > 1 || options.ids !== undefined)) return acting(open.comp, options, async () => { const did = await resolveSeveral(positional, open, filter, options); return { ...did, ...back(did.rows ?? []) }; });
   const pick = (id: string | undefined) => {
     if (!id || id === "next") return open.rows[0];
     return byIdIn(open.rows, id);
@@ -824,8 +873,8 @@ const NEAR_CUT = 0.3;
  *  its place by recording or by clip, which no other of them moves (a spread does: below). */
 const TOGETHER = ["move-edge", "cut", "trim", "mute"] as const;
 
-/** Several rows, one option. In a batch or not, each row is its own run in History, so any of them can be
- *  taken back without the others. */
+/** Several rows, one option. In a batch or not, each row can be taken back without the others: it is its own run in
+ *  History, or (fillers muted) its own row of one run. */
 async function resolveSeveral(asked: string[], open: Listed, filter: Filter, options: Options<typeof FLAGS>): Promise<Did> {
   const ids = [...new Set(asked)];
   const notDone: string[] = [];
@@ -844,19 +893,23 @@ async function resolveSeveral(asked: string[], open: Listed, filter: Filter, opt
       else if (r) todo.push(r);
     }
     if (spreads) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
+    // fillers are one write between them; a mute of another kind goes with the batch
+    const fillers = "mute" in options ? todo.filter((r) => r.rule === "tau-filler") : [], others = todo.filter((r) => !fillers.includes(r));
+    const muted = fillers.length > 0 ? await muteFillers(fillers, open.comp, options, not) : new Map<string, string | undefined>();
     const held: string[] = [];
     let floor = Infinity;
-    const went = await inBatch(todo, async (r) => {
+    const went = others.length === 0 ? [] : await inBatch(others, async (r) => {
       if (spreads && r.spreadOut && r.spreadOut.s1 > floor - 3) return void held.push(r.id);
-      await resolve(r, open.comp, spreads && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options, todo.length > 1);
+      await resolve(r, open.comp, spreads && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options);
       if (spreads && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
     });
     for (const [i, { refused, lost }] of went.entries()) {
-      if (refused !== undefined || lost !== undefined) not(todo[i].id, refused ?? `not saved: ${lost}`);
+      if (refused !== undefined || lost !== undefined) not(others[i].id, refused ?? `not saved: ${lost}`);
     }
     for (const id of held) not(id, "within 3 s of another spread in this batch, so its span moved: list again and resolve");
-    const done = todo.filter((r, i) => went[i].refused === undefined && went[i].lost === undefined && !held.includes(r.id));
-    return { rows: done, done: done.length, notDone };
+    const made = new Set([...muted.keys(), ...others.filter((r, i) => went[i].refused === undefined && went[i].lost === undefined && !held.includes(r.id)).map((r) => r.id)]);
+    const done = todo.filter((r) => made.has(r.id));
+    return { rows: done, done: done.length, notDone, rowOf: new Map([...muted].flatMap(([id, row]) => (row === undefined ? [] : [[id, row] as const]))) };
   }
   // each is found again by id after the one before it (ids outlive an edit)
   const done: IdRow[] = [];

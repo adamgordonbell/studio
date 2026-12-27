@@ -17,7 +17,7 @@ const level = (...sounds: Sound[]) => {
   return { rms, hz: HZ };
 };
 const word = (w: string, start: number, end: number): WordTile<TrackT> => ({ kind: "word", w, start: asTrack(start), end: asTrack(end) });
-const round = (q: ReturnType<typeof quietAround>) => ("span" in q ? [q.span.t0, q.span.t1].map((t) => Math.round(t * 100) / 100) : q.none);
+const round = (q: ReturnType<typeof quietAround>) => (q.span ? [q.span.t0, q.span.t1].map((t) => Math.round(t * 100) / 100) : q.none);
 /** "so" 1–1.5, "um" 2–2.3, "yes" from 2.6 */
 const WORDS = [word("so", 1, 1.5), word("um", 2, 2.3), word("yes", 2.6, 3)];
 
@@ -33,16 +33,26 @@ describe("the quiet beside a filler", () => {
   it("is not there when a word runs straight in, or out; nor is the quiet on the far side of that word", () => {
     const short = [word("but", 1.88, 2), word("um", 2, 2.3), word("yes", 2.6, 3)];
     expect(round(quietAround(level([1.88, 2.3], [2.6, 3]), short, 1, 1))).toBe("before");
-    expect(round(quietAround(level([2, 2.42], [2.6, 3]), [WORDS[0], WORDS[1], word("it", 2.3, 2.42)], 1, 1))).toBe("after");
+    expect(quietAround(level([2, 2.42], [2.6, 3]), [WORDS[0], WORDS[1], word("it", 2.3, 2.42)], 1, 1).none).toBe("after");
     expect(round(quietAround(level([1, 3]), [word("so", 1, 2), WORDS[1], word("yes", 2.3, 3)], 1, 1))).toBe("both sides");
   });
   it("is not free where the next word is all but run in: there is somewhere to stop, for an ear to judge", () => {
     const abut = [WORDS[0], WORDS[1], word("apparently", 2.3, 2.42)];
     const beside = (gap: number) => quietAround(level([1, 1.5], [2, 2.29], [2.29 + gap, 2.6]), abut, 1, 1);
-    expect([beside(0.03), beside(0.05), beside(0)]).toMatchObject([{ short: "after" }, { span: {} }, { none: "after" }]);
+    expect([beside(0.03), beside(0.05), beside(0)]).toMatchObject([{ short: "after" }, { span: {} }, { span: {}, none: "after" }]);
     expect(beside(0.05)).not.toHaveProperty("short");
     const { span } = beside(0.05) as { span: { t1: number } };
     expect(span.t1).toBeLessThanOrEqual(2.3); // and never into "apparently"
+  });
+  it("before it alone is enough: the mute then ends at the dip before the next word, and takes none of it", () => {
+    const run = [WORDS[0], WORDS[1], word("it", 2.3, 2.5), word("yes", 2.6, 3)], at = (...s: Sound[]) => quietAround(level([1, 1.5], ...s), run, 1, 1);
+    expect([round(at([2, 2.29], [2.29, 2.3, 0.02], [2.3, 2.5])), round(at([2, 2.28], [2.28, 2.29, 0.02], [2.29, 2.5]))]).toEqual([[1.99, 2.3], [1.99, 2.29]].map((x) => x.map((t) => expect.closeTo(t, 1.5) as number)));
+    const dipped = at([2, 2.28], [2.28, 2.29, 0.02], [2.29, 2.5]).span!;
+    expect(dipped.t1).toBeCloseTo(2.285, 3); // not the tile's end, where "it" already sounds
+    // tiles that overlap: never past where the next word starts
+    expect(quietAround(level([1, 1.5], [2, 2.5]), [WORDS[0], WORDS[1], word("it", 2.285, 2.5)], 1, 1).span!.t1).toBeLessThanOrEqual(2.285);
+    // a very brief quiet before it is no start
+    expect(quietAround(level([1, 1.97], [2, 2.5]), [word("so", 1, 1.97), WORDS[1], word("it", 2.3, 2.5)], 1, 1)).toEqual({ none: "after", short: "before" });
   });
   it("is not one frame: the closure of a t or a k is that", () => {
     const sound = level([1, 1.98], [1.99, 2.3], [2.6, 3]);
@@ -71,16 +81,28 @@ describe("a like or a right that may be doing work", () => {
   });
   it("nothing to say of the rest", () => expect(hint("like", ["ann", "so, like, I built a thing"])).toBeUndefined());
   it("um and uh alone are of no meaning", () => expect(["Um,", "um uh", "like uh", "right?", "", undefined].map((t) => isUm(t))).toEqual([true, true, false, false, false, false]));
+  it("nor is a hmm: it can be a reaction, or a quoted one", () => expect(["Hmm,", "mm", "mhm", "um hmm"].map((t) => isUm(t))).toEqual([false, false, false, false]));
 });
 
 describe("the list of fillers free to mute", () => {
-  const words = say(["ann", "so um we like it like that"]);
+  const words = say(["ann", "so um we like it like that hmm"]);
   const row = (id: string, k: number, text: string, more: object = {}) => ({ id, rule: "tau-filler", message: "", text, speaker: "ann", compTime: words[k].start, compTimeEnd: words[k].end, quiet: { t0: asTrack(0), t1: asTrack(1) }, ...more }) as unknown as IdRow;
-  it("puts um and uh in one command, and like in its sentence, outside it", () => {
-    const m = mutesOf(words, [row("a", 1, "um"), row("b", 3, "like"), row("c", 5, "like"), row("d", 1, "um", { quiet: undefined, noQuiet: "after" }), row("e", 1, "um", { conf: "low" }), row("f", 1, "um", { shortQuiet: "after" })]);
-    expect([m.batch, m.read, m.short, m.doubtful].map((l) => l.map((x) => x.id))).toEqual([["a"], ["b", "c"], ["f"], ["e"]]);
-    const out = mutesLines(m, (ids) => `MUTE ${ids.join(" ")}`).join("\n");
-    expect(out).toMatch(/^ {2}MUTE a$/m);
+  it("um and uh in one command, like and hmm in their sentence, and the rest with why not", () => {
+    const m = mutesOf(words, [
+      row("a", 1, "um"), row("a1", 1, "um", { noQuiet: "after" }), row("a2", 1, "um", { shortQuiet: "after" }), row("b", 3, "like"), row("c", 5, "like"), row("h", 7, "hmm"),
+      row("d", 1, "um", { quiet: undefined, noQuiet: "before" }), row("e", 1, "um", { conf: "low", confWhy: "too short" }), row("f", 1, "um", { shortQuiet: "before" }), row("g", 6, "uh"),
+    ]);
+    expect([m.auto, m.judge].map((l) => l.map((x) => [x.id, x.quiet]))).toEqual([[["a", "both"], ["a1", "before"], ["a2", "before"]], [["b", "both"], ["c", "both"], ["h", "both"]]]);
+    expect(m.unsafe.map((x) => [x.id, x.why])).toEqual([["d", expect.stringMatching(/no quiet before/)], ["e", expect.stringMatching(/in doubt \(too short\)/)], ["f", expect.stringMatching(/very short/)], ["g", expect.stringMatching(/no such word/)]]);
+    const out = mutesLines(m, (ids) => `MUTE ${ids.join(" ")}`, "FROM FILE").join("\n");
+    expect(out).toMatch(/^ {2}MUTE a a1 a2$/m);
     expect(out).toMatch(/so um we \[like\] it like that/);
+    expect(out).toContain("FROM FILE");
+  });
+  it("each has enough around it to judge by, and who says it", () => {
+    const long = say(["ann", `${"far ".repeat(30)}simple, right?`], ["bob", `Yeah ${"on ".repeat(20)}end`]);
+    const [m] = mutesOf(long, [{ ...row("r", 1, "right"), ...{ compTime: long[31].start, compTimeEnd: long[31].end } as object }]).judge;
+    expect(m.context).toBe(`ann: ${"far ".repeat(24)}simple, [right?] bob: Yeah ${"on ".repeat(14).trim()}`);
+    expect(m).toMatchObject({ id: "r", speaker: "ann", text: "right", under: false, keep: expect.stringMatching(/bob answers/) as string });
   });
 });

@@ -145,8 +145,8 @@ trimmed away are skipped and counted.
 
 ### Mute, or cut
 
-One filler at a time (or several ids, saved as one batch), `descript problems resolve <ids> --mute` silences the
-word on its speaker's own track. Nothing gets shorter: the pause is then the one before the word, the word, and
+`descript problems resolve <ids> --mute` silences the word on its speaker's own track, for one filler or for many
+in one write. Nothing gets shorter: the pause is then the one before the word, the word, and
 the one after, which inside a phrase sounds like a pause. Where that is longer than the silence trim allows
 (0.8 s), the trim sees one silence and shortens it to its usual 0.5 s, like any other
 (`problems resolve <ids> --trim`, or `edit silence`). A clip at gain 0 in the composition itself, as a patched
@@ -161,44 +161,58 @@ join can be too tight. It says first which cuts would leave under 0.25 s of quie
 Take out the ums and uhs that go cleanly, thin the worst stretches of "like", and leave the length alone:
 
 1. `descript fst <project>` opens the project. The mutes are made through its server.
-2. `descript problems list --rule filler --mutes --comp <name>` lists what is free to mute, under the other speaker or not.
+2. `descript problems list --rule filler --mutes --comp <name>` lists them in three groups, under the other speaker or not.
    Nothing is changed yet. If it says the rule did not run, `descript label <project>` first.
-3. Paste its `problems resolve … --mute` line: every um and uh in one save. What was left out is named, with the reason.
-4. Read the likes and rights under it, and `problems resolve <id> <id> … --mute` those that do no work. Where a stretch is
-   thick with them, `--dense` in place of `--mutes` says which to take first.
-5. Listen. The receipt has the `descript revert` line that undoes the whole save, and `descript sync <episode>` brings the
-   transcript and drafts up to date.
+3. `auto`: paste its `problems resolve … --mute` line. Every um and uh goes in one write; what was left out is named, with the reason.
+4. `judge`: read the likes, rights and hmms, and mute those that do no work: `problems resolve <id> <id> … --mute`, or
+   `resolve --ids <file.json> --mute` with the ids in a file. Where a stretch is thick with them, `--dense` in place of
+   `--mutes` says which to take first.
+5. Listen. The receipt has the `descript revert` line that takes the whole write back, and the one that takes back a single
+   filler by its row. `descript sync <episode>` brings the transcript and drafts up to date.
 6. `descript problems list --rule silence --comp <name>` has the pauses this left over the limit; `--trim` shortens them.
 
-There was a batch command for the fillers under the other speaker, `edit silence-fillers`, which went by the `free` tier. It
-is gone. What it saved is in the history as before: `descript revert <project>` lists those runs, `--op silence-fillers`
-undoes them, and a rebuild keeps them.
+Several fillers are one write (`/edit/silence-fillers`), so the sequence is rebuilt and checked once: 71 mutes on a
+three-hour, two-track sequence take 18 s, and taking them back 15 s. Each still has its own row in History. Two that touch are one silence
+and share a row, so they go back together.
 
 ### Free to mute
 
-A mute makes no join, so it asks for less than a cut: somewhere quiet to start and somewhere quiet to stop. Each
-filler row says if it has them (`quiet`, the stretch between; or `noQuiet`, the side that has none), from the
+A mute makes no join, so it asks for less than a cut: somewhere quiet to start, and somewhere to stop. Each
+filler row says what it has (`quiet`, the stretch to mute; `noQuiet`, the side that has none), from the
 speaker's own track (`lib/filler-quiet.ts`):
 
-- **Quiet** is 40 dB under that speaker's speech, for 40 ms. From 20 to 40 ms (`shortQuiet`) the mute has somewhere to
-  stop, but the next word is almost run in: it is not called free, goes in no batch, and is listed to hear first. The tiers above count from the noise floor instead. On a
+- **Quiet** is 40 dB under that speaker's speech, for 40 ms. From 20 to 40 ms (`shortQuiet`) the two words are almost run
+  together. The tiers above count from the noise floor instead. On a
   gated or denoised track the floor is digital silence, which makes "within 10 dB of it" −70 dBFS, and an ordinary
   pause between two words often gets only to about −62. That is why a filler can be `near` or `embedded` with a pause either side.
 - **Beside it** is within 0.15 s, and never past the next word, however short. In "it's, like" the quiet is before
   "it's": muting from there takes "it's" too, and the transcript may go on showing it.
+- **Quiet before it is enough**, when it lasts and the label can be trusted. Where the next word follows at once, the mute ends at
+  the dip between the two: the quietest 10 ms in the last 20 ms of the filler's tile, and never past where the next word starts.
+  Of 34 muted like this on one episode, the 8 heard one by one all sounded clean. The transcript can show the next word starting a
+  little later, or the one before ending earlier: on the four where it did, by up to 0.09 s, the levels show the label moved and no sound was lost.
+- **Quiet after it alone is not**: speech runs into the filler, and a mute clips the word before.
 - **Under the other speaker** is its own fact (`otherTalking`), whatever the quiet says.
 - In a run ("right, um") with a word against it, or a cut through it, each word is looked at alone.
 
 A row that is there only for its mute has the category `embedded` and the chip `filler·mute`. No cut pool takes those,
-so this changed nothing about what may be cut.
+so this changed nothing about what may be cut. Such a row still needs quiet on both sides: with a loud edge the dip
+after the filler is often no dip at all.
 
-`descript problems list --rule filler --mutes --comp <name>` lists every filler that is free to mute and changes
-nothing. The ums and uhs come as one command to paste. A like or a right never does: it is shown in its sentence,
-with `KEEP?` where it may be doing work ("he's like", "like thirty years", a "right?" the other person answers), and goes by the id you name.
-Those with only a very short quiet beside them, or a doubtful label, are listed apart.
+`list --rule filler --mutes` sorts every filler row of the composition, and changes nothing:
 
-`resolve <ids> --mute` runs from quiet to quiet. Of several ids, one with no quiet beside it is left out and named,
-and so is one whose mute would take more than half of any other word. One id alone with no quiet is muted, with a warning.
+- `auto`: um and uh, quiet before them, a trusted label. One command, no reading.
+- `judge`: like, right, hmm and mixed runs, as safe by their sound. A hmm can be a reaction, or a quoted one. Each is shown in its sentence,
+  with `KEEP?` where it may be doing work ("he's like", "like thirty years", a "right?" the other person answers).
+- `unsafe`: the rest, each with why: no quiet before it, a very short one, a doubtful label, a word the transcript does not have there.
+
+With `--json` it is `{auto, judge, unsafe}`, for a reader or a model to choose from. Each item has `id`, `at` (seconds in the
+composition), `time`, `speaker`, `text`, `sentence` (the filler in `[brackets]`), `context` (25 words before and 15 after, with
+`Name:` wherever the speaker changes), `under` (someone else is talking), `quiet` (`both` or `before`), and `keep`, the hint, where there is
+one; `unsafe` items have `why`. `resolve --ids <file>` takes a JSON list of ids, or of objects with an `id`.
+
+Of several ids, one that is not safe by its sound is left out and named, and so is one whose mute, with the others made, would
+take more than half of any other word. One id alone is muted all the same, with a warning, unless it would take another word.
 
 Both go by where the words are written to start and end, which can be 0.1 s out where two words run together. So a filler
 left out is one to listen to, not one proven to take a word: of five this held back on one episode, muted all the
@@ -209,7 +223,7 @@ same, four lost only the filler, by level and by two transcribers before and aft
 `descript problems list --rule filler --dense --comp <name>` counts um, uh, like and right within 10 s either side
 of each one, one speaker at a time, and prints the stretches that go far over that speaker's own normal, worst
 first, with the words around them (`lib/filler-density.ts`). In each it marks fillers that could go (trusted label,
-free to mute, nobody else talking), an um or uh before a like or right, counting again after each and
+quiet before it, nobody else talking), an um or uh before a like or right, counting again after each and
 stopping at the speaker's normal: the aim is to thin the worst, not to scrub. It ends with the ums and uhs as one `--mute`
 command, and the ids of the likes and rights to choose from, and changes nothing. It counts words, and cannot tell "it was, like, huge" from "it's like chess".
 
@@ -268,6 +282,7 @@ run start).
 | Batch creates NEW seam problems | New `tau-cut-sound` or `tau-suspect-seam` rows where the cuts landed | Post-apply re-lint runs automatically; new rows land in the problems panel (the "ear queue") |
 | Comp times shift under you | A 45s batch moved every downstream lint row's timestamp | Rows re-derive on re-lint; finding identity is raw-clock so ignores/resolved survive |
 | Word already edited away | Hit's span no longer inside any kept clip | Skipped + counted in stats (`covered` vs selected) |
+| One mute of many was wrong | — | `descript revert <project> --open --row <row> --apply`, with the row the receipt gave it |
 | Regret | — | One undo reverts the whole batch; hard rollback anchor = the `pre-edit` snapshot comp taken before the mechanical passes |
 
 ## Where things live
@@ -278,6 +293,8 @@ run start).
 | Label file format | [labels-format.md](labels-format.md) |
 | Detector + categories + conf gate | `lib/filler-detect.ts` |
 | Free to mute, and from where to where | `lib/filler-quiet.ts` |
+| The three lists of `--mutes` | `lib/filler-mutes.ts` |
+| Which of several mutes would take another word | `lib/mute-together.ts` |
 | Hints of a like or right worth keeping | `lib/filler-keep.ts` |
 | Pools + batch edit computation | `lib/remove-fillers-edits.ts` |
 | Word-tail concept | `lib/labels.ts` (`tailEnd`) |

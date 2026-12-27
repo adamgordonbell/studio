@@ -67,8 +67,7 @@ describe("descript problems", () => {
 
 describe("several rows and one option", () => {
   const filler = (srcStart: number, text: string) => ({ ...silence(srcStart), rule: "tau-filler", text, seqStart: srcStart, seqEnd: srcStart + 0.4, message: text });
-  const own = (srcStart: number, text: string) => ({ ...filler(srcStart, text), spanClock: "track", category: "free", quiet: { t0: srcStart, t1: srcStart + 1 } });
-  it.each([["--cut", [filler(1, "um"), filler(5, "uh")], "/edit/cut"], ["--mute", [own(1, "um"), own(5, "uh")], "/edit/redact"], ["--trim", [silence(1), silence(5)], "/edit/trim-silence"]] as const)("%s: each row its own write, once, all in one batch; what was refused is named", async (flag, issues, route) => {
+  it.each([["--cut", [filler(1, "um"), filler(5, "uh")], "/edit/cut"], ["--trim", [silence(1), silence(5)], "/edit/trim-silence"]] as const)("%s: each row its own write, once, all in one batch; what was refused is named", async (flag, issues, route) => {
     const { doc } = { doc: FIXTURES.plain() }, comp = compOf(doc).name ?? "";
     const server = { ...replies(), "/doc": { doc }, "/lint": { comp, issues, notRun: [] }, "/labels": { name: "adam", labels: [] }, [route]: { ok: true, queued: true, ticket: "w1" } };
     const [a, b] = ids((await fst.run("problems", ["list", "--comp", comp], server)).out);

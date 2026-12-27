@@ -169,7 +169,7 @@ function filler(i: FindingRow, policy: RowPolicy): RowAction[] {
   out.push({
     kind: "silence-filler",
     label: `Silence ${word}`,
-    title: `silence just the word on ${i.speaker}'s track — the pause stays (comp length unchanged)${i.noQuiet ? `. No quiet ${i.noQuiet === "both sides" ? "on either side" : i.noQuiet + " it"}: listen for a clipped edge` : i.shortQuiet ? `. Short quiet ${i.shortQuiet === "both sides" ? "on both sides" : i.shortQuiet + " it"}: listen to it first` : ""}`,
+    title: `silence just the word on ${i.speaker}'s track — the pause stays (comp length unchanged)${i.quiet && i.noQuiet ? ". The next word follows at once: it ends at the dip before it" : i.noQuiet ? `. No quiet ${i.noQuiet === "both sides" ? "on either side" : i.noQuiet + " it"}: listen for a clipped edge` : i.shortQuiet ? `. Short quiet ${i.shortQuiet === "both sides" ? "on both sides" : i.shortQuiet + " it"}: listen to it first` : ""}`,
   });
   return out;
 }

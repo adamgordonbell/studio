@@ -25,6 +25,7 @@ import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
 import { MIN_TRIM_DUR } from "./edits.js";
 import { anchoredComponents, anchorsMovedOff, goesWithLastClip, type StoodAt, type WentWith } from "../store/anchors.js";
 import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
+import { DocIds } from "../doc-ids.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sequencesOf } from "../audio/sequence-of.js";
@@ -581,8 +582,40 @@ export function computeInverseEdits(preProject: ResolvedProject, edits: Edit[]):
       out.push({ type: "swapParts", parts: swapped(ed.parts) });
     }
   }
-  out.push(...(invertContiguousMerge(preProject, edits) ?? invertUnmerge(preProject, edits) ?? []));
+  out.push(...(invertContiguousMerge(preProject, edits) ?? invertUnmerge(preProject, edits) ?? invertGaps(preProject, edits) ?? []));
   return out;
+}
+
+/**
+ * The inverse of gaps put into a composition (`insertTaus` of clips that play no recording), and of
+ * gaps taken out: each is the other. A gap has no source, so the lanes, which are spans of a source,
+ * cannot hold one. Each edit names clips by id and no time, so an edit made since elsewhere does not
+ * stand in the way, and nothing but the gap's own clip is written: what is anchored to the clips
+ * around it is not touched, and stands where it stood. Null for a batch that does anything else.
+ */
+function invertGaps(preProject: ResolvedProject, edits: Edit[]): Edit[] | null {
+  const ids = new DocIds(preProject.doc);
+  /** each composition's clips, as the batch has left them so far */
+  const lists = new Map<string, string[]>();
+  const out: Edit[] = [];
+  for (const e of edits) {
+    if (e.type === "insertTaus" && e.newTaus.length > 0 && e.newTaus.every((n) => !n.mediaRefId)) {
+      const place = e.beforeTauId === undefined ? "insert" : "before";
+      // the ids the insert gives them (lib/store/handlers/clips.ts)
+      out.unshift(...e.newTaus.map((n, i): Edit => ({ type: "replaceTau", tauId: n.clip && !ids.has(n.clip.id) ? n.clip.id : ids.mint(`${e.beforeTauId ?? e.afterTauId}|${place}${i}`), newTaus: [] })));
+      continue;
+    }
+    const was = e.type === "replaceTau" && e.newTaus.length === 0 ? clipAt(preProject, e.tauId) : undefined;
+    if (!was || "reason" in was || was.addr.on !== "comp" || !was.tau.audioSegment || was.tau.audioSegment.mediaRefId) return null;
+    const list = lists.get(was.addr.id) ?? was.taus.map((t) => t.id);
+    lists.set(was.addr.id, list);
+    const i = list.indexOf(was.tau.id);
+    const [before, after] = [list[i - 1], list[i + 1]];
+    if (before === undefined && after === undefined) return null; // the only clip there was
+    list.splice(i, 1);
+    out.unshift({ type: "insertTaus", newTaus: [tauToSpec(was.tau)], ...(after !== undefined ? { beforeTauId: after } : { afterTauId: before }) });
+  }
+  return out.length > 0 ? out : null;
 }
 
 /** The inverse of a merge's undo, which gives a clip back as the clips it was: their merge again. */

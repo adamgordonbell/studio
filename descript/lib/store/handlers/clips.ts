@@ -224,7 +224,9 @@ export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
     const elsewhere = mediaRefId && mediaRefId !== anchor.audioSegment?.mediaRefId;
     if (elsewhere && !mediaWords(project, mediaRefId).length) throw new Error(`insertTaus: recording ${mediaRefId} has no words`);
     const tau = clipOf(spec, spec.text ?? (elsewhere ? buildSpecText(project, { ...spec, mediaRefId }) : carved[i]));
-    tau.id = ids.mint(`${anchor.id}|${before ? "before" : "insert"}${i}`);
+    // A clip as it once was is that one again (a pause redone).
+    if (spec.clip && !ids.has(spec.clip.id)) ids.claim((tau.id = spec.clip.id));
+    else tau.id = ids.mint(`${anchor.id}|${before ? "before" : "insert"}${i}`);
     return tau;
   });
   giveRepeatedEffectsNewIds(doc, undefined, inserted);

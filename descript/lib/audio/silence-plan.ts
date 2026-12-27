@@ -26,7 +26,7 @@ import type { Edit } from "../store/types.js";
 import { playedLen, type PlayDur } from "../clock-types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
-import { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
+import { renderAudio, buildTauMap, findSilentRegions, outsidePauses } from "./render.js";
 import { planEdits, silencesBetweenWords, type WordTimingMap } from "./trim-silence.js";
 import { candidates, maxEndTo, valueRange } from "../span-index.js";
 import { trimEditsToStoreEdits } from "./trim-silence-edits.js";
@@ -168,7 +168,8 @@ export function planSilence(
   const mapping = buildTauMap(taus, audio.sampleRate);
   const threshold = silenceThresholdFor(audio, options.silenceThreshold);
   // each silence is its own row, so what a row says is silent has no word in it
-  const regions = silencesBetweenWords(findSilentRegions(audio, threshold, minSilence), taus, words);
+  // (nor a pause somebody put there: each side of it counts by itself)
+  const regions = silencesBetweenWords(outsidePauses(findSilentRegions(audio, threshold, minSilence), taus, minSilence), taus, words);
   const totalSilence = regions.reduce((s, r) => s + r.duration, 0);
 
   const items: SilenceItem[] = [];

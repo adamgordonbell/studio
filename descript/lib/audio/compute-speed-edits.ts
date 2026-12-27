@@ -15,6 +15,7 @@ import {
   renderAudio,
   buildTauMap,
   findSilentRegions,
+  outsidePauses,
 } from "./render.js";
 import { playedLen } from "../clock-types.js";
 import { planSpeedEdits } from "./speed-silence.js";
@@ -71,7 +72,7 @@ export async function computeSpeedSilenceEdits(
   console.log(`  Energy: ${audio.sampleRate}hz, ${audio.samples.length} samples (threshold: ${effectiveThreshold.toFixed(6)})`);
 
   // Layer 2: Identify
-  const regions = findSilentRegions(audio, effectiveThreshold, minSilence);
+  const regions = outsidePauses(findSilentRegions(audio, effectiveThreshold, minSilence), taus, minSilence);
   const totalSilence = regions.reduce((s, r) => s + r.duration, 0);
 
   // Layer 3: Speed edits (internal SpeedEdit format)

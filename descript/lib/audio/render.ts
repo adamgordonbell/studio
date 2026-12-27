@@ -147,3 +147,25 @@ export function findSilentRegions(
 
   return regions;
 }
+
+/**
+ * The silent regions without the pauses in them. A clip that plays no recording is a pause somebody
+ * asked for, as long as they asked. The quiet of the clips on its two sides counts by itself, or a
+ * pause of 0.35 s between two short quiet ends reads as one long silence, and a pass takes from the
+ * ends what the pause was put there to add. A side shorter than `minDuration` is no silence.
+ */
+export function outsidePauses(regions: SilentRegion[], taus: Tau[], minDuration: number = MIN_SILENCE): SilentRegion[] {
+  const pauses = compPlaces(taus).filter(({ tau, start, end }) => tau.audioSegment && !tau.audioSegment.mediaRefId && end > start);
+  if (pauses.length === 0) return regions;
+  return regions.flatMap((r) => {
+    const within = pauses.filter((p) => p.start < r.end && p.end > r.start);
+    if (within.length === 0) return [r];
+    const sides: SilentRegion[] = [];
+    let from = r.start;
+    for (const p of [...within, { start: r.end, end: r.end }]) {
+      if (p.start - from >= minDuration) sides.push({ start: from, end: p.start, duration: p.start - from });
+      from = Math.max(from, p.end);
+    }
+    return sides;
+  });
+}

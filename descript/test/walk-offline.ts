@@ -22,7 +22,7 @@ export const SOURCE = "c9d50667-b07e-4938-a9b6-56e4be296ed7";
 
 const COMMANDS = ourCommands(
   "cli/create-project.ts", "cli/add-media.ts", "cli/edit-project.ts", "cli/dump.ts", "cli/replace-sequence-transcript.ts", "cli/sync-episode.ts", "cli/label-project.ts",
-  "cli/build-project.ts", "cli/check-episode.ts", "cli/pull-draft.ts", "cli/comp-roundtrip.ts", "cli/edit-comp.ts", "cli/delete-project.ts",
+  "cli/build-project.ts", "cli/check-episode.ts", "cli/pull-draft.ts", "cli/comp-roundtrip.ts", "cli/edit-comp.ts", "cli/revert.ts", "cli/delete-project.ts",
 );
 
 class Exited extends Error {

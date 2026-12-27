@@ -20,6 +20,7 @@ import { cname } from "../pick-comp.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { diffWords } from "../text/word-diff.js";
 import type { Edit } from "../store/types.js";
+import { formatTimeHundredths } from "../utils.js";
 import type { ResolvedProject, ResolvedSequence, Tau } from "../types.js";
 import { invertContiguousMerge, subtractBands, type Band } from "./action-log.js";
 import type { AppliedWrite } from "./recorded-row.js";
@@ -235,7 +236,14 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
     }
   }
 
-  for (const [comp, ids] of cutIn) recut(comp, ids);
+  /** The pauses put into a composition, or taken out of it: clips that play nothing, so no clip is heard differently. */
+  const pauses = (comp: string) => {
+    const gapsOf = (c: { taus: readonly Tau[] } | undefined) => new Map(compPlaces(c?.taus ?? []).filter(({ tau, start, end }) => tau.audioSegment && !tau.audioSegment.mediaRefId && end > start).map((p) => [p.tau.id, p]));
+    const [was, now] = [gapsOf(old.get(comp)), gapsOf(cur.get(comp))];
+    for (const [a, b, what] of [[was, now, "taken out"], [now, was, "put in"]] as const)
+      for (const [id, { start, end }] of a) if (!b.has(id)) { inComp(comp); heading({ compositionId: comp }, `a pause of ${(end - start).toFixed(2)} s ${what} at ${formatTimeHundredths(start)}`); }
+  };
+  for (const [comp, ids] of cutIn) { recut(comp, ids); pauses(comp); }
   for (const id of silencedIn) {
     const was = inTrack(pre, id), now = inTrack(after, id), track = trackOfScene(pre, id), seq = pre.sequences.find((s) => track && s.tracks.includes(track));
     const { lost, gained } = replaced(was, now);

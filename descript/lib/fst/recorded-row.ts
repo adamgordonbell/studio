@@ -49,7 +49,7 @@ export function notHeld(edits: readonly Edit[], { lanes, by }: WriteRecord): Edi
   if (by?.by === "spread" || by?.by === "respread") return [];
   if (by?.by === "edits" && by.edits.length > 0 && by.edits.every((e) => e.type === "swapParts")) return []; // the whole write
   const clips = lanes.length > 0 || by?.by === "edits" && !by.edits.every((e) => INVERTED.has(e.type));
-  return [...new Set(edits.map((e) => e.type))].filter((t) => t !== "rebuildSequenceAlignment" && (t === "replaceTau" || t === "setMarkerAnchors" ? !clips : lanes.length > 0 || !by || !INVERTED.has(t)));
+  return [...new Set(edits.map((e) => e.type))].filter((t) => t !== "rebuildSequenceAlignment" && (t === "replaceTau" || (t === "insertTaus" && by?.by === "edits") || t === "setMarkerAnchors" ? !clips : lanes.length > 0 || !by || !INVERTED.has(t)));
 }
 
 /** Why the rows of a write take none of it back; undefined when they do. */

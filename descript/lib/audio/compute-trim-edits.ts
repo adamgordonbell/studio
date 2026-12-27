@@ -28,9 +28,8 @@
  *      spans a clip boundary, each pad stays on the clip it adjoins (placeCut), so the
  *      trim never leaves a scrap of a clip as a wordless clip between two cuts.
  *
- * Spacers: intentional text-only gap/spacer taus are skipped (no mediaRefId →
- * planEdits :~141 `continue`, and they contribute 0 to the render so no region maps
- * to them). The only thing this can't tell from a natural pause is an AUDIO-BACKED
+ * Spacers: a clip with no mediaRefId is a pause somebody put there. It is not cut, and the quiet
+ * on its two sides is not counted together with it (`outsidePauses`, render.ts). The only thing this can't tell from a natural pause is an AUDIO-BACKED
  * inserted silence (deliberately placed room-tone) — that would still be trimmed.
  * Rare; left as a known limit rather than detection machinery.
  */

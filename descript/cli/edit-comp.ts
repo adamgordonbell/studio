@@ -15,7 +15,8 @@
  *    {"op":"merge",  "clip":"9277b6f5"},
  *    {"op":"cut",    "s0":"30:04.40", "s1":"30:04.90"},
  *    {"op":"set",    "clip":"f5215a10", "pieces":[["6:11.20", "6:14.90"]]},
- *    {"op":"move",   "clip":["d145e99b"], "before":"3ac1870b"}]
+ *    {"op":"move",   "clip":["d145e99b"], "before":"3ac1870b"},
+ *    {"op":"pause",  "at":"7:37.0", "seconds":0.35}]
  *
  * A clip is named by its id, as `--list`, `problems show` and every receipt print it; an edit does not
  * change it. `--list` prints them (with `--range a-b`, places in the list, to narrow); a `--list` run
@@ -31,6 +32,14 @@
  * `move` reorders: the listed clips (in that order) are lifted and reinserted before clip `before`
  * (or `"end"`); the clips are untouched — same ids, spans, text — so a split at the line boundary
  * (`cut`/`set`) comes first when a sentence shares a clip with its neighbour.
+ *
+ * `pause` puts silence where two clips meet, and what follows plays that much later. `at` is a
+ * COMPOSITION time, before any edit of the file, within 0.15 s of the join; or name the clip with
+ * `"before"` or `"after"`. It is a gap, a clip with no recording, so the sequence and its tracks are
+ * not touched and no word changes. Refused inside a clip or a word, beside a pause that is there
+ * already, and outside 0.1–5 s. The dry run shows the words on both sides, the quiet there now and
+ * with the pause, the level of each track beside the cut, and whether the room is loud enough near it
+ * for a gap to sound like a hole. A silence trim leaves it alone; to take it out, `remove` its clip.
  *
  * What the dry run prints: each step with the source times it resolved to; taus and length before
  * → after; every touched tau (*) with its neighbours in the AFTER list (source span, source gap to
@@ -63,6 +72,8 @@ import {
   audioTaus,
   findComp,
 } from "../lib/comp-edits.js";
+import { downloadMediaAudio } from "../lib/descript-api.js";
+import { resolveTrackEnergyAsync } from "../lib/audio/resolve-energy.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { EXIT, runMain } from "./exit.js";
@@ -102,9 +113,11 @@ export async function main(): Promise<void> {
   const { store, project: loaded, projectInfo, target: { rc, comp, plan } } = await openLive(jwt, projectId, {
     apply, force, share: true,
     gate: !!editsPath, // a listing writes nothing, so nor may the gate
-    resolve: (project, { name }) => {
+    resolve: async (project, { name }) => {
       const found = compositionOrExit(project.compositions, options.comp, name);
-      return { rc: found, comp: cname(found), plan: orRefused(() => planCompEdits(project, cname(found), specs, { byIndex: "by-index" in options })) };
+      // how loud it is where a pause goes, for the report
+      const energy = specs.some((s) => s.op === "pause") ? await resolveTrackEnergyAsync(project, { fetcher: (guid) => downloadMediaAudio(jwt, projectId, guid) }) : [];
+      return { rc: found, comp: cname(found), plan: orRefused(() => planCompEdits(project, cname(found), specs, { byIndex: "by-index" in options, energy })) };
     },
   });
   console.log(`   Project: "${projectInfo.name}"`);

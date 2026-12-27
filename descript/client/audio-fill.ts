@@ -7,10 +7,11 @@
 export interface LanePage { ref: string; lane: number; page: number; key: string }
 
 /** The composition's windows in the order they will be needed: from the one the head is in to the end, then
- *  from the start. */
-export function windowsFrom(head: number, total: number, win: number): number[] {
-  const starts = Array.from({ length: Math.ceil(total / win) }, (_, i) => i * win);
-  const at = Math.max(0, starts.findIndex((c) => head < c + win));
+ *  from the start. `endOf` says where the window that starts at a time ends. */
+export function windowsFrom(head: number, total: number, endOf: (c: number) => number): number[] {
+  const starts: number[] = [];
+  for (let c = 0; c < total; c = endOf(c)) starts.push(c);
+  const at = Math.max(0, starts.filter((c) => c <= head).length - 1);
   return [...starts.slice(at), ...starts.slice(0, at)];
 }
 

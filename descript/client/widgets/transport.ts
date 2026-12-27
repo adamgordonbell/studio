@@ -45,7 +45,7 @@ import { srcToCompAt } from "../../lib/fst/layout.js";
 import { isSourced, segRef } from "../../lib/fst/types.js";
 import { widenPoint, widenSpan, playFrom } from "../aud-policy.js";
 import { nextComp, nextPlay, nextSrc, scheduleClock, sounds, type Clock, type CompEffect, type Going, type PlayEvent, type Scheduled } from "../transport-tick.js";
-import { realityWindow, mapWindowToRaw, type RealityWindow } from "../reality-schedule.js";
+import { realityWindow, mapWindowToRaw, windowEnd, type RealityWindow } from "../reality-schedule.js";
 import { pageWindowSlices, ensurePages, PAGE_SEC, PAGE_BYTES } from "../reality-buffers.js";
 import { CAP_BYTES, openAudioStore, pageKey } from "../audio-store.js";
 import { fill, once as onceEach, windowsFrom, type LanePage } from "../audio-fill.js";
@@ -121,6 +121,8 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   /** From one element's end to the next one's play(): more than this is told as a break. */
   const HEARD_LATE_MS = 60;
   const SRCWIN = 60;
+  /** Where the comp window from `c` ends (client/reality-schedule.ts). */
+  const endOf=(c: number): number=>windowEnd(V.segs,c,V.total,WIN);
 
   // ── field diagnostics: window.__audLog, a ring buffer of every transport event with its
   // args (last 80). When a play gesture misbehaves in a real session, read this in the
@@ -144,7 +146,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // Audio. Pages are FILE audio — immutable under EVERY edit (comp cut/trim AND track
   // redact/restore/spread: all pure schedule math now), so post-edit audio is correct
   // instantly with no invalidation, no rev keys, no confirm-gap guard. /audio remains
-  // the ROUTED FALLBACK — ineligible windows (speed≠1, multi-ref, missing scenes),
+  // the ROUTED FALLBACK — ineligible windows (speed≠1, missing scenes),
   // rate≠1 (an element time-stretch preserves pitch; Web Audio playbackRate doesn't),
   // decode/fetch failure — and awaitServerTruth keeps guarding exactly that path.
   // ONE head clock: while a client schedule is live, tick derives PB.headC from
@@ -168,7 +170,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function wanted(): LanePage[] {
     const win=Math.floor(PB.headC/WIN);
     if(wantedOf&&wantedOf.segs===V.segs&&wantedOf.scenes===V.refScenes&&wantedOf.win===win) return wantedOf.pages;
-    const pages=windowsFrom(PB.headC,V.total,WIN).flatMap((c)=>{ const { rw }=deriveWindow(c), ref=rw.eligible?rw.fetchSpans[0]?.ref:undefined;
+    const pages=windowsFrom(PB.headC,V.total,endOf).flatMap((c)=>{ const { rw }=deriveWindow(c), ref=rw.eligible?rw.fetchSpans[0]?.ref:undefined;
       if(!ref) return [];
       return pageWindowSlices(ref,rw.windowSlices).pages.flatMap((page)=>Array.from({length:rw.trackCount},(_,lane)=>({ref,lane,page,key:audioKey(ref,lane,page)}))); })
       .filter((p): p is LanePage=>p.key!==null);
@@ -218,7 +220,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     rp.active = null;
   }
   /**
-   * Try to play [c, c+WIN] through the client mixer. Resolves true when the client path
+   * Try to play the window from c through the client mixer. Resolves true when the client path
    * took the window (or the attempt went stale — nothing further to do either way),
    * false when the caller must route to the /audio element path. Reads LOCAL truth
    * (V.segs) — inside an optimistic confirm gap this is the freshly-applied doc, which
@@ -230,7 +232,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
    *  an edit is audible the instant it applies locally. Pure and synchronous — also the
    *  startAt probe for whether the element path can render locally (defer bypass). */
   function deriveWindow(c: number): { rw: RealityWindow; c1: number } {
-    const c1 = Math.min(V.total, c + WIN);
+    const c1 = endOf(c);
     return { rw: mapWindowToRaw(realityWindow(V.segs, V.refTracks, c, c1), V.refScenes), c1 };
   }
   /** Fetch the audio of the window after this one while this one plays, so a slow line does not stop
@@ -349,7 +351,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // (renderScheduleWav over the same raw pages the rate-1 path plays) — the element
   // keeps its native pitch-preserving time-stretch but the /audio runtime dependency
   // is gone. /audio remains ONLY as break-glass for windows with no schedule
-  // (multi-ref narration comps, speed≠1 comp taus, missing scenes) + the test oracle.
+  // (speed≠1 comp taus, missing scenes) + the test oracle.
   // Rendering a window takes a while on a busy machine, so the next is rendered as soon as this one plays. It is
   // good for the document it was rendered from, and no other.
   let ahead: { c0: number; segs: unknown; scenes: unknown; blob: Promise<Blob | null> } | null = null;
@@ -362,7 +364,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     return had?had.then((b)=>b??localWindowBlob(c0)):localWindowBlob(c0); }
   /** The window as the server renders it: for one that has no local schedule, like a cut from one recording to
    *  another. Waits for the server to have the edits on screen, or it would render from before them. */
-  const serverWindow=(c0: number): Promise<Blob>=>awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1:Math.min(V.total,c0+WIN)}));
+  const serverWindow=(c0: number): Promise<Blob>=>awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1:endOf(c0)}));
   function localWindowBlob(c0: number): Promise<Blob | null> {
     const { rw } = deriveWindow(c0);
     const mixer = rw.eligible ? rpEnsure() : null;
@@ -379,7 +381,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
    *  newer took over meanwhile; rejects when the server refused. */
   function loadAudioWindow(c0: number, gen: number): Promise<boolean> {
     SY.audioStale=false; // any fresh render derives from the current head
-    c0=Math.max(0,c0); const c1=Math.min(V.total,c0+WIN);
+    c0=Math.max(0,c0); const c1=endOf(c0);
     alog("loadWin",{c0:Math.round(c0*100)/100,c1:Math.round(c1*100)/100});
     return nextBlob(c0).then((local)=>{
       alog(local?"loadWin.local":"loadWin.audio");

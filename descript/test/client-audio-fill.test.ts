@@ -23,9 +23,11 @@ describe("what is kept", () => {
 
 describe("the order", () => {
   it("from the window the head is in to the end, then from the start", () => {
-    expect(windowsFrom(130, 250, 60)).toEqual([120, 180, 240, 0, 60]);
-    expect(windowsFrom(250, 250, 60)[0]).toBe(240);
-    expect(windowsFrom(0, 0, 60)).toEqual([]);
+    const minute = (c: number): number => Math.min(250, c + 60);
+    expect(windowsFrom(130, 250, minute)).toEqual([120, 180, 240, 0, 60]);
+    expect(windowsFrom(250, 250, minute)[0]).toBe(240);
+    expect(windowsFrom(0, 0, minute)).toEqual([]);
+    expect(windowsFrom(50, 250, (c) => c < 45 ? 45 : minute(c)), "one that ends early").toEqual([45, 105, 165, 225, 0]);
   });
   it("a page needed twice is fetched where it is needed first", () => {
     expect(once([p("a"), p("b"), p("a"), p("c")]).map((x) => x.key)).toEqual(["a", "b", "c"]);

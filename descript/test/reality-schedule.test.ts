@@ -12,6 +12,7 @@ import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import {
   realityWindow,
+  windowEnd,
   rebaseWindowSlices,
   mapLaneToRaw,
   mapWindowToRaw,
@@ -455,5 +456,17 @@ describe("realityWindow — post-applyEdits re-derivation", () => {
       dest += s.dur / s.speed;
     }
     expect(raw).toBeCloseTo(9, 9); // covers seq [1,9) == raw [1,9)
+  });
+});
+
+describe("windowEnd — one recording to a window", () => {
+  const segs = segsOf([kept("N", 0, 20), silence(2), kept("A", 0, 100), kept("A", 200, 30), kept("N", 50, 10)]);
+  const ends = (win: number): number[] => { const out = [0]; while (out.at(-1)! < 162) out.push(windowEnd(segs, out.at(-1)!, 162, win)); return out; };
+  it("ends after its length, or where another recording starts, or with the comp", () => {
+    expect(ends(60)).toEqual([0, 22, 82, 142, 152, 162]);
+  });
+  it("so that every window of the comp has a local schedule", () => {
+    const at = ends(60), tracks = { N: ["mic"], A: ["mic0", "mic1"] };
+    expect(at.slice(0, -1).map((c, i) => realityWindow(segs, tracks, c, at[i + 1]).eligible)).toEqual([true, true, true, true, true]);
   });
 });

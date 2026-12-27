@@ -172,6 +172,21 @@ export function realityWindow(
   };
 }
 
+/** Where the window from `c0` ends: `win` seconds on, or sooner where the comp goes over to another recording.
+ *  A window that plays one recording has a schedule here; one that plays two has to come from the server. */
+export function windowEnd(segs: readonly RealitySeg[], c0: number, total: number, win: number): number {
+  const c1 = Math.min(total, c0 + win);
+  let ref: string | null = null;
+  for (const s of segs) {
+    if (!s || !s.playable || s.type === "silence" || s.sourceId == null || s.outStart == null || s.outEnd == null) continue;
+    if (s.outEnd <= c0) continue;
+    if (s.outStart >= c1) break;
+    if (ref !== null && s.sourceId !== ref) return s.outStart;
+    ref = s.sourceId;
+  }
+  return c1;
+}
+
 /** Rebase absolute ref-clock srcOffsets onto a fetched buffer starting at `base`. */
 export function rebaseWindowSlices(windowSlices: TrackWindowSlices[], base: number): TrackWindowSlices[] {
   return windowSlices.map((tw) => ({

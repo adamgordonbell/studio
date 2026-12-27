@@ -49,6 +49,7 @@ import { answered, atRest, type Held, type Origin, type SyncEvent, type Touched 
 import type { HeadRef } from "../lib/fst/routes.js";
 import { gotoHash } from "../lib/fst/goto.js";
 import { dispatch, once, type Page } from "./page-sync.js";
+import { keepPlace, lastPlace } from "./place.js";
 // GET /doc (whole doc + seq + hash, gzip auto-gunzipped), resolveProject, stash into the
 // store's doc plane. `?comp=` makes the server source that comp's standalone refs (A7/R1) so
 // /peaks//audio//audition work. Returns the payload (doc always filled) for callers that want
@@ -963,4 +964,20 @@ function neverLoaded(error: string){ clearBusy(); A("#hdr").textContent="doc loa
 try{ listen(new EventSource(u("/events")),onEvent); }catch(_){}   // no EventSource (old browser): the ↻ button is what there is
 // Boot: fetch the whole doc once (A2), then derive the first view locally. Everything downstream (loadSegs,
 // applyHash) renders from the client-held doc.
-void fetched({ev:"opened",project:PROJECTID}).then((ok)=>{ if(!ok) return; if(location.hash) return applyHash(); else syncHash(); });
+void fetched({ev:"opened",project:PROJECTID}).then(async(ok)=>{ if(!ok) return; if(location.hash) await applyHash(); else syncHash(); backToPlace(); });
+// ── where the playhead was (client/place.ts) ──
+// Loaded again, the page goes back to where it was: also from an address with a time in it, which said where to
+// go the first time. Opened from a link with a time, it goes to that. Kept as it moves, once it is back there.
+let placeOf: string|null=null, placeT=0;
+const hereNow=()=>SY.page.project+"|"+V.comp;
+function backToPlace(){
+  const again=(performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming|undefined)?.type==="reload";
+  const t=again||PB.headC===0?lastPlace(localStorage,SY.page.project,V.comp,V.total):null;
+  if(t!==null&&!PB.going) jumpTo(asComp(t));
+  placeOf=hereNow(); placeT=PB.headC; }
+function keepHere(){ if(placeOf===null) return;
+  if(placeOf===hereNow()&&placeT===PB.headC) return;   // only what moved: another tab on this project may have
+  placeOf=hereNow(); placeT=PB.headC;
+  keepPlace(localStorage,SY.page.project,V.comp,PB.headC,Date.now()); }
+setInterval(keepHere,1000);
+window.addEventListener("pagehide",keepHere);

@@ -41,3 +41,21 @@ test("a link clicked before the editor page is connected takes it there when it 
   await expect(link.locator("body")).toContainText("1 page followed");
   await page.waitForFunction(() => { const f = (window as Partial<FstWin>).__fst?.(); return !!f && f.segs.length > 0 && f.headC === 7; });
 });
+
+test("loaded again, the page goes back to where the playhead was, and not to the time its link said", async ({ page }) => {
+  const ready = () => page.waitForFunction(() => typeof (window as FstWin).__fst === "function" && (window as FstWin).__fst().segs.length > 0);
+  const headC = () => page.evaluate(() => (window as FstWin).__fst().headC);
+  await page.goto(`/#project=${PROJECT}&comp=${COMP}&t=12.5`);
+  await ready();
+  await expect.poll(headC).toBe(12.5);
+  await page.locator("#goto").fill("0:40");
+  await page.locator("#goto").press("Enter");
+  await expect.poll(headC).toBe(40);
+  await page.reload();
+  await ready();
+  await expect.poll(headC).toBe(40);
+  await page.goto("about:blank");
+  await page.goto(`/#project=${PROJECT}&comp=${COMP}`);
+  await ready();
+  await expect.poll(headC, "a new visit too").toBe(40);
+});

@@ -170,8 +170,9 @@ export function rowCommand(r: LintRow, action: RowActionSpec, clips: readonly Cl
       };
     }
     case "silence-filler": {
-      const t = rowTrackSpan(r);
-      if (!t) return refuse("no-span", "this row has no span on a speaker's own track");
+      const row = rowTrackSpan(r);
+      if (!row) return refuse("no-span", "this row has no span on a speaker's own track");
+      const t = r.quiet ? { ...row, ...r.quiet } : row; // from quiet to quiet, where it has quiet
       return {
         write: "redact",
         body: { comp, clock: "track", track: trackByName(t.speaker), s0: t.t0, s1: t.t1 },

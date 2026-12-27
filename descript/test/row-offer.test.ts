@@ -37,6 +37,7 @@ describe("rowOffer", () => {
     ["filler", filler(), ["remove-filler", "silence-filler"], "remove-filler"],
     ["filler under the other speaker", filler({ otherTalking: true }), ["silence-filler"], "silence-filler"],
     ["filler inside speech", filler({ category: "embedded" }), [], undefined],
+    ["filler with a loud edge and quiet beside it", filler({ category: "embedded", quiet: { t0: 1, t1: 2 } }), ["silence-filler"], "silence-filler"],
     ["a rule with no fix", row("alignment-suspect-gap"), [], undefined],
   ])("%s", (_name, r, actions, first) => {
     expect(kinds(r)).toEqual(actions);

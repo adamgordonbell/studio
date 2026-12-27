@@ -92,6 +92,7 @@ export function typeKey(i: LintRow, words: Lexicon): string {
   if (i.rule === "tau-suspect-sliver") return "sliver";
   if (isContinuer(i)) return "continuer";
   if (i.rule === "tau-suspect-gap") return "tau-silence"; // no words, silent or not: one kind, and the row's tag says which
+  if (i.rule === "tau-filler" && i.quiet && i.category === "embedded") return "mute-only";
   return i.rule;
 }
 
@@ -99,7 +100,7 @@ export function typeKey(i: LintRow, words: Lexicon): string {
  *  the colours do. */
 const CHIP_LABEL: Record<string, string> = {
   redact: "seam·bleed", continuer: "◗ continuer", "tau-crosstalk": "⇄ crosstalk", sliver: "sliver",
-  "auto-filler": "filler·auto", "seam-safe": "filler·seam", "word-safe": "filler·word", "tau-filler": "filler·near",
+  "auto-filler": "filler·auto", "seam-safe": "filler·seam", "word-safe": "filler·word", "tau-filler": "filler·near", "mute-only": "filler·mute",
   closable: "seam·⇥ closable",
 };
 const SLIVER_TAG = { absorb: "⊂ absorb", delete: "✕ stub", keep: "○ keep", listen: "♪ listen" } as const;

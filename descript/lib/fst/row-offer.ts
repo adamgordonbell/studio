@@ -146,10 +146,11 @@ function silence(i: FindingRow): RowAction[] {
 }
 
 function filler(i: FindingRow, policy: RowPolicy): RowAction[] {
-  // An embedded filler clicks when cut, so it has no action; a silence needs the track-clock span.
-  const near = i.category === "near";
+  // An embedded filler clicks when cut: its one action is the mute, where there is quiet to make it between.
+  // A silence needs the track-clock span.
+  const near = i.category === "near", cuts = near || i.category === "free";
   if (
-    !(i.category === "free" || near) ||
+    !(cuts || i.quiet) ||
     i.spanClock !== "track" ||
     !i.speaker
   )
@@ -157,7 +158,7 @@ function filler(i: FindingRow, policy: RowPolicy): RowAction[] {
   const word = `“${i.text || "filler"}”`;
   const out: RowAction[] = [];
   // Someone talking over it: a cut would take their words too.
-  if (!i.otherTalking || policy.fillerUnderSpeech === "cut")
+  if (cuts && (!i.otherTalking || policy.fillerUnderSpeech === "cut"))
     out.push({
       kind: "remove-filler",
       label: `Remove ${word}${near ? " (near)" : ""}`,
@@ -168,7 +169,7 @@ function filler(i: FindingRow, policy: RowPolicy): RowAction[] {
   out.push({
     kind: "silence-filler",
     label: `Silence ${word}`,
-    title: `silence just the word on ${i.speaker}'s track — the pause stays (comp length unchanged)`,
+    title: `silence just the word on ${i.speaker}'s track — the pause stays (comp length unchanged)${i.noQuiet ? `. No quiet ${i.noQuiet === "both sides" ? "on either side" : i.noQuiet + " it"}: listen for a clipped edge` : ""}`,
   });
   return out;
 }

@@ -118,6 +118,8 @@ export interface FillerHit<C extends number = TrackT> {
   cutStart: C; // removable range start = run.start (the pre-gap belongs to the PREVIOUS word)
   cutEnd: C; // run.end + the run's TAIL (labels.ts: trailing silence to next onset − lead-in, capped)
   text: string;
+  /** the first and last word tile of the run, by index in its track's words */
+  tiles: readonly [first: number, last: number];
   startKind: string; // own-track neighbour-tile kind before the run (display)
   endKind: string; // own-track neighbour-tile kind after the run (display)
   startDb: number; // floor-margin at the run's leading boundary
@@ -347,6 +349,7 @@ export function detectFillers(tracks: TrackLabeling[], opts: FillerOpts = {}): F
           .slice(i, j + 1)
           .map((w) => w.w)
           .join(" "),
+        tiles: [i, j],
         startKind: a.startKind ?? "?",
         endKind: b.endKind ?? "?",
         startDb: Number.isFinite(dispStartDb) ? dispStartDb : 99,

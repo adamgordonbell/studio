@@ -33,6 +33,7 @@ import type { Turn, TurnSub } from "../turn-direction.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
 import type { SpreadPlan } from "../spread-edits.js";
 import type { OpLabel } from "./write-request.js";
+import type { QuietSpan } from "../filler-quiet.js";
 import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 import type { LaneWordState } from "./lane-words.js";
 import type { Silence } from "./track-silences.js";
@@ -196,6 +197,9 @@ interface FindingFields extends RowCommon {
   spanSeq?: [SeqT, SeqT] | null;
   seqStart?: RefT | null;
   seqEnd?: RefT | null;
+  /** tau-filler: free to mute, from the quiet before it to the quiet after it (track time); or the side with none */
+  quiet?: QuietSpan;
+  noQuiet?: "before" | "after" | "both sides";
   /** tau-filler: the clip's mediaRefId — the clock seqStart/seqEnd live on */
   refId?: string;
   runStart?: RefT | null;

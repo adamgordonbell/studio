@@ -40,6 +40,7 @@ function hit(c0: number, c1: number, text = "um", name = "adam"): FillerHit<RefT
     cutEnd,
     text,
     otherTalking: false,
+  tiles: [0, 0],
     startKind: "silence",
     endKind: "silence",
     startDb: 2,

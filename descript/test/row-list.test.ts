@@ -43,6 +43,7 @@ describe("the kind a row is filed under", () => {
     [um({ category: "near" }), "word-safe", "word-safe"],
     [um({ category: "near", text: "like" }), "tau-filler", "filler"],
     [um({ otherTalking: true }), "tau-filler", "filler"],
+    [um({ category: "embedded", quiet: { t0: 1, t1: 2 } }), "mute-only", "filler"],
     [row("tau-cut-sound", { redact: true, mutes: [{}] }), "redact", "redact"],
     [row("tau-cut-sound", { seamGap: 0.2 }), "closable", "cut-sound"],
     [row("tau-cut-sound"), "seam", "cut-sound"],

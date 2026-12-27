@@ -21,6 +21,7 @@ const GOOD: Record<EditBodyPath, [body: Record<string, unknown>, request: object
   "/edit/redact": [{ track: ADAM, s0: 1, s1: 2, clock: "seq" }, { kind: "edit", edit: { op: "redact", clock: "seq", track: ADAM, s0: 1, s1: 2 } }],
   "/edit/restore": [{ track: { by: "mediaRef", id: "m" }, s0: 1, s1: 2 }, { kind: "edit", edit: { op: "restore", track: { by: "mediaRef", id: "m" }, s0: 1, s1: 2 } }],
   "/edit/remove-pool": [{ comp: "c", pool: "auto", conf: "low" }, { kind: "remove-pool", comp: "c", pool: "auto", conf: "low" }],
+  "/edit/silence-fillers": [{ comp: "c", spans: [{ track: ADAM, s0: 1, s1: 2 }] }, { kind: "silence-fillers", spans: [{ track: ADAM, s0: 1, s1: 2 }] }],
   "/edit/spread": [{ first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 }, { kind: "spread", spread: { first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 } }],
   "/edit/delete-range": [{ kind: "comp", comp: "c", t0: 0, t1: 3 }, { kind: "delete-range", range: { comp: "c", t0: 0, t1: 3 } }],
   "/edit/revert": [{ id: "row" }, { kind: "revert", id: "row" }],
@@ -36,6 +37,11 @@ describe("reading a write's body", () => {
 
   it("a delete-range of a track silences that track", () => {
     expect(read("/edit/delete-range", { kind: "track", track: ADAM, s0: 1, s1: 2 })).toEqual({ kind: "silence-range", range: { track: ADAM, s0: 1, s1: 2 } });
+  });
+
+  it("an undo of several names them all; a list of silences with one that is none is refused whole", () => {
+    expect(read("/edit/revert", { id: "a", with: ["b", "c"] })).toEqual({ kind: "revert", id: "a", with: ["b", "c"] });
+    for (const spans of [[], "x", [{ track: ADAM, s0: 1, s1: 2 }, { track: ADAM, s0: 3, s1: NaN }], [{ s0: 1, s1: 2 }]]) expect(read("/edit/silence-fillers", { spans }), JSON.stringify(spans)).toEqual({ error: expect.any(String) as string });
   });
 
   it("a body that names nothing to edit is refused with what the route needs", () => {

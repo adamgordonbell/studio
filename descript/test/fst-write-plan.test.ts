@@ -50,7 +50,7 @@ const refusal = (r: WriteRequest, at: PlanInputs): NotPlanned => {
 function made(project: ResolvedProject, r: WriteRequest, log: ActionEntry[] = [], more: Partial<PlanInputs> = {}, findings?: { before: Issue[]; after: Issue[] }) {
   const plan = planned(r, inputs(project, log, more));
   const after = applyEdits(project, plan.edits, { share: true });
-  const write: RecordedWrite = { op: plan.op, at: AT, comp: COMP, pre: project, edits: plan.rowEdits, after, spread: plan.spread, reversed: plan.reversed, via: plan.via };
+  const write: RecordedWrite = { op: plan.op, at: AT, comp: COMP, pre: project, edits: plan.rowEdits, after, spread: plan.spread, reversed: plan.reversed, via: plan.via, rows: plan.rows };
   const rows = rowsForWrite(write, findings);
   return { plan, after, rows, log: [...log, ...rows] };
 }

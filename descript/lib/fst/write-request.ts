@@ -12,7 +12,7 @@
 
 import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 import type { SpreadSpec } from "../spread-edits.js";
-import type { CompRangeDeleteSpec, FstEdit, TrackRedactRangeSpec } from "./edits.js";
+import type { CompRangeDeleteSpec, FstEdit, TrackRedactRangeSpec, TrackRedactSpan } from "./edits.js";
 import type { ReversalKind } from "./resolved.js";
 import type { SilenceScope } from "./routes.js";
 
@@ -30,8 +30,10 @@ export type WriteRequest =
   | { kind: "delete-range"; range: CompRangeDeleteSpec }
   /** silence a sequence-time range on one track */
   | { kind: "silence-range"; range: TrackRedactRangeSpec }
-  /** reverse one action-log row, by entry id */
-  | { kind: "revert"; id: string }
+  /** silence many words, each on its speaker's own track, as one write; every one is a row of its own in History */
+  | { kind: "silence-fillers"; spans: TrackRedactSpan[] }
+  /** reverse one action-log row, by entry id; `with`: and these in the same write (track silences only) */
+  | { kind: "revert"; id: string; with?: string[] }
   /** every open sliver in one comp, each by its plan (absorb / delete / dismiss / leave) */
   | { kind: "resolve-slivers"; comp: string }
   /** one planned gap, named as its tau-silence row is, or every un-dismissed gap in the comp as one commit */
@@ -65,6 +67,7 @@ export function opLabel(r: WriteRequest): OpLabel {
     case "redo":
     case "delete-range":
     case "silence-range":
+    case "silence-fillers":
     case "revert":
     case "resolve-slivers":
     case "trim-silence":

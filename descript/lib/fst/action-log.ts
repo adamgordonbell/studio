@@ -916,7 +916,7 @@ function narrowLane(lane: AppliedLane, f: FindingSpans): AppliedLane | null {
 }
 
 /** The lane with only these of its bands, and what it keeps for each of them; null for none. */
-function withBands(lane: AppliedLane, bands: readonly Band[]): AppliedLane | null {
+export function withBands(lane: AppliedLane, bands: readonly Band[]): AppliedLane | null {
   if (bands.length === 0) return null;
   if (bands.length === lane.bands.length) return lane;
   const keep = new Set<Band>(bands);

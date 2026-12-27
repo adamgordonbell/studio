@@ -19,7 +19,8 @@ import type { AppliedLane } from "./action-log.js";
 import { begin } from "../store/txn.js";
 import { computeRevert } from "./revert.js";
 import { reversingRow } from "./recorded-row.js";
-import type { ActionEntry } from "./resolved.js";
+import { reversalOf, type ActionEntry } from "./resolved.js";
+import type { Edit } from "../store/types.js";
 import { joinsOf } from "./rejoin.js";
 import { joinOptions } from "./editor-revert.js";
 
@@ -38,8 +39,18 @@ export interface UndoRowsOptions {
   log: ActionEntry[];
 }
 
+/** A row that silenced a track and did nothing else: any number of these are undone as one batch. */
+export function onlySilenced(row: ActionEntry): boolean {
+  const r = reversalOf(row);
+  return r.by === "lanes" && r.lanes.every((l) => l.track !== undefined && l.kind === "silence");
+}
+
 export interface UndoRowsResult {
-  project: ResolvedProject;
+  /** worked out when it is first read */
+  readonly project: ResolvedProject;
+  /** The undo as one list of edits on `start`, and those less the joins (what a row is made from); absent where it took
+   *  several batches: rows of which each is `onlySilenced` never do. */
+  batch?: { edits: Edit[]; rowEdits: Edit[] };
   /** each undone row, with the reverting row to record for it */
   done: { row: ActionEntry; entry: ActionEntry }[];
   refused: { row: ActionEntry; why: string }[];
@@ -52,11 +63,12 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
   const refused: UndoRowsResult["refused"] = [];
   const at = opts.at ?? new Date().toISOString();
   const join = joinOptions(opts.log, chosen);
-  let batch = begin(start);
+  let batch = begin(start), one = true;
   /** the silences the batch has undone, whose clips are still in pieces */
   let undone: AppliedLane[] = [];
   /** The project with the batch done: joined first, so the rebuild sees the tracks as they were laid out. */
-  const settled = () => batch.run(undone.length > 0 ? joinsOf(batch.sketch, undone, join) : []).commit({ share: true }); // shared: a run is hundreds of rows, and a clone each was most of the undo
+  const joined = () => batch.run(undone.length > 0 ? joinsOf(batch.sketch, undone, join) : []);
+  const settled = () => joined().commit({ share: true }); // shared: a run is hundreds of rows, and a clone each was most of the undo
   for (const row of [...chosen].reverse()) {
     if (!row.id || !opts.live.has(row.id)) {
       refused.push({ row, why: row.id ? "already undone" : "recorded before rows had ids" });
@@ -89,13 +101,21 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
         const alone = begin(settled()).run(plan.edits);
         batch = begin(alone.run(lanes.length > 0 ? joinsOf(alone.sketch, lanes, join) : []).commit({ share: true }));
         undone = [];
+        one = false;
       }
     } catch (e) {
       refused.push({ row, why: `could not be applied: ${(e as Error).message}` });
       continue;
     }
     // the reverting row, shaped as FST writes it, so History shows the pair and can redo it
-    done.push({ row, entry: reversingRow(row, { pre, edits: plan.edits, after: batch.sketch }, { at, comp: row.comp }) });
+    done.push({ row, entry: reversingRow(row, { pre, edits: plan.edits, after: batch.sketch }, { at, comp: row.comp, sequence: start.scope?.sequenceRefIds }) });
   }
-  return { project: settled(), done, refused };
+  let project: ResolvedProject | undefined;
+  return {
+    get project() {
+      return (project ??= settled());
+    },
+    ...(one ? { batch: { edits: joined().edits, rowEdits: batch.edits } } : {}),
+    done, refused,
+  };
 }

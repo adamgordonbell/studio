@@ -49,7 +49,7 @@ export interface StageCommit {
 /** Passes on the sequence. When one of these changes a composition at all, it is only to
  *  carry its anchors along: a rebuild keeps what they did. */
 const KEPT = [
-  "silence-fillers", // gone from the commands; the commits it made are still in episodes' logs
+  "silence-fillers", // the command that was; the commits it made are still in episodes' logs
   "spread-crosstalk", "spread-tight-seam", "remove-continuers", "redact-bleeds", "apply-effects",
   "replace-sequence-transcript", "carry-transcript", "repair-timings", "restore-alignment", "rename-voices",
   // `lint --fix` adds it beside lint-fix when a fix re-merged stored sequence text (lib/fst/fix-ops.ts)
@@ -63,7 +63,7 @@ const KEPT = [
   "reset-sequence-words", "reset-sequence-breaks", "return-gate", "fst:return-gate",
   // audio ↔ video: stamps dimensions and picture layers, changes no clip; build fills the layers itself
   "set-video",
-  "fst:spread", "fst:redact", "fst:silence-range", "revert:sequence",
+  "fst:spread", "fst:redact", "fst:silence-range", "fst:silence-fillers", "revert:sequence",
   // `apply` writes the draft onto the composition: afterwards the draft holds everything the
   // composition plays, so a rebuild from the draft loses nothing the apply did. (What was
   // done by hand BEFORE it still blocks, by its own commit.)

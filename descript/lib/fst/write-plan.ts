@@ -19,14 +19,15 @@ import { computeSpreadEdits, type SpreadPlan } from "../spread-edits.js";
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
 import type { LabelsByRef } from "../label-lift.js";
-import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactRangeEdits } from "./edits.js";
+import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits } from "./edits.js";
 import { dismissalsOf, ignoredIn, type IgnoreEntry } from "./ignores.js";
-import { newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, type ActionEntry } from "./resolved.js";
+import { liveActions, newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, type ActionEntry } from "./resolved.js";
 import { editorRevertPlanOf } from "./revert-memo.js";
 import type { LastWrite } from "./routes.js";
 import { plannedGapOf } from "./silence-row.js";
 import { SPED_WHY } from "./sped-clips.js";
 import { editsSpedClip } from "./sped-writes.js";
+import { onlySilenced, undoRows } from "./undo-rows.js";
 import { opLabel, type OpLabel, type WriteRequest } from "./write-request.js";
 
 /** What takes a while to work out and only some writes read. */
@@ -48,7 +49,7 @@ export interface PlanInputs extends SlowInputs {
 }
 
 /** What the write did, in numbers, for the reader (`LastWrite`). */
-export type WriteStats = Pick<LastWrite, "removed" | "seconds" | "spread" | "slivers" | "silence" | "mended">;
+export type WriteStats = Pick<LastWrite, "removed" | "seconds" | "spread" | "slivers" | "silence" | "mended" | "fillers" | "notUndone">;
 
 export interface WritePlan {
   op: OpLabel;
@@ -61,6 +62,8 @@ export interface WritePlan {
   /** the row this write reverses, and by which key */
   reversed?: ActionEntry;
   via?: "undo" | "redo";
+  /** the rows of an undo of several, one for each it undid */
+  rows?: ActionEntry[];
   spread?: SpreadPlan;
   /** it mends what the project had, or takes such a mend back: the project's own damage does not stop it, and
    *  nothing is mended with it */
@@ -114,6 +117,7 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
       return r.kind === "undo" && !project.scope ? { op, snapshot: true } : sweep([], {});
     }
     case "revert": {
+      if (r.with) return severalUndone([r.id, ...r.with], rowsInScope(at.log(), project.scope), project, op);
       const all = at.log();
       const log = rowsInScope(all, project.scope);
       const target = log.find((x) => x.id === r.id);
@@ -141,6 +145,12 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
       return plan(buildCompRangeDeleteEdits(project, r.range));
     case "silence-range":
       return plan(buildTrackRedactRangeEdits(project, r.range).edits);
+    case "silence-fillers": {
+      const { edits, skipped } = buildTrackRedactBatchEdits(project, r.spans);
+      if (skipped.length === r.spans.length) throw new NotPlanned(`silence-fillers: ${skipped[0].reason}`, op);
+      const left = new Map(skipped.map((s) => [s.spec, s.reason]));
+      return plan(edits, { fillers: r.spans.map((s) => { const why = left.get(s); return why === undefined ? {} : { left: why }; }) });
+    }
     case "resolve-slivers": {
       const { edits, stats, keeps } = computeResolveSliverEdits(project, {
         compositionName: r.comp,
@@ -173,6 +183,19 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
     case "edit":
       return plan(buildFstEdits(project, r.edit));
   }
+}
+
+/** Several silences given back as one write, each with a row of its own. One that cannot be is left, and said. */
+function severalUndone(ids: readonly string[], log: ActionEntry[], project: ResolvedProject, op: OpLabel): WritePlan {
+  const asked = new Set(ids), rows = log.filter((e) => e.id && asked.has(e.id));
+  const u = undoRows(project, rows, { live: new Set(liveActions(log).map((e) => e.id)), log, refuse: (e) => (onlySilenced(e) ? null : "it is no silence on a track: undo it by itself") });
+  // the rows of one silence go together: the undo of the first took the others with it
+  const live = new Set(liveActions([...log, ...u.done.map((d) => d.entry)]).map((e) => e.id));
+  const why = new Map(u.refused.map((x) => [x.row.id, x.why]));
+  const notUndone = [...asked].filter((id) => live.has(id) || !rows.some((e) => e.id === id)).map((id) => ({ id, why: why.get(id) ?? "it is not in the log of this sequence" }));
+  if (u.done.length === 0 || !u.batch) throw new NotPlanned(`revert: ${u.refused[0]?.why ?? "no such row"}`, op);
+  const target = u.done[0].row;
+  return { op: `revert:${target.op}`, did: true, ...u.batch, stats: notUndone.length ? { notUndone } : {}, reversed: target, rows: u.done.map((d) => d.entry), dismiss: [] };
 }
 
 /** The plan that reverses `target`. One that cannot be reversed is refused with the row it was, and never

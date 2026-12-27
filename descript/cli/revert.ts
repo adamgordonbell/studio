@@ -91,7 +91,7 @@ import { MIN_SELECTOR_LEN, resolveProjectId } from "./shared.js";
 import { parseProjectId } from "../lib/descript-api.js";
 import { compsOf, liveActions, readResolved, resolvedDir, type ActionEntry } from "../lib/fst/resolved.js";
 import { rowLines, runLines, runsOf, selfChecks, unitsToUndo } from "../lib/fst/runs.js";
-import { undoRows } from "../lib/fst/undo-rows.js";
+import { onlySilenced, undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { cname, selectComposition } from "../lib/pick-comp.js";
 import { revertGuards } from "../lib/fst/revert-since.js";
@@ -108,8 +108,8 @@ function runRef(typed: string): void {
 
 type OpenFlags = { rows?: string; row?: string; op?: string; run?: string; since?: string; apply?: string } & ReceiptFlags;
 
-/** `--open`: the undo the editor's History makes, row by row, newest first, each planned by the server
- *  on the document as the one before it left it. */
+/** `--open`: the undo the editor's History makes, newest first, each row planned by the server on the document as
+ *  the one before it left it. Silences are one write between them, any other rows one each. */
 async function revertOpen(project: string | undefined, typed: string | undefined, options: OpenFlags): Promise<void> {
   const { projectId, shown } = await onProject("revert", { project: project && (await loadedAs(project)) }, { comp: false, argv: process.argv.slice(2).filter((w) => w !== typed) });
   const log = readResolved(projectId);
@@ -130,6 +130,21 @@ async function revertOpen(project: string | undefined, typed: string | undefined
   await acting((await compClips(rows.find((e) => e.comp)?.comp ?? shown ?? "")).comp, options, async () => {
     let done = 0;
     const notDone: string[] = [];
+    const all = rows.filter((e) => e.id && live.has(e.id)), [first, ...others] = all.map((e) => e.id ?? "");
+    // silences of a track are given back in one write, however many; whatever is left goes row by row, which says why
+    if (others.length > 0 && all.every(onlySilenced)) {
+      const last = await make("revert", { id: first, with: others }, "the undo").catch((err: unknown) => { if (!(err instanceof Refused)) throw err; });
+      if (last) {
+        const why = new Map((last.notUndone ?? []).map((x) => [x.id, x.why]));
+        for (const e of rows) {
+          const not = why.get(e.id ?? "") ?? (live.has(e.id) ? undefined : "already undone");
+          if (not) notDone.push(`row ${e.id?.slice(0, 10) ?? e.op}: ${not}`);
+          else done++;
+          console.log(`${not ? "NOT undone" : "undone"}: ${rowLines([e], live)[0]}${not ? `: ${not}` : ""}`);
+        }
+        return { done, notDone };
+      }
+    }
     const applied = (id: string | undefined) => liveActions(readResolved(projectId)).some((e) => e.id === id);
     for (const e of rows) {
       // the rows of one write go together: the undo of the first took this one with it

@@ -127,6 +127,11 @@ export interface LastWrite {
   slivers?: { absorbed: number; deleted: number; kept: number; listen: number };
   /** trim-silence outcome: gaps cut + output seconds removed. */
   silence?: { applied: number; saved: number };
+  /** silence-fillers outcome, one for each span asked for and in that order: why it was left as it is, or, once the
+   *  rows are written, the History row that takes it back (two spans that touch are one silence, and share theirs). */
+  fillers?: { left?: string; row?: string }[];
+  /** a revert of several rows: those that could not be undone, and why */
+  notUndone?: { id: string; why: string }[];
 }
 
 /** The server's "code on disk changed" state. */
@@ -197,10 +202,11 @@ interface FindingFields extends RowCommon {
   spanSeq?: [SeqT, SeqT] | null;
   seqStart?: RefT | null;
   seqEnd?: RefT | null;
-  /** tau-filler: free to mute, from the quiet before it to the quiet after it (track time); or the side with none */
+  /** tau-filler: where a mute of it runs, from the quiet before it to the quiet after it or the dip before the next word
+   *  (track time); and the side with no quiet. May it go with others: lib/filler-quiet.ts `whyNotTogether` */
   quiet?: QuietSpan;
   noQuiet?: "before" | "after" | "both sides";
-  /** tau-filler: the side where that quiet is too brief to call the filler free */
+  /** tau-filler: the side where that quiet is too brief to call it one */
   shortQuiet?: "before" | "after" | "both sides";
   /** tau-filler: the clip's mediaRefId — the clock seqStart/seqEnd live on */
   refId?: string;
@@ -482,6 +488,11 @@ export interface RemovePoolBody extends CompEdit {
   conf: PoolBand;
 }
 
+/** Many words silenced at once, each on its speaker's own track and in that track's time. */
+export interface SilenceFillersBody extends EditCommon {
+  spans: { track: TrackTarget; s0: number; s1: number }[];
+}
+
 export interface SpreadBody extends EditCommon {
   first: string;
   second: string;
@@ -514,6 +525,8 @@ export type DeleteRangeBody = DeleteRangeCompBody | DeleteRangeTrackBody;
 export interface RevertBody extends EditCommon {
   /** an action-log entry id */
   id: string;
+  /** more of them, to undo in the same write: track silences only */
+  with?: string[];
 }
 
 /** Which planned gaps of a composition a trim-silence takes: every un-dismissed one, or one by the
@@ -725,6 +738,7 @@ export interface Routes {
   "/edit/redact": Write<RedactBody>;
   "/edit/restore": Write<RestoreBody>;
   "/edit/remove-pool": Write<RemovePoolBody>;
+  "/edit/silence-fillers": Write<SilenceFillersBody>;
   "/edit/spread": Write<SpreadBody>;
   "/edit/delete-range": Write<DeleteRangeBody>;
   "/edit/revert": Write<RevertBody>;

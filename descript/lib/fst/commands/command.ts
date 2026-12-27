@@ -67,6 +67,7 @@ export const COMMAND_OF = {
   "remove-taus": { why: "it names clips only by id" },
   absorb: { why: "it is two edits that must both be made or neither" },
   "remove-pool": { why: "which fillers it takes is worked out when it is made: the list would have to be fixed at the click" },
+  "silence-fillers": { why: "it silences many places on several tracks in one write, and a silence is one track's" },
   spread: { why: "how much silence goes in where is worked out from the labels when it is made" },
   "resolve-slivers": { why: "which slivers it takes is worked out when it is made" },
   "trim-silence": { why: "which gaps it shortens is worked out from the sound when it is made" },

@@ -21,6 +21,7 @@ const CHANGES: Record<WriteName, "comp" | "track"> = {
   redact: "track",
   restore: "track",
   "silence-range": "track",
+  "silence-fillers": "track",
   spread: "track",
   // a reversal can be of either
   undo: "track",

@@ -26,7 +26,7 @@ import type { EditAvail, LastWrite } from "../../lib/fst/routes.js";
 import { describeSelfCheck, selfCheckRun } from "../../lib/fst/run-check.js";
 import { WriteChain } from "../../lib/fst/write-chain.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type SlowInputs, type WritePlan } from "../../lib/fst/write-plan.js";
-import { rowsForWrite, type RecordedWrite } from "../../lib/fst/write-record.js";
+import { rowsForWrite, rowsOfSpans, type RecordedWrite } from "../../lib/fst/write-record.js";
 import type { Issue } from "../../lib/lint/types.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/fst/write-request.js";
 import { applyEdits } from "../../lib/store/apply-edits.js";
@@ -419,6 +419,10 @@ export class WritePipeline {
         const last = this.outcomes.get(rev.ticket)?.last;
         if (last?.ok) {
           if (run) last.run = run;
+          if (w.request.kind === "silence-fillers" && last.fillers) {
+            const ids = rowsOfSpans(write.pre, w.request.spans, rows);
+            last.fillers = last.fillers.map((f, i) => (f.left === undefined ? { row: ids[i] } : f));
+          }
           const noUndo = write.reversed ? UNDONE : noWayBack(rows);
           const did = didOf({ ...write, edits });
           last.receipt = { did: { ...did, also: [...did.also, ...(write.mended ?? [])] }, left: notHeld(edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: reversedBy(rows[0]) }), ...(noUndo ? { noUndo } : {}) };
@@ -586,4 +590,5 @@ const recorded = (p: WritePlan, w: Pick<RecordedWrite, "pre" | "after" | "comp">
   spread: p.spread,
   reversed: p.reversed,
   via: p.via,
+  rows: p.rows,
 });

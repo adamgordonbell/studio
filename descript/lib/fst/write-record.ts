@@ -9,14 +9,18 @@ import { findingText } from "../lint/finding-time.js";
 import { compositionOf } from "../lint/subject.js";
 import type { Issue } from "../lint/types.js";
 import { cname } from "../pick-comp.js";
+import { resolveTrack, trackSpeakerName } from "../address.js";
+import { plus } from "../clock-types.js";
+import { asTrackName } from "../id-types.js";
+import type { TrackRedactSpan } from "./edits.js";
 import type { SpreadPlan } from "../spread-edits.js";
 import { partsBetween } from "../store/swap-parts.js";
 import type { ResolvedProject } from "../types.js";
-import { lanesForFinding, lanesLeft, type AppliedLane } from "./action-log.js";
+import { lanesForFinding, lanesLeft, withBands, type AppliedLane } from "./action-log.js";
 import { delta, knownIssue } from "./delta.js";
 import { findingIdOf } from "./finding-id.js";
 import { recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
-import { attributableLanes, buildActionRow, dedupeFindings, type ActionEntry, type ResolvedEntry, type Reversal } from "./resolved.js";
+import { attributableLanes, buildActionRow, dedupeFindings, newActionId, type ActionEntry, type ResolvedEntry, type Reversal } from "./resolved.js";
 import type { OpLabel } from "./write-request.js";
 
 export interface RecordedWrite extends AppliedWrite {
@@ -28,6 +32,8 @@ export interface RecordedWrite extends AppliedWrite {
   spread?: SpreadPlan;
   /** the row this write reversed, and by which key */
   reversed?: ActionEntry;
+  /** the rows an undo of several made for itself, one for each it reversed */
+  rows?: ActionEntry[];
   via?: "undo" | "redo";
   /** what was mended with it; it is then taken back by its parts (lib/store/swap-parts.ts), as a repair is */
   mended?: string[];
@@ -43,12 +49,27 @@ export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Iss
   const { mended } = w;
   const sequence = w.pre.scope?.sequenceRefIds;
   const whole: Reversal | undefined = mended && { by: "edits", edits: [{ type: "swapParts", parts: partsBetween(w.after.doc, w.pre.doc) }] };
+  if (w.rows) return w.rows.map((r) => (mended ? { ...r, mended } : r));
   if (w.reversed) return [reversingRow(w.reversed, w, { at, comp, sequence, via: w.via, by: whole, mended })];
   const { lanes, by } = recordOfWrite(op, w, whole ?? (w.spread && { by: "spread", plan: spreadRecordOf(w.spread, w.after) }));
   const resolved = findings ? resolvedRows(findings.before, findings.after, { pre: w.pre, op, at, lanes, comp, sequence, by, mended }) : [];
   const rest = by || resolved.length === 0 ? lanes : lanesLeft(lanes, resolved.map(attributableLanes));
-  if (resolved.length > 0 && (by || rest.length === 0)) return resolved;
-  return [...resolved, buildActionRow({ op, at, lanes: rest, comp: rest.find((l) => l.comp)?.comp ?? comp, sequence, by, mended }, null)];
+  const rows: ActionEntry[] = resolved.length > 0 && (by || rest.length === 0) ? resolved : [...resolved, buildActionRow({ op, at, lanes: rest, comp: rest.find((l) => l.comp)?.comp ?? comp, sequence, by, mended }, null)];
+  return op === "silence-fillers" && !by ? rows.flatMap(eachSilence) : rows;
+}
+
+/** A row for each silence of one that has several, so that each word can be given back without the others. */
+function eachSilence(row: ActionEntry): ActionEntry[] {
+  const each = (attributableLanes(row) ?? []).flatMap((l) => l.bands.flatMap((b) => withBands(l, [b]) ?? []));
+  return each.length < 2 ? [row] : each.map((applied) => ({ ...row, id: newActionId(), applied: [applied] }));
+}
+
+/** For each stretch of a track asked to be silenced, the row that gives it back. */
+export function rowsOfSpans(project: ResolvedProject, spans: readonly TrackRedactSpan[], rows: readonly ActionEntry[]): (string | undefined)[] {
+  return spans.map(({ track, s0, s1 }) => {
+    const t = resolveTrack(project, track), name = "reason" in t ? undefined : (trackSpeakerName(project, t) ?? asTrackName(t.mediaRef.id)), mid = plus(s0, (s1 - s0) / 2);
+    return rows.find((r) => (attributableLanes(r) ?? []).some((l) => l.track !== undefined && l.track === name && l.bands.some(([a, b]) => a <= mid && mid <= b)))?.id;
+  });
 }
 
 /** The findings that are gone, each with the part of the write that is its own. Matched by identity (raw

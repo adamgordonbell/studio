@@ -697,6 +697,9 @@ export function buildTrackRemoveSilenceEdit(
   return { reason: `remove-silence: no spacer at sequence point ${spec.atSeq.toFixed(2)}s — use undo` };
 }
 
+/** A stretch of one track to silence, on that track's own clock. */
+export interface TrackRedactSpan { track: TrackTarget; s0: TrackT; s1: TrackT }
+
 /** Batched track-redact: silence MANY source spans in one Edit[] with a single
  *  `rebuildSequenceAlignment` per affected sequence. The sequential path
  *  (`buildTrackRedactEdit` per span) re-runs the full apply pipeline — including
@@ -707,9 +710,9 @@ export function buildTrackRemoveSilenceEdit(
  *  returned in `skipped`, not thrown — the batch caller reports them. */
 export function buildTrackRedactBatchEdits(
   project: ResolvedProject,
-  specs: { track: TrackTarget; s0: TrackT; s1: TrackT }[],
-): { edits: Edit[]; applied: number; skipped: { spec: (typeof specs)[number]; reason: string }[] } {
-  const skipped: { spec: (typeof specs)[number]; reason: string }[] = [];
+  specs: readonly TrackRedactSpan[],
+): { edits: Edit[]; applied: number; skipped: { spec: TrackRedactSpan; reason: string }[] } {
+  const skipped: { spec: TrackRedactSpan; reason: string }[] = [];
   // spans grouped by track, then by the covering audio tau
   const byTau = new Map<string, { tau: AudioTau<TrackTau>; taus: TrackTau[]; spans: { s0: TrackT; s1: TrackT }[] }>();
   const touchedTracks = new Set<string>();

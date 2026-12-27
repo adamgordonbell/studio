@@ -74,6 +74,7 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     "/edit/redact": write("/edit/redact"),
     "/edit/restore": write("/edit/restore"),
     "/edit/remove-pool": write("/edit/remove-pool"),
+    "/edit/silence-fillers": write("/edit/silence-fillers"),
     "/edit/spread": write("/edit/spread"),
     "/edit/delete-range": write("/edit/delete-range"),
     "/edit/revert": write("/edit/revert"),

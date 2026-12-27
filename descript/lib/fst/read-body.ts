@@ -37,6 +37,7 @@ import type {
   RemoveTausBody,
   RestoreBody,
   RevertBody,
+  SilenceFillersBody,
   SpreadBody,
   TrimBody,
   TrimSilenceBody,
@@ -218,6 +219,19 @@ const readRemovePool = (b: Raw<RemovePoolBody>): WriteRequest | Refusal => {
   return { kind: "remove-pool", comp, pool, conf };
 };
 
+/** /edit/silence-fillers: each span names its track and is on that track's own clock. */
+const readSilenceFillers = (b: Raw<SilenceFillersBody>): WriteRequest | Refusal => {
+  const list: unknown[] = Array.isArray(b.spans) ? b.spans : [];
+  const spans = list.flatMap((x) => {
+    const { track, s0, s1 } = (typeof x === "object" && x !== null ? x : {}) as Raw<SilenceFillersBody["spans"][number]>;
+    const on = readTrack(track), at = span(s0, s1, asTrack);
+    return on && at && at[1] > at[0] ? [{ track: on, s0: at[0], s1: at[1] }] : [];
+  });
+  // one left out would be reported as done
+  if (spans.length === 0 || spans.length < list.length) return { error: "silence-fillers needs {spans: [{track, s0, s1}, …]}, each track by name or mediaRef" };
+  return { kind: "silence-fillers", spans };
+};
+
 const readSpread = (b: Raw<SpreadBody>): WriteRequest | Refusal => {
   const first = text(b.first);
   const second = text(b.second);
@@ -260,8 +274,9 @@ const readDeleteRange = (b: Raw<DeleteRangeBody>): WriteRequest | Refusal => {
 };
 
 const readRevert = (b: Raw<RevertBody>): WriteRequest | Refusal => {
-  const id = str(b.id) ?? "";
-  return id ? { kind: "revert", id } : { error: "revert needs {id} (an action-log entry id)" };
+  const id = str(b.id) ?? "", more = b.with === undefined ? undefined : idList(b.with);
+  if (!id || (b.with !== undefined && !more)) return { error: "revert needs {id} (an action-log entry id), and `with` to be more of them when given" };
+  return { kind: "revert", id, ...(more ? { with: more } : {}) };
 };
 
 /** /edit/trim-silence: one row's gap, or every gap of the comp; the body says which. */
@@ -291,6 +306,7 @@ export const EDIT_READERS: Record<
   "/edit/redact": readRedact,
   "/edit/restore": readRestore,
   "/edit/remove-pool": readRemovePool,
+  "/edit/silence-fillers": readSilenceFillers,
   "/edit/spread": readSpread,
   "/edit/delete-range": readDeleteRange,
   "/edit/revert": readRevert,

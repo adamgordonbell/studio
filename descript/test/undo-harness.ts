@@ -117,7 +117,7 @@ export const WRITES = {
   "redact a batch": (p, rnd) => {
     const n = 2 + Math.floor(rnd() * 13);
     const specs = Array.from({ length: n }, () => trackSpan(pick(rnd, p.tracks), rnd)).filter((s) => s !== null);
-    return buildTrackRedactBatchEdits(p, specs as Parameters<typeof buildTrackRedactBatchEdits>[1]).edits;
+    return buildTrackRedactBatchEdits(p, specs as unknown as Parameters<typeof buildTrackRedactBatchEdits>[1]).edits;
   },
   // across clips, silences and all
   "silence a range": onTrack((p, track, rnd) => {

@@ -19,7 +19,7 @@ import { flagAs, numFlag } from "./flags.js";
 // about and every downstream lint has fewer rows that are really the same place twice.
 // slivers before merge, because absorbing removes a clip and can leave the two survivors
 // contiguous — merge then collapses them. The reverse order leaves that pair uncollapsed.
-export const PIPELINE_ORDER = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence", "reset-sequence-words", "reset-sequence-breaks", "adopt-rollup"] as const;
+export const PIPELINE_ORDER = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "redact-bleeds", "apply-effects", "silence", "reset-sequence-words", "reset-sequence-breaks", "adopt-rollup"] as const;
 
 export type OperationName = (typeof PIPELINE_ORDER)[number];
 
@@ -90,7 +90,6 @@ export interface OpOptions extends Record<OperationName, object> {
   "spread-tight-seam": object;
   "remove-continuers": object;
   "remove-fillers": InComposition & { pool?: FillerPool };
-  "silence-fillers": InComposition & { pool?: FillerPool };
   "redact-bleeds": InComposition;
   "apply-effects": object;
   /** `speed`: 0 is a trim. */
@@ -116,7 +115,6 @@ const READ_OPTIONS: { [K in OperationName]: (o: OptionTexts) => OpOptions[K] } =
   "spread-tight-seam": () => ({}),
   "remove-continuers": () => ({}),
   "remove-fillers": filling,
-  "silence-fillers": filling,
   "redact-bleeds": inComposition,
   "apply-effects": () => ({}),
   "silence": (o) => ({ ...inComposition(o), speed: speedFlag(o) }),

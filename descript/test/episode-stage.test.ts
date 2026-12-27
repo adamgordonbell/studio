@@ -34,6 +34,9 @@ describe("compositionStage: read from the commit log", () => {
     const s = compositionStage(log(build("a"), c(["silence"], { on: ["a"] }), c(["spread-crosstalk"]), c(["fst:spread"], { on: ["a"] }), c(["silence", "remove-fillers"], { on: ["a"] })), "a");
     expect(s).toMatchObject({ state: "rebuildable", rerun: ["silence", "remove-fillers"] });
   });
+  it("a mute of fillers is on the sequence, so a rebuild keeps it: made from the rows, or by a command there no longer is", () => {
+    expect(compositionStage(log(build("a"), c(["fst:redact"], { on: ["a"] }), c(["silence-fillers"], { on: ["a"] })), "a")).toMatchObject({ state: "rebuildable", rerun: [] });
+  });
   it("a hand edit after the build freezes it and is named", () => {
     const s = compositionStage(log(build("a"), c(["silence"], { on: ["a"] }), c(["fst:trim"], { on: ["a"] }), c(["edit-comp"], { on: ["a"] })), "a");
     expect(s.state === "frozen" && s.blocking.map((b) => b.what)).toEqual(["an FST edit (trim)", "`edit-comp`"]);

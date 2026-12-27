@@ -80,7 +80,7 @@ describe("plannedOp: the options of one op, read once", () => {
 
 it("the ops that change one composition's clips, and so refuse to guess which", () => {
   expect(PIPELINE_ORDER.filter((op) => OPERATIONS[op].oneComposition)).toEqual([
-    "apply-strikes", "resolve-slivers", "merge-contiguous", "remove-fillers", "silence-fillers", "redact-bleeds", "silence",
+    "apply-strikes", "resolve-slivers", "merge-contiguous", "remove-fillers", "redact-bleeds", "silence",
   ]);
 });
 
@@ -105,7 +105,6 @@ const SAMPLES: { [K in OperationName]: OpStats[K][] } = {
   "spread-tight-seam": [spread],
   "remove-continuers": [{ trackCount: 2, hasCombined: true, continuerCount: 16, transcribedCount: 15, untranscribedCount: 1, totalDuration: 4, bySpeaker: { don: { count: 16, duration: 4, samples: [{ time: "0:01", timeRaw: "1.0s", text: "mm" }] } } as never, seqEdits: 1, compEdits: 2, turnSkipped: [{ time: "0:03", speaker: "don", text: "yeah so" }] }],
   "remove-fillers": [{ compositionName: "c", totalTaus: 9, detected: { free: 3, near: 2, embedded: 1 }, pool: "auto", hesitationFree: 3, underOther: 1, ignored: 1, lowConfSkipped: 1, covered: 2, tausEdited: 2, timeSaved: 0.8, bySpeaker: { don: { count: 2, seconds: 0.8 } }, sample: [{ time: "0:01.0", text: "um", speaker: "don" }] }],
-  "silence-fillers": [{ compositionName: "c", underOther: 2, lowConfSkipped: 1, ignored: 1, covered: 2, applied: 1, bySpeaker: { don: { count: 1, seconds: 0.3 } }, skipped: [{ time: "0:02.0", speaker: "don", text: "uh", reason: "already silent" }], sample: [{ time: "0:01.0", speaker: "don", text: "um" }] } as OpStats["silence-fillers"]],
   "redact-bleeds": [{ compositionName: "c", findings: { mute: 3, listenFirst: 1 }, ignored: 1, targets: 2, byWhat: { word: 1, noise: 1 }, applied: 1, skipped: [{ spec: { speaker: "don", s0: 1, s1: 1.5 } as never, reason: "gone" }], bySpeaker: { don: { count: 1, seconds: 0.25 } }, sample: [{ time: "0:01.0", speaker: "don", span: "1.0-1.5" }] }],
   "apply-effects": [{ scenesModified: 2, scenesSkipped: 1, effectsAdded: 4 }],
   "silence": [{ totalTimeSaved: 3 } as OpStats["silence"]],

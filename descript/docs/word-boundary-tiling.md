@@ -35,7 +35,7 @@ In TypeScript a labeling is a `Tiling` (`lib/tiling.ts`). `lift` puts it on the 
 |---|---|
 | `build` ([snap-cut-points.md](snap-cut-points.md)) | where each cut starts from, and how much pause goes with the clip |
 | spreads (`lib/spread-edits.ts`) | the edge of the phrase to move |
-| fillers: `tau-filler`, `remove-fillers`, `silence-fillers` ([filler-removal.md](filler-removal.md)) | which are fillers, which are safe to cut in a batch, how much is cut |
+| fillers: `tau-filler`, `remove-fillers`, `problems resolve --mute` ([filler-removal.md](filler-removal.md)) | which are fillers, which are safe to cut in a batch, how much is cut; how far a mute may reach (its quiet is measured from the sound, not read from `startDb`) |
 | slivers (`lib/fst/absorb.ts`, `lib/pause-piece.ts`) | whether a scrap between clips is a pause |
 | `descript edge`, `mute`, `cut` by word (`lib/edit-points.ts`) | the times offered |
 | `tau-cut-sound` | nothing: the level decides, and labels only say which word was cut |

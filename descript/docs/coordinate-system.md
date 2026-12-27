@@ -298,7 +298,7 @@ Converts composition taus into speaker-labeled segments for export:
 
 ### Remove continuers
 
-Edits at the track level, like the spreads, `silence-fillers` and `redact-bleeds`. Detection uses `TrackWord {startTime, endTime, text}` mapped from `track.formattedWords` at the bridge (`remove-continuers-edits.ts`). The detection logic (`groupIntoUtterances`, `getFloorHolderByEnergy`, energy burst detection) operates on the narrow structural type, decoupled from both `AlignmentWord` and `FormattedWord`.
+Edits at the track level, like the spreads, `redact-bleeds` and the mute of a filler. Detection uses `TrackWord {startTime, endTime, text}` mapped from `track.formattedWords` at the bridge (`remove-continuers-edits.ts`). The detection logic (`groupIntoUtterances`, `getFloorHolderByEnergy`, energy burst detection) operates on the narrow structural type, decoupled from both `AlignmentWord` and `FormattedWord`.
 
 ### Clean transcript (diffStrikethrough)
 

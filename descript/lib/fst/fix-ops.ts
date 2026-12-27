@@ -166,18 +166,6 @@ export const FIX_OPS: readonly FixOp[] = [
     note: "cuts composition clips; the undo restores each span and joins the pieces into the clip its row recorded (lib/fst/rejoin.ts, rejoinCompEdits): ids, spans, durations to the bit, text, gain, effects, markers. Driven through its own builder (computeRemoveFillerEdits) and the batch cut builder",
   },
   {
-    name: "silence-fillers",
-    source: "edit",
-    writes: ["track-clips", "track-text", "sequence"],
-    rebuild: "partial",
-    history: "rows",
-    undoExact: "unproven",
-    proof: EXACT_TESTS,
-    auto: false,
-    shiftsTime: false,
-    note: "a track silence through buildTrackRedactBatchEdits. Exact undo is now tested (EXACT_TESTS; test/undo-exact-episode.test.ts: a silenced word whose track text ends in a break the stored text lacks; redo; undo, redo, undo; the editor's undo). Left unproven, not auto, pending the live findings on what it does while applied",
-  },
-  {
     name: "redact-bleeds",
     source: "edit",
     writes: ["track-clips", "track-text", "sequence"],
@@ -187,7 +175,7 @@ export const FIX_OPS: readonly FixOp[] = [
     proof: EXACT_TESTS,
     auto: false,
     shiftsTime: false,
-    note: "the same track silence as silence-fillers: exact undo now tested, left unproven, not auto, pending the live findings on what it does while applied",
+    note: "a track silence through buildTrackRedactBatchEdits. Exact undo is now tested (EXACT_TESTS; test/undo-exact-episode.test.ts: a silenced word whose track text ends in a break the stored text lacks; redo; undo, redo, undo; the editor's undo). Left unproven, not auto, pending the live findings on what it does while applied",
   },
   {
     name: "apply-effects",

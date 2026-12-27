@@ -3,7 +3,7 @@
  * kept track word plays the same audio at the same sequence time, plus the time a spread
  * declares on every track; the words gone are exactly the ones the rows name.
  *
- * Holds on the track silences of the fixture (word spans, as silence-fillers asks for them, and
+ * Holds on the track silences of the fixture (word spans, as a filler's mute asks for them, and
  * spans across word edges, as redact-bleeds does) and on a real spread with its shift declared.
  * (The other ops are checked on their own fixtures, in their exactness tests: remove-continuers
  * and the batch silence in undo-continuers-exact, remove-fillers in undo-comp-cut-exact, the
@@ -49,9 +49,9 @@ function longClip(p: ResolvedProject, ti: number): Tau {
 describe("track silences keep every other word where it was", () => {
   const p0 = start();
 
-  it("word spans (silence-fillers' shape) on both tracks", async () => {
+  it("word spans (a filler's shape) on both tracks", async () => {
     await tick();
-    const { project, rows } = silence(p0, "silence-fillers", [...specs(p0, 0, 5, 300), ...specs(p0, 1, 9, 300)]);
+    const { project, rows } = silence(p0, "redact", [...specs(p0, 0, 5, 300), ...specs(p0, 1, 9, 300)]);
     const t = checkTiming(p0, project, { rows });
     expect(t.violations, describeTiming(t)).toEqual([]);
     expect(t.checked).toBeGreaterThan(1000);
@@ -69,7 +69,7 @@ describe("track silences keep every other word where it was", () => {
 
   it("with no rows, the same silence fails: the words it took are named by nothing", async () => {
     await tick();
-    const { project } = silence(p0, "silence-fillers", specs(p0, 0, 5, 300));
+    const { project } = silence(p0, "redact", specs(p0, 0, 5, 300));
     const t = checkTiming(p0, project, {});
     expect(t.ok).toBe(false);
     expect(new Set(t.violations.map((v) => v.kind))).toEqual(new Set(["removed-unnamed"]));
@@ -103,7 +103,7 @@ describe("edits broken on purpose fail it", () => {
     const { edits } = buildTrackRedactBatchEdits(p0, [{ track: trackById(p0.tracks[0].mediaRef.id), s0: w.startTime, s1: w.endTime }]);
     const short = edits.map((e) => (e.type === "replaceTau" ? { ...e, newTaus: e.newTaus.filter((n) => n.mediaRefId) } : e));
     expect(replaces(short)[0].newTaus.length).toBeLessThan(replaces(edits)[0].newTaus.length);
-    const rows = manualEntriesForEdits(p0, short, { op: "silence-fillers" });
+    const rows = manualEntriesForEdits(p0, short, { op: "redact" });
     const p1 = applyEdits(p0, short, { share: true });
     const t = checkTiming(p0, p1, { rows });
     expect(t.ok).toBe(false);
@@ -117,8 +117,8 @@ describe("edits broken on purpose fail it", () => {
 
   it("rows that name other words than the edit removed", async () => {
     await tick();
-    const did = silence(p0, "silence-fillers", specs(p0, 0, 5, 300));
-    const said = silence(p0, "silence-fillers", specs(p0, 0, 6, 300));
+    const did = silence(p0, "redact", specs(p0, 0, 5, 300));
+    const said = silence(p0, "redact", specs(p0, 0, 6, 300));
     const t = checkTiming(p0, did.project, { rows: said.rows });
     const kinds = new Set(t.violations.map((v) => v.kind));
     expect(kinds.has("removed-unnamed")).toBe(true);
@@ -198,14 +198,14 @@ describe("a fix run that breaks it is not kept", () => {
     const p0 = start();
     const w = p0.tracks[0].formattedWords[200];
     const res = await runFixes(p0, {
-      ops: ["silence-fillers"],
-      allowUnproven: ["silence-fillers"],
+      ops: ["redact-bleeds"],
+      allowUnproven: ["redact-bleeds"],
       checker: { evaluate: () => ({ links: [], lint: { total: 0, errors: 0 } }), accept: () => {} },
       apply: async (_op, p) => {
         await tick();
         const { edits } = buildTrackRedactBatchEdits(p, [{ track: trackById(p.tracks[0].mediaRef.id), s0: w.startTime, s1: w.endTime }]);
         const short = edits.map((e) => (e.type === "replaceTau" ? { ...e, newTaus: e.newTaus.filter((n) => n.mediaRefId) } : e));
-        return { project: applyEdits(p, short, { share: true }), rows: manualEntriesForEdits(p, short, { op: "silence-fillers" }), edits: short };
+        return { project: applyEdits(p, short, { share: true }), rows: manualEntriesForEdits(p, short, { op: "redact-bleeds" }), edits: short };
       },
     });
     const [step] = res.steps;

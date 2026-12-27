@@ -5,7 +5,7 @@
  * Silences used to grow outward to a 0.1 s grid point (the app's roll-up truncates each clip's
  * energy to whole tenths). They are now laid where asked, so the pieces a silence leaves have
  * arbitrary lengths. This checks, at random off-grid spans, with the batch builder
- * (silence-fillers, redact-bleeds) and the editor's one-clip redact:
+ * (redact-bleeds, and the runs `edit silence-fillers` saved while there was one) and the editor's one-clip redact:
  *   - the pieces of each split clip sum to the clip's duration (within 1e-9: float subtraction,
  *     never a lost or added sliver), and some of them are off the grid;
  *   - every kept word still plays the same audio at the same time (lib/fst/timing-check.ts);
@@ -22,6 +22,7 @@ import { EPISODES } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { runsToUndo } from "../lib/fst/runs.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { stampRun, selfCheckRun } from "../lib/fst/run-check.js";
@@ -89,6 +90,7 @@ async function roundTrip(p0: ResolvedProject, edits: Edit[], op: string) {
   expect(timing.checked).toBeGreaterThan(0);
 
   await tick();
+  expect(runsToUndo(rows, new Set(rows.map((r) => r.id)), op), "found by its name").toHaveLength(1);
   const u = undoRows(p1, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
   expect(u.refused.map((r) => r.why)).toEqual([]);
   expect(clips(u.project)).toStrictEqual(clips(p0));
@@ -98,7 +100,7 @@ async function roundTrip(p0: ResolvedProject, edits: Edit[], op: string) {
 }
 
 describe.each(EPISODES)("track silences off the grid, on %s: laid where asked, undone exactly", (_, on) => {
-  it("batch silences (silence-fillers, redact-bleeds) at random off-grid spans", async () => {
+  it("batch silences (redact-bleeds, a saved silence-fillers run) at random off-grid spans", async () => {
     const p0 = on.rolledUp();
     let batches = 0, off = 0;
     // no second batch, as redact-bleeds, on the whole episode: the slice has both ops

@@ -14,7 +14,7 @@
  *   --dry-run                 Show what would change without applying
  *   --no-sync                 After a live edit, do not run `descript sync` on the episode that names this project
  *   --composition <name>      Target composition. The ops that work in one composition (silence, remove-fillers,
- *                             silence-fillers, resolve-slivers, merge-contiguous, redact-bleeds, apply-strikes)
+ *                             resolve-slivers, merge-contiguous, redact-bleeds, apply-strikes)
  *                             need it where the project has several; its only one is used, and named, without it
  *   --sequence <name>         Target sequence (for source operations). Where the project has two
  *                             sequences over the same recordings (descript add-sequence), every op
@@ -45,7 +45,6 @@
  *   merge-contiguous            Join one clip stored as two flush pieces (lossless)
  *   remove-continuers           Remove listener continuers (floor model + audio energy)
  *   remove-fillers              Excise filler words + their tails (um/uh/…, from the labels)
- *   silence-fillers             Mute, on the speaker's own track, pool fillers the other speaker talks over (a cut would take both)
  *   redact-bleeds               Silence the other speaker's sound sliced at a clean cut, where no spread fits
  *   apply-strikes               Apply ~~struck~~ markdown back as blocked taus (--from <file>)
  *   apply-effects               Add compressor + limiter to sequence scenes (legacy; dynamics now in auphonic-enhance)
@@ -98,7 +97,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
 import { type ActionEntry } from "../lib/fst/resolved.js";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits.js";
-import { computeRemoveFillerEdits, computeSilenceFillerEdits } from "../lib/remove-fillers-edits.js";
+import { computeRemoveFillerEdits } from "../lib/remove-fillers-edits.js";
 import { computeRedactBleedEdits } from "../lib/redact-bleeds-edits.js";
 import { computeSpreadCrosstalk } from "../lib/spread-crosstalk-edits.js";
 import { computeSpreadTightSeam } from "../lib/spread-tight-seam-edits.js";
@@ -317,30 +316,6 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (fillers)",
     hasChanges: (stats) => (stats.tausEdited ?? 0) > 0,
-  },
-  "silence-fillers": {
-    oneComposition: true,
-    labels: { imprint: true },
-    description: "Mute pool fillers the other speaker is talking over, on the filler speaker's own track (length kept; --pool as remove-fillers, default auto)",
-    run: async (project, options, ctx) => {
-      // Same self-labeling as remove-fillers: the two passes must read the same labels.
-      await ensureLabels(project, {
-        fetcher: ctx.fetchAudio,
-        imprint: true,
-        preferExisting: true,
-        projectId: ctx.projectId,
-      });
-      const { edits, stats } = computeSilenceFillerEdits(project, {
-        compositionName: options.compositionName,
-        projectId: ctx.projectId,
-        pool: options.pool,
-      });
-      if (edits.length === 0) return { doc: project.doc, stats };
-      const updated = applyEdits(project, edits, { share: true });
-      return { doc: updated.doc, stats, edits };
-    },
-    nameSuffix: " (filler silences)",
-    hasChanges: (stats) => (stats.applied ?? 0) > 0,
   },
   "redact-bleeds": {
     oneComposition: true,

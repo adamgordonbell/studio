@@ -22,6 +22,7 @@ import path from "node:path";
 import { trackLabel } from "../lib/labels";
 import { asComp, asTrack, asSeq, type RefT } from "../lib/clock-types";
 import type { ResolvedProject, Tau } from "../lib/types.js";
+import type { FindingRow } from "../lib/fst/routes.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import {
   buildTrackRedactEdit,
@@ -53,11 +54,15 @@ vi.mock("../lib/spread-edits.js", async (orig) => {
   const real = await orig<typeof import("../lib/spread-edits.js")>();
   return { ...real, spreadPlanner: () => ({ plan: () => { throw new real.SpreadRefusal("no spread in this fixture"); }, ctx: () => { throw new Error("unused"); } }) };
 });
+const { tauFillerRule } = await import("../lib/lint/rules/tau-filler.js");
+const { rowOffer } = await import("../lib/fst/row-offer.js");
+const { rowCommand } = await import("../lib/fst/row-command.js");
+const { CLI } = await import("../lib/fst/row-policy.js");
 const { tauCutSoundRule } = await import("../lib/lint/rules/tau-cut-sound.js");
 const { selectBleedTargets } = await import("../lib/redact-bleeds-edits.js");
 const { trackWords } = await import("../lib/audio/resolve-energy.js");
 const { computeSpreadEdits } = await import("../lib/spread-edits.js");
-const { computeRemoveFillerEdits, computeSilenceFillerEdits } = await import("../lib/remove-fillers-edits.js");
+const { computeRemoveFillerEdits } = await import("../lib/remove-fillers-edits.js");
 const { computeContinuerEdits } = await import("../lib/remove-continuers-edits.js");
 const { manualEntriesForEdits } = await import("../lib/fst/record-edit.js");
 const { computeRevert } = await import("../lib/fst/revert.js");
@@ -300,7 +305,6 @@ function labelsDir(L: Layout): string {
 
 describe("batch steps take the same audio however the clocks are laid out", () => {
   const fillers = (L: Layout, p: ResolvedProject) => computeRemoveFillerEdits(p, { compositionName: "c", labelsDir: labelsDir(L) });
-  const silences = (L: Layout, p: ResolvedProject) => computeSilenceFillerEdits(p, { compositionName: "c", labelsDir: labelsDir(L) });
 
   describe("remove-fillers", () => {
     const plain = build(PLAIN);
@@ -321,23 +325,35 @@ describe("batch steps take the same audio however the clocks are laid out", () =
     }
   });
 
-  describe("silence-fillers", () => {
-    const plain = build(PLAIN);
-    const r = silences(PLAIN, plain);
-    const want = after(PLAIN, plain, r.edits);
-    it("plain: silences only the filler under the other speaker, on its own track", () => {
-      expect(r.stats.applied).toBe(1);
-      const before = after(PLAIN, plain, []);
-      expect(want.xa).not.toEqual(before.xa);
-      expect(want.xb).toEqual(before.xb);
-      expect(want.comp).toEqual(before.comp);
-    });
-    for (const L of LAYOUTS) {
-      it(`${L.name}: same result`, () => {
-        const p = build(L);
-        expect(after(L, p, silences(L, p).edits)).toEqual(want);
+  describe("a filler under the other speaker, muted (the lint row → the silence)", () => {
+    const HZ = 100;
+    const levelOf = (L: Layout, who: "xa" | "xb") => {
+      const lead = who === "xb" ? L.lead : 0, rms = new Float64Array((LEN + lead) * HZ);
+      for (const [, a, b] of SAID[who]) rms.fill(0.3, Math.round((a + lead) * HZ), Math.round((b + lead) * HZ));
+      return { speakerId: who === "xa" ? "sA" : "sB", name: asTrackName(who), rms, hz: HZ, threshold: 0.01, words: trackWords(SAID[who].map(([w, t, e]) => ({ w, t: t + lead, e: e + lead }))) };
+    };
+    const run = (L: Layout) => {
+      const p = build(L);
+      PROJECT = p;
+      const rows = runRule(tauFillerRule, p.doc, { tracks: [levelOf(L, "xa"), levelOf(L, "xb")], labelsDir: labelsDir(L) }).map((i) => ({ ...i.data, rule: i.rule, message: i.message }) as unknown as FindingRow);
+      const under = rows.filter((r) => r.otherTalking);
+      const edits = under.flatMap((r) => {
+        const [mute, ...more] = rowOffer(r, true, CLI).actions;
+        if (mute.kind !== "silence-filler" || more.length > 0) throw new Error("a filler under someone else has one offer, its mute");
+        const c = rowCommand(r, mute, [], "c", CLI);
+        if (!("write" in c) || c.write !== "redact" || !r.quiet) throw new Error("not a mute from quiet to quiet");
+        return buildTrackRedactBatchEdits(p, [{ track: c.body.track, s0: asTrack(c.body.s0), s1: asTrack(c.body.s1) }]).edits;
       });
-    }
+      return { fillers: rows.length, muted: under.length, after: after(L, p, edits), before: after(L, p, []) };
+    };
+    const want = run(PLAIN);
+    it("plain: silences only the filler under the other speaker, on its own track", () => {
+      expect([want.fillers, want.muted]).toEqual([3, 1]);
+      expect(want.after.xa).not.toEqual(want.before.xa);
+      expect(want.after.xb).toEqual(want.before.xb);
+      expect(want.after.comp).toEqual(want.before.comp);
+    });
+    for (const L of LAYOUTS) it(`${L.name}: same result`, () => expect(run(L)).toEqual(want));
   });
 
   describe("remove-continuers", () => {

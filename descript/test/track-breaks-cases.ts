@@ -8,7 +8,7 @@
  * (docs/document-format.md). After the strip nothing the tools do puts one back:
  *   - putting the transcript back (replace-sequence-transcript, with the last word of some turns fixed) leaves the rule finding none, although the
  *     sequence text it puts back has a break at every speaker change;
- *   - the track silences (the redact batch builder: silence-fillers, redact-bleeds; and
+ *   - the track silences (the redact batch builder: redact-bleeds, and saved silence-fillers runs; and
  *     remove-continuers' own builder), and the undo of each, give no track word a break it did
  *     not have.
  * The rule can still flag a few words after a silence (measured: 1 on the cleaned fixture, 7 and
@@ -167,7 +167,7 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
       expect(fixed).toBeGreaterThan(0);
     }, 120_000);
 
-    it("the redact batch builder (silence-fillers, redact-bleeds), and its undo", async () => {
+    it("the redact batch builder (redact-bleeds, a saved silence-fillers run), and its undo", async () => {
       const { p1 } = await start();
       const specs = p1.tracks.flatMap((t) =>
         t.formattedWords.filter((_, i) => i % 120 === 9).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime })),

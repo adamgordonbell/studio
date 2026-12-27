@@ -8,7 +8,7 @@ import type { ApplyStrikesStats } from "../lib/apply-strikes-edits.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
 import type { MergeContiguousStats } from "../lib/merge-contiguous-edits.js";
 import type { RedactBleedsStats } from "../lib/redact-bleeds-edits.js";
-import type { RemoveFillersStats, SilenceFillersStats } from "../lib/remove-fillers-edits.js";
+import type { RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import type { ResolveSliversStats } from "../lib/resolve-slivers-edits.js";
 import { describeWordPicks, type AdoptRollupStats, type ResetBreaksStats } from "../lib/sequence-breaks.js";
 import type { ResetWordsStats } from "../lib/sequence-words.js";
@@ -42,7 +42,6 @@ export interface OpStats extends Record<OperationName, object> {
   "spread-tight-seam": SpreadCrosstalkStats;
   "remove-continuers": RemoveContinuersStats;
   "remove-fillers": RemoveFillersStats;
-  "silence-fillers": SilenceFillersStats;
   "redact-bleeds": RedactBleedsStats;
   "apply-effects": ApplyEffectsStats;
   "silence": TrimStats | SpeedSilenceStats;
@@ -187,7 +186,7 @@ const REPORTS: { [K in OperationName]: (stats: OpStats[K]) => string[] } = {
     out.push(`Pool "${stats.pool}" candidates (${poolDesc}): ${stats.hesitationFree}` +
       (stats.lowConfSkipped > 0 ? ` (${stats.lowConfSkipped} low-conf — label suspect, skipped)` : "") +
       (stats.ignored > 0 ? ` (${stats.ignored} ignored in FST — skipped)` : ""));
-    if (stats.underOther > 0) out.push(`Under the other speaker: ${stats.underOther} — never cut (it would take their words too); \`edit silence-fillers\` mutes them on their own track`);
+    if (stats.underOther > 0) out.push(`Under the other speaker: ${stats.underOther} — never cut (it would take their words too); mute them on their own track: \`problems list --rule filler --mutes\` lists those with quiet around them`);
     out.push(`In kept clips: ${stats.covered} → ${stats.tausEdited} clips edited, ${stats.timeSaved.toFixed(1)}s saved`);
     for (const [name, info] of Object.entries(stats.bySpeaker)) {
       out.push(`  ${name}: ${info.count} fillers (${info.seconds.toFixed(1)}s)`);
@@ -197,22 +196,6 @@ const REPORTS: { [K in OperationName]: (stats: OpStats[K]) => string[] } = {
       for (const s of stats.sample) out.push(`  ${s.time} ${s.speaker}: "${s.text}"`);
     }
     if (stats.pool === "auto") out.push(`\nreviewed tiers: FST-review a chip (Ignore = keep), then --pool seam-safe / --pool word-safe applies the rest.`);
-    return out;
-  },
-  "silence-fillers": (stats) => {
-    const out: string[] = [];
-    out.push(`\nComposition: "${stats.compositionName}"`);
-    out.push(`Pool fillers under the other speaker: ${stats.underOther}` +
-      (stats.lowConfSkipped > 0 ? ` (${stats.lowConfSkipped} low-conf — label suspect, skipped)` : "") +
-      (stats.ignored > 0 ? ` (${stats.ignored} ignored in FST — skipped)` : ""));
-    out.push(`In kept clips: ${stats.covered} → ${stats.applied} silenced (length unchanged)`);
-    for (const [name, info] of Object.entries(stats.bySpeaker)) out.push(`  ${name}: ${info.count} fillers (${info.seconds.toFixed(1)}s muted)`);
-    for (const k of stats.skipped) out.push(`  skipped ${k.time} ${k.speaker} "${k.text}": ${k.reason}`);
-    if (stats.sample.length > 0) {
-      out.push(`Sample (clip time):`);
-      for (const x of stats.sample) out.push(`  ${x.time} ${x.speaker}: "${x.text}"`);
-    }
-    out.push(`Every silence is reversible in FST (History, or drag the removed band back).`);
     return out;
   },
   "redact-bleeds": (stats) => {

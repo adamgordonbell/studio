@@ -135,8 +135,8 @@ equivalent entry points, same server code (`computeRemoveFillerEdits` in
   arm/fire ("really remove N?", 4s timeout) instead of a blocking confirm dialog.
   Posts `/edit/remove-pool`.
 - **CLI**: `just descript edit remove-fillers <project> --composition <comp> --pool <name>`.
-  `just descript edit silence-fillers <project> --composition <comp>` mutes the pool's
-  fillers that sit under the other speaker.
+
+This is the cut. To mute fillers instead, see [a light pass](#a-light-pass).
 
 What actually happens per hit: the same interior cut the FST Remove button makes —
 `keptPiecesAfterCuts` → `replaceTau` on the comp clip containing it (one clip becomes
@@ -155,6 +155,24 @@ word is, stays as it is. The word leaves the sequence's text with its sound, so 
 `--cut` takes the time out as well, from this composition alone, and joins the two pauses' ends: quicker, and the
 join can be too tight. It says first which cuts would leave under 0.25 s of quiet between the words on either side
 (by level: a transcript's word often runs on over the pause after it); add `--list` to be told and cut nothing.
+
+### A light pass
+
+Take out the ums and uhs that go cleanly, thin the worst stretches of "like", and leave the length alone:
+
+1. `descript fst <project>` opens the project. The mutes are made through its server.
+2. `descript problems list --rule filler --mutes --comp <name>` lists what is free to mute, under the other speaker or not.
+   Nothing is changed yet. If it says the rule did not run, `descript label <project>` first.
+3. Paste its `problems resolve … --mute` line: every um and uh in one save. What was left out is named, with the reason.
+4. Read the likes and rights under it, and `problems resolve <id> <id> … --mute` those that do no work. Where a stretch is
+   thick with them, `--dense` in place of `--mutes` says which to take first.
+5. Listen. The receipt has the `descript revert` line that undoes the whole save, and `descript sync <episode>` brings the
+   transcript and drafts up to date.
+6. `descript problems list --rule silence --comp <name>` has the pauses this left over the limit; `--trim` shortens them.
+
+There was a batch command for the fillers under the other speaker, `edit silence-fillers`, which went by the `free` tier. It
+is gone. What it saved is in the history as before: `descript revert <project>` lists those runs, `--op silence-fillers`
+undoes them, and a rebuild keeps them.
 
 ### Free to mute
 
@@ -180,10 +198,11 @@ with `KEEP?` where it may be doing work ("he's like", "like thirty years", a "ri
 Those with only a very short quiet beside them, or a doubtful label, are listed apart.
 
 `resolve <ids> --mute` runs from quiet to quiet. Of several ids, one with no quiet beside it is left out and named,
-and so is one whose mute would take any word but the filler. One id alone with no quiet is muted, with a warning.
+and so is one whose mute would take more than half of any other word. One id alone with no quiet is muted, with a warning.
 
-`edit silence-fillers`, the batch for fillers under the other speaker, still goes by its pool (`free`) and does not
-read this.
+Both go by where the words are written to start and end, which can be 0.1 s out where two words run together. So a filler
+left out is one to listen to, not one proven to take a word: of five this held back on one episode, muted all the
+same, four lost only the filler, by level and by two transcribers before and after, and one lost the "it's" before it.
 
 ### Where they are thickest
 
@@ -231,8 +250,7 @@ run start).
   `Remove "word" (near)` buttons for manual listen-then-cut
 - **embedded** hits — never offered as a cut (it would click); a row at all only where one is free to mute
 - **anything under the other speaker** is never cut. FST shows only `Silence` on those
-  rows, and `edit silence-fillers` is the batch form: same pool, confidence gate and
-  ignores as `remove-fillers`, default pool `auto` (free pure hesitations)
+  rows, and [a light pass](#a-light-pass) mutes them with the others
 - **conf=low** anything
 - **`like`/`right` in a run with hesitations mixed** — a run counts as "pure hesitation"
   only if every token is in the hesitation lexicon

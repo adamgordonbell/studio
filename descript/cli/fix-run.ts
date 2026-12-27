@@ -31,8 +31,7 @@
  * reports more errors, or more words are left out of the text
  * though nobody talks over them (lib/left-out-words.ts). A line per op as it starts; the table at the end.
  *
- * Before any op runs, an op that labels the project first (remove-fillers, silence-fillers,
- * resolve-slivers) is refused when the labels' Python environment is missing and a track's
+ * Before any op runs, an op that labels the project first (remove-fillers, resolve-slivers) is refused when the labels' Python environment is missing and a track's
  * labeling is not current (`labelsPreflight`); the rest still run.
  *
  * Undo later by type: `descript revert <project> --op <type>`. docs/fix-runs.md has the whole

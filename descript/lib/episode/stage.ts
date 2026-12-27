@@ -49,7 +49,8 @@ export interface StageCommit {
 /** Passes on the sequence. When one of these changes a composition at all, it is only to
  *  carry its anchors along: a rebuild keeps what they did. */
 const KEPT = [
-  "spread-crosstalk", "spread-tight-seam", "remove-continuers", "silence-fillers", "redact-bleeds", "apply-effects",
+  "silence-fillers", // gone from the commands; the commits it made are still in episodes' logs
+  "spread-crosstalk", "spread-tight-seam", "remove-continuers", "redact-bleeds", "apply-effects",
   "replace-sequence-transcript", "carry-transcript", "repair-timings", "restore-alignment", "rename-voices",
   // `lint --fix` adds it beside lint-fix when a fix re-merged stored sequence text (lib/fst/fix-ops.ts)
   "seq-rewrite",

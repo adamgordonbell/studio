@@ -13,7 +13,7 @@
  * the track's break; the row records what the STORED text had after the words it removes and
  * the word before them (the lane's `storedTrailing`), and the undo's rebuild puts that back.
  * A row recorded before that (no `storedTrailing`) still gains the one "\n", and the self-check
- * says so. The same through the redact batch builder (silence-fillers, redact-bleeds), with
+ * says so. The same through the redact batch builder (redact-bleeds, a saved silence-fillers run), with
  * redo after undo and undo → redo → undo, and through the editor's undo.
  *
  * The level the builder reads is synthetic (no audio in memory): every word loud on its own
@@ -161,7 +161,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
     }, 120_000);
   });
 
-  describe("the same through the redact batch builder (silence-fillers, redact-bleeds)", () => {
+  describe("the same through the redact batch builder (redact-bleeds, a saved silence-fillers run)", () => {
     // silencing the word whose track trailing is the break the stored text lacks
     let run: { p0: ResolvedProject; p1: ResolvedProject; rows: Row[] } | null = null;
     const silenced = () => {
@@ -173,7 +173,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(storedSeq(run.p1)).not.toStrictEqual(storedSeq(p0));
       return run;
     };
-    on.sliceOnly("while applied, the timing check holds (the silence-fillers / redact-bleeds geometry)", () => {
+    on.sliceOnly("while applied, the timing check holds (the redact-bleeds geometry)", () => {
       const { p0, p1, rows } = silenced();
       const t = checkTiming(p0, p1, { rows });
       expect(t.violations, describeTiming(t)).toEqual([]);

@@ -2,8 +2,8 @@
  * fix-run-labels-preflight.test.ts — `fix-run` checks, before any op runs, that the ops which
  * label the project first can.
  *
- * `remove-fillers`, `silence-fillers` and `resolve-slivers` call `ensureLabels`, which runs the
- * tiler (and for the filler ops the imprint pass) in the labels' Python environment for any
+ * `remove-fillers` and `resolve-slivers` call `ensureLabels`, which runs the
+ * tiler (and for `remove-fillers` the imprint pass) in the labels' Python environment for any
  * track whose labeling is not current. With the environment missing, a run died in the middle
  * with a bare `spawnSync … ENOENT`, after the ops before it had done their work. Now the
  * command's preflight (cli/fix-run.ts `labelsPreflight`) refuses those ops up front with a plain
@@ -36,9 +36,9 @@ describe("which ops need the labels' Python environment", () => {
     const p = start();
     const id = "labels-preflight-test-no-such-project";
     expect(labelsPreflight(p, ["remove-fillers", "silence"], id, true)).toEqual({});
-    const out = labelsPreflight(p, ["remove-fillers", "silence-fillers", "resolve-slivers", "remove-continuers", "silence"], id, false);
+    const out = labelsPreflight(p, ["remove-fillers", "resolve-slivers", "remove-continuers", "silence"], id, false);
     expect(out["resolve-slivers"]).not.toContain("fillers");
-    expect(Object.keys(out).sort()).toEqual(["remove-fillers", "resolve-slivers", "silence-fillers"]);
+    expect(Object.keys(out).sort()).toEqual(["remove-fillers", "resolve-slivers"]);
     expect(out["remove-fillers"]).toMatch(/^needs the labels' Python environment to label ".+" \(and score their fillers\), and they cannot run here: uv .* is not installed and there is no python\/\.venv \(see descript\/README\.md\)$/);
   });
 
@@ -56,7 +56,7 @@ describe("which ops need the labels' Python environment", () => {
       fs.writeFileSync(path.join(dir, `${s}.labels.json`), JSON.stringify({ labels: [{ kind: "silence", start: 0, end: t.mediaRef.audio?.duration ?? 1e6 }] }));
     });
     expect(labelsNeedPython(p, { labelsDir: dir })).toEqual([]);
-    // no imprint pass recorded in the labeling: the filler ops would still run Python
+    // no imprint pass recorded in the labeling: `remove-fillers` would still run Python
     expect(labelsNeedPython(p, { labelsDir: dir, imprint: true }).length).toBeGreaterThan(0);
     // and no labeling at all
     expect(labelsNeedPython(p, { labelsDir: tmp() }).length).toBeGreaterThan(0);

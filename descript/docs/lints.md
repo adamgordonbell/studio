@@ -77,7 +77,7 @@ Two callers ask something else. The save gate wants an exact id and counts doubl
 | `track-speaker-change-break` | nothing more to prove: only a decision to drop the opt-in |
 | spreading a tight seam (`spread-tight-seam`) | its undo proven, and someone's agreement: it changes what is heard |
 
-The track silences (`remove-continuers`, `silence-fillers`, `redact-bleeds`) have the exact undo and lack the listening.
+The track silences (`remove-continuers`, `redact-bleeds`) have the exact undo and lack the listening.
 
 **Undo is shown for two of the ten repairs.** The law test takes back `track-speaker-change-break` and `tau-contiguous-split`. The fix table calls only the first `proven`; the second is still `unproven` there. `tau-text-drift` records its clip changes but not its text, so its undo cannot be whole. The other seven record nothing. For most of those nobody would want the old value back (a doubled id, unsorted components), but `seq-stored-vs-rebuilt` replaces stored words, and an earlier fix cannot be undone exactly after it.
 

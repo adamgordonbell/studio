@@ -33,13 +33,13 @@ import { RELABEL_HINT } from "./relabel-hint.js";
 import { localProjectId } from "./project-local-id.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "./filler-detect.js";
 import { holdsSpan } from "./coordinate-clock.js";
-import { earlier, plus, type RefT, type TrackT, playedLen } from "./clock-types.js";
-import { keptPiecesAfterCuts, buildTrackRedactBatchEdits, MIN_TRIM_DUR } from "./fst/edits.js";
+import { earlier, plus, type RefT, playedLen } from "./clock-types.js";
+import { keptPiecesAfterCuts, MIN_TRIM_DUR } from "./fst/edits.js";
 import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
 import type { ResolvedProject, Tau, AudioTau } from "./types.js";
 import type { Edit } from "./store/types.js";
-import { trackByName, trackSaid, type TrackName } from "./id-types.js";
+import type { TrackName } from "./id-types.js";
 import contract from "../labels-contract.json";
 
 /** Pure hesitations — the pool predicate's lexicon. Subset of filler-detect's
@@ -156,15 +156,9 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
   return { byTau, covered };
 }
 
-/** A hit mapped onto the composition's clips, still carrying the span on its own track
- *  (what a silence of that track takes). */
-type PlannedHit = FillerHit<RefT> & { trackCut: { t0: TrackT; t1: TrackT } };
-
-/** Everything the two batch passes share: detect, pick the pool, drop the untrusted and the
- *  ignored, and find which of the rest play inside a kept clip of the composition.
- *  `underOther` chooses the side of the one split between them — false: fillers nobody is
- *  talking over (the CUT pass); true: fillers someone IS talking over (the SILENCE pass). */
-function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions, underOther: boolean) {
+/** Detect, pick the pool, drop the untrusted, the ignored and those someone is talking over,
+ *  and find which of the rest play inside a kept clip of the composition. */
+function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions) {
   const lexicon = options.lexicon ?? HESITATIONS;
 
   const comp = findComposition(project.compositions, options.compositionName);
@@ -213,9 +207,9 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
 
   // A cut takes its stretch of the composition from every speaker, so a filler someone is
   // talking over is never cut here, whatever its own edges look like. Silencing it is the
-  // fix for those (computeSilenceFillerEdits).
+  // fix for those (`problems resolve --mute`, lib/filler-quiet.ts).
   const inThePool = hits.filter((h) => inPool(h, pool, lexicon));
-  const selected = inThePool.filter((h) => h.otherTalking === underOther);
+  const selected = inThePool.filter((h) => !h.otherTalking);
   // conf=low is never batch-cut UNSUPERVISED — the word LABEL is suspect
   // (mis-anchored / merged). `rescued` (imprint-vouched, incl. two-signal seam
   // upgrades) IS batch-cut: graduated 2026-07-15 after a by-ear check
@@ -240,8 +234,8 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
   // label-space identities. A comp whose clips reference a track directly (the
   // duplicate-audio exception) is already on the raw clock: no translation.
   const clocks = seqComp ? sceneClocks(project) : null;
-  const planned: PlannedHit[] = !clocks
-    ? kept.map((h) => ({ ...h, trackCut: { t0: h.cutStart, t1: h.cutEnd } })) // the clips cite the track itself, so its clock is theirs
+  const planned: FillerHit<RefT>[] = !clocks
+    ? kept // the clips cite the track itself, so its clock is theirs
     : kept.flatMap((h) => {
         const segs = requireClock(clocks, h.name, "remove-fillers");
         const run = srcSpanToSeq(segs, h.start, h.end);
@@ -249,7 +243,7 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
         // The tail is silence and may cross a scene boundary — clamp to the run's image.
         const cut0 = trackToSeq(segs, h.cutStart) ?? run.s0;
         const cut1 = trackToSeq(segs, h.cutEnd) ?? run.s1;
-        return [{ ...h, start: run.s0, end: run.s1, cutStart: cut0, cutEnd: cut1, trackCut: { t0: h.cutStart, t1: h.cutEnd } }];
+        return [{ ...h, start: run.s0, end: run.s1, cutStart: cut0, cutEnd: cut1 }];
       });
 
   // Each hit may only cut clips playing from ITS track: the track's own ref (duplicate-audio
@@ -271,7 +265,7 @@ export function computeRemoveFillerEdits(
   project: ResolvedProject,
   options: RemoveFillersOptions = {},
 ): { edits: Edit[]; stats: RemoveFillersStats } {
-  const { comp, taus, pool, detected, inThePool, selected, trusted, kept, byTau, covered } = planFillerPass(project, options, false);
+  const { comp, taus, pool, detected, inThePool, selected, trusted, kept, byTau, covered } = planFillerPass(project, options);
 
   const edits: Edit[] = [];
   let timeSaved = 0;
@@ -311,66 +305,3 @@ export function computeRemoveFillerEdits(
   };
   return { edits, stats };
 }
-
-export interface SilenceFillersStats {
-  compositionName: string;
-  /** pool hits someone is talking over (the candidates for this pass). */
-  underOther: number;
-  lowConfSkipped: number;
-  ignored: number;
-  /** candidates that play inside a kept clip of this composition. */
-  covered: number;
-  applied: number;
-  skipped: { time: string; speaker: string; text: string; reason: string }[];
-  bySpeaker: Record<string, { count: number; seconds: number }>;
-  sample: { time: string; text: string; speaker: string }[];
-}
-
-/**
- * The other half of the batch filler pass: fillers that are in the pool by their own edges
- * but have another speaker talking over them. A cut is out — it would take that speaker's
- * words too — so each is SILENCED on its own speaker's track instead: the word and its tail
- * go quiet, the time stays, the other speaker is untouched. Same pool, same confidence gate
- * and same ignores as computeRemoveFillerEdits; only fillers that play in this composition.
- * The edit is on the track, so it shows in every composition that plays that stretch.
- */
-export function computeSilenceFillerEdits(
-  project: ResolvedProject,
-  options: RemoveFillersOptions = {},
-): { edits: Edit[]; stats: SilenceFillersStats } {
-  const { comp, selected, trusted, kept, covered } = planFillerPass(project, options, true);
-  const { edits, skipped: skippedRaw } = buildTrackRedactBatchEdits(
-    project,
-    covered.map((h) => ({ track: trackByName(h.name), s0: h.trackCut.t0, s1: h.trackCut.t1 })),
-  );
-  const missOf = (h: (typeof covered)[number]) => skippedRaw.find((x) => trackSaid(x.spec.track) === h.name && x.spec.s0 === h.trackCut.t0 && x.spec.s1 === h.trackCut.t1);
-  const bySpeaker: SilenceFillersStats["bySpeaker"] = {};
-  const skipped: SilenceFillersStats["skipped"] = [];
-  const done: typeof covered = [];
-  for (const h of covered) {
-    const miss = missOf(h);
-    if (miss) {
-      skipped.push({ time: formatTime(h.trackCut.t0), speaker: h.name, text: h.text, reason: miss.reason });
-      continue;
-    }
-    done.push(h);
-    const e = (bySpeaker[h.name] ??= { count: 0, seconds: 0 });
-    e.count++;
-    e.seconds += h.trackCut.t1 - h.trackCut.t0;
-  }
-  return {
-    edits: done.length > 0 ? edits : [],
-    stats: {
-      compositionName: comp.name || "Untitled",
-      underOther: selected.length,
-      lowConfSkipped: selected.length - trusted.length,
-      ignored: trusted.length - kept.length,
-      covered: covered.length,
-      applied: done.length,
-      skipped,
-      bySpeaker,
-      sample: done.slice(0, 12).map((h) => ({ time: formatTime(h.cutStart), text: h.text, speaker: h.name })),
-    },
-  };
-}
-

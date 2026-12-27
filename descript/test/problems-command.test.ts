@@ -67,7 +67,7 @@ describe("descript problems", () => {
 
 describe("several rows and one option", () => {
   const filler = (srcStart: number, text: string) => ({ ...silence(srcStart), rule: "tau-filler", text, seqStart: srcStart, seqEnd: srcStart + 0.4, message: text });
-  const own = (srcStart: number, text: string) => ({ ...filler(srcStart, text), spanClock: "track", category: "free" });
+  const own = (srcStart: number, text: string) => ({ ...filler(srcStart, text), spanClock: "track", category: "free", quiet: { t0: srcStart, t1: srcStart + 1 } });
   it.each([["--cut", [filler(1, "um"), filler(5, "uh")], "/edit/cut"], ["--mute", [own(1, "um"), own(5, "uh")], "/edit/redact"], ["--trim", [silence(1), silence(5)], "/edit/trim-silence"]] as const)("%s: each row its own write, once, all in one batch; what was refused is named", async (flag, issues, route) => {
     const { doc } = { doc: FIXTURES.plain() }, comp = compOf(doc).name ?? "";
     const server = { ...replies(), "/doc": { doc }, "/lint": { comp, issues, notRun: [] }, "/labels": { name: "adam", labels: [] }, [route]: { ok: true, queued: true, ticket: "w1" } };
@@ -86,22 +86,8 @@ describe("list --rule filler --dense", () => {
     expect(r).toMatchObject({ code: 0, sent: [], out: expect.stringMatching(/speaker by speaker[^]*no published episodes[^]*no stretch stands out/) as string });
     expect(await fst.run("problems", ["list", "--dense", "--comp", comp], server)).toMatchObject({ code: 2, out: expect.stringMatching(/--dense goes with/) as string });
   });
-});
-
-describe("a filler muted", () => {
-  const row = (more: object) => ({ ...silence(1), rule: "tau-filler", text: "um", spanClock: "track", category: "free", ...more });
-  const mute = async (more: object, ...who: string[]) => {
-    const { out, sent } = await fst.run("problems", ["resolve", "next", "--mute", ...who, ...ON], { ...replies(), "/labels": { name: "adam", labels: [] }, "/lint": { comp: "c", issues: [row(more)], notRun: [] }, "/edit/redact": { ok: true, queued: true, ticket: "w1" } });
-    return sent.length ? sent[0].body : out;
-  };
-  it("is its own speaker's word on their track, also under someone else's; not another's, nor one run into the word beside it", async () => {
-    const word = expect.objectContaining({ clock: "track", s0: 1, s1: 2 }) as object;
-    expect([await mute({}), await mute({}, "adam"), await mute({ otherTalking: true })]).toEqual([word, word, word]);
-    expect(await mute({}, "don")).toMatch(/this filler is adam's, not don's/);
-    expect(await mute({ category: "embedded" })).toMatch(/runs into the word beside it/);
-  });
-  it("on a row of another kind, --mute alone asks whom", async () => {
-    expect(await mute({ rule: "tau-cut-sound", mutes: [{ speaker: "don", s0: 1, s1: 2 }] })).toMatch(/--mute whom\? This row has a mute for don/);
+  it("--mutes too: those free to mute", async () => {
+    expect(await fst.run("problems", ["list", "--rule", "filler", "--mutes", "--comp", comp], server)).toMatchObject({ code: 0, sent: [], out: expect.stringMatching(/^0 um \/ uh/m) as string });
   });
 });
 

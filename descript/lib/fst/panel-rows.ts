@@ -180,6 +180,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       otherTalking: d.otherTalking, // tau-filler: someone is talking over it (silence only)
       quiet: d.quiet, // tau-filler: where a mute of it starts and ends
       noQuiet: d.noQuiet,
+      shortQuiet: d.shortQuiet,
       redact: d.redact,
       ...spanAs(i.rule, d.srcStart, d.srcEnd, d.spanClock),
       spanSeq: seqPair(d.spanSeq),

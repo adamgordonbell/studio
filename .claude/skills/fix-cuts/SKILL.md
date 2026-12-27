@@ -47,6 +47,7 @@ another project than the one loaded. Do not load a project over the owner's: ask
 | part overlapping speakers | `descript spread --project <p> --comp <c> --at <seq time> --first <speaker> [--span 1]` |
 | a row's own offer | `descript problems resolve <id> --move-edge\|--mute <s>\|--close-seam\|--spread <s>-first\|--ignore --project <p> --comp <c>` |
 | where fillers are thickest | `descript problems list --rule filler --dense --comp <c>`: the worst stretches in context, with the ids to mute |
+| fillers free to mute | `descript problems list --rule filler --mutes --comp <c>`: um / uh as one command; each like / right in its sentence, to choose by id |
 | fillers | `descript problems resolve <id> [<id> …] --mute --project <p> --comp <c>`: silent on their speaker's track, the pause stays; then `--rule silence` rows with `--trim`. `--cut` only where a mute will not do |
 | a row's edge, anywhere | `descript problems resolve <id> --edge-to <…> \| --edge-to-word "<w>" --project <p> --comp <c>` |
 | find a place, or read a stretch | `descript plays --project <p> --comp <c> --quote "<words>"` \| `--from <t> --to <t>` |

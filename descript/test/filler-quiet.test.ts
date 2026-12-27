@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { asTrack, type TrackT } from "../lib/clock-types.js";
 import { mayBeKept, isUm } from "../lib/filler-keep.js";
 import { quietAround } from "../lib/filler-quiet.js";
-import { mutesLines, mutesOf } from "../cli/filler-mutes.js";
+import { mutesLines, mutesOf } from "../lib/filler-mutes.js";
 import type { HeardWord } from "../lib/plays.js";
 import type { IdRow } from "../lib/problem-loop.js";
 import type { WordTile } from "../lib/tiling.js";
@@ -35,6 +35,14 @@ describe("the quiet beside a filler", () => {
     expect(round(quietAround(level([1.88, 2.3], [2.6, 3]), short, 1, 1))).toBe("before");
     expect(round(quietAround(level([2, 2.42], [2.6, 3]), [WORDS[0], WORDS[1], word("it", 2.3, 2.42)], 1, 1))).toBe("after");
     expect(round(quietAround(level([1, 3]), [word("so", 1, 2), WORDS[1], word("yes", 2.3, 3)], 1, 1))).toBe("both sides");
+  });
+  it("is not free where the next word is all but run in: there is somewhere to stop, for an ear to judge", () => {
+    const abut = [WORDS[0], WORDS[1], word("apparently", 2.3, 2.42)];
+    const beside = (gap: number) => quietAround(level([1, 1.5], [2, 2.29], [2.29 + gap, 2.6]), abut, 1, 1);
+    expect([beside(0.03), beside(0.05), beside(0)]).toMatchObject([{ short: "after" }, { span: {} }, { none: "after" }]);
+    expect(beside(0.05)).not.toHaveProperty("short");
+    const { span } = beside(0.05) as { span: { t1: number } };
+    expect(span.t1).toBeLessThanOrEqual(2.3); // and never into "apparently"
   });
   it("is not one frame: the closure of a t or a k is that", () => {
     const sound = level([1, 1.98], [1.99, 2.3], [2.6, 3]);
@@ -69,8 +77,8 @@ describe("the list of fillers free to mute", () => {
   const words = say(["ann", "so um we like it like that"]);
   const row = (id: string, k: number, text: string, more: object = {}) => ({ id, rule: "tau-filler", message: "", text, speaker: "ann", compTime: words[k].start, compTimeEnd: words[k].end, quiet: { t0: asTrack(0), t1: asTrack(1) }, ...more }) as unknown as IdRow;
   it("puts um and uh in one command, and like in its sentence, outside it", () => {
-    const m = mutesOf(words, [row("a", 1, "um"), row("b", 3, "like"), row("c", 5, "like"), row("d", 1, "um", { quiet: undefined, noQuiet: "after" }), row("e", 1, "um", { conf: "low" })]);
-    expect([m.batch, m.read, m.doubtful].map((l) => l.map((x) => x.id))).toEqual([["a"], ["b", "c"], ["e"]]);
+    const m = mutesOf(words, [row("a", 1, "um"), row("b", 3, "like"), row("c", 5, "like"), row("d", 1, "um", { quiet: undefined, noQuiet: "after" }), row("e", 1, "um", { conf: "low" }), row("f", 1, "um", { shortQuiet: "after" })]);
+    expect([m.batch, m.read, m.short, m.doubtful].map((l) => l.map((x) => x.id))).toEqual([["a"], ["b", "c"], ["f"], ["e"]]);
     const out = mutesLines(m, (ids) => `MUTE ${ids.join(" ")}`).join("\n");
     expect(out).toMatch(/^ {2}MUTE a$/m);
     expect(out).toMatch(/so um we \[like\] it like that/);

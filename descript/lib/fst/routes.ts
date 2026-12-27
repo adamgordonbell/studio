@@ -200,6 +200,8 @@ interface FindingFields extends RowCommon {
   /** tau-filler: free to mute, from the quiet before it to the quiet after it (track time); or the side with none */
   quiet?: QuietSpan;
   noQuiet?: "before" | "after" | "both sides";
+  /** tau-filler: the side where that quiet is too brief to call the filler free */
+  shortQuiet?: "before" | "after" | "both sides";
   /** tau-filler: the clip's mediaRefId — the clock seqStart/seqEnd live on */
   refId?: string;
   runStart?: RefT | null;

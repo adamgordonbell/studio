@@ -31,6 +31,10 @@ silence** — otherwise it clicks or clips a breath.
    - **embedded** — a side is loud (the word runs into the speaker's own speech) →
      cutting would click; never surfaced as removable
 
+   These say what may be **cut**. Whether a filler may be **muted** is a second fact on the
+   same row, worked out once by the lint rule and read by everything that offers or makes a mute
+   ([below](#free-to-mute)).
+
    Separately, each hit carries **`otherTalking`**: another speaker is voiced somewhere
    in the span a cut would take. This is not a category. A cut removes its stretch of the
    composition for every speaker, so a filler under talk can never be **cut**; it can be
@@ -152,14 +156,43 @@ word is, stays as it is. The word leaves the sequence's text with its sound, so 
 join can be too tight. It says first which cuts would leave under 0.25 s of quiet between the words on either side
 (by level: a transcript's word often runs on over the pause after it); add `--list` to be told and cut nothing.
 
+### Free to mute
+
+A mute makes no join, so it asks for less than a cut: somewhere quiet to start and somewhere quiet to stop. Each
+filler row says if it has them (`quiet`, the stretch between; or `noQuiet`, the side that has none), from the
+speaker's own track (`lib/filler-quiet.ts`):
+
+- **Quiet** is 40 dB under that speaker's speech, for 40 ms. From 20 to 40 ms (`shortQuiet`) the mute has somewhere to
+  stop, but the next word is almost run in: it is not called free, goes in no batch, and is listed to hear first. The tiers above count from the noise floor instead. On a
+  gated or denoised track the floor is digital silence, which makes "within 10 dB of it" −70 dBFS, and an ordinary
+  pause between two words often gets only to about −62. That is why a filler can be `near` or `embedded` with a pause either side.
+- **Beside it** is within 0.15 s, and never past the next word, however short. In "it's, like" the quiet is before
+  "it's": muting from there takes "it's" too, and the transcript may go on showing it.
+- **Under the other speaker** is its own fact (`otherTalking`), whatever the quiet says.
+- In a run ("right, um") with a word against it, or a cut through it, each word is looked at alone.
+
+A row that is there only for its mute has the category `embedded` and the chip `filler·mute`. No cut pool takes those,
+so this changed nothing about what may be cut.
+
+`descript problems list --rule filler --mutes --comp <name>` lists every filler that is free to mute and changes
+nothing. The ums and uhs come as one command to paste. A like or a right never does: it is shown in its sentence,
+with `KEEP?` where it may be doing work ("he's like", "like thirty years", a "right?" the other person answers), and goes by the id you name.
+Those with only a very short quiet beside them, or a doubtful label, are listed apart.
+
+`resolve <ids> --mute` runs from quiet to quiet. Of several ids, one with no quiet beside it is left out and named,
+and so is one whose mute would take any word but the filler. One id alone with no quiet is muted, with a warning.
+
+`edit silence-fillers`, the batch for fillers under the other speaker, still goes by its pool (`free`) and does not
+read this.
+
 ### Where they are thickest
 
 `descript problems list --rule filler --dense --comp <name>` counts um, uh, like and right within 10 s either side
 of each one, one speaker at a time, and prints the stretches that go far over that speaker's own normal, worst
 first, with the words around them (`lib/filler-density.ts`). In each it marks fillers that could go (trusted label,
-quiet at both edges, nobody else talking), an um or uh before a like or right, counting again after each and
-stopping at the speaker's normal: the aim is to thin the worst, not to scrub. It ends with the ids as one `--mute`
-command and changes nothing. It counts words, and cannot tell "it was, like, huge" from "it's like chess".
+free to mute, nobody else talking), an um or uh before a like or right, counting again after each and
+stopping at the speaker's normal: the aim is to thin the worst, not to scrub. It ends with the ums and uhs as one `--mute`
+command, and the ids of the likes and rights to choose from, and changes nothing. It counts words, and cannot tell "it was, like, huge" from "it's like chess".
 
 It also holds the composition against episodes already published with the same people in them. `descript
 filler-baseline <name>=<backup>#<composition> …` makes that file (`~/.config/studio/filler-baseline.json`; it is one
@@ -196,7 +229,7 @@ run start).
 
 - **near** rows outside `word-safe`'s hesitation subset — FST shows per-row
   `Remove "word" (near)` buttons for manual listen-then-cut
-- **embedded** hits — never surfaced at all (cutting clicks)
+- **embedded** hits — never offered as a cut (it would click); a row at all only where one is free to mute
 - **anything under the other speaker** is never cut. FST shows only `Silence` on those
   rows, and `edit silence-fillers` is the batch form: same pool, confidence gate and
   ignores as `remove-fillers`, default pool `auto` (free pure hesitations)
@@ -210,7 +243,8 @@ run start).
 |---|---|---|
 | Mislabeled word anchor | Cut removes wrong audio / half a real word | conf=low gate — never batch-cut, ⚠ in FST |
 | Near seam cut anyway | Click or clipped breath at the seam | `near` excluded from free pools; listen-first per-row buttons |
-| Embedded filler cut | Audible click | Category never surfaced as removable |
+| Embedded filler cut | Audible click | Category never offered as a cut |
+| Mute reaches past a short neighbouring word | The word goes too, and the transcript may still show it | The quiet is looked for only up to the neighbour's tile; a mute that would take another word is refused |
 | Filler under the other speaker cut | Their words go with it | `otherTalking` rows are in no cut pool; Silence only |
 | Upgrade dip is actually a soft word onset | Cut takes part of the NEXT word | Outward dip search stops at neighbour word boundaries; rescued rows stay reviewable |
 | Batch creates NEW seam problems | New `tau-cut-sound` or `tau-suspect-seam` rows where the cuts landed | Post-apply re-lint runs automatically; new rows land in the problems panel (the "ear queue") |
@@ -225,6 +259,8 @@ run start).
 | Shared constants (lexicon, tiers, conf thresholds) | `labels-contract.json` |
 | Label file format | [labels-format.md](labels-format.md) |
 | Detector + categories + conf gate | `lib/filler-detect.ts` |
+| Free to mute, and from where to where | `lib/filler-quiet.ts` |
+| Hints of a like or right worth keeping | `lib/filler-keep.ts` |
 | Pools + batch edit computation | `lib/remove-fillers-edits.ts` |
 | Word-tail concept | `lib/labels.ts` (`tailEnd`) |
 | Interior-cut primitive | `lib/fst/edits.ts` (`keptPiecesAfterCuts`) |

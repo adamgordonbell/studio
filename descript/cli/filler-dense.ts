@@ -7,6 +7,7 @@
  */
 import { readBaseline, usualFor, type Usual } from "../lib/filler-baseline.js";
 import { castOf, isFiller, ratesOf, spokenOf, spreadOf, thickStretches, type Candidate, type Spread, type Stretch } from "../lib/filler-density.js";
+import { isUm } from "../lib/filler-keep.js";
 import type { IdRow } from "../lib/problem-loop.js";
 import type { HeardWord } from "../lib/plays.js";
 import { formatTime } from "../lib/utils.js";
@@ -14,9 +15,9 @@ import { formatTime } from "../lib/utils.js";
 interface OfSpeaker { speaker: string; words: number; fillers: number; per100: number; perMinute: number; window: Spread; usual?: Usual }
 export interface ThickReport { cast: string; speakers: OfSpeaker[]; stretches: Stretch[] }
 
-/** Heard right, quiet at both edges, nobody else talking: what may be suggested. */
+/** Heard right, free to mute, nobody else talking: what may be suggested. */
 const could = (rows: readonly IdRow[]): Candidate[] =>
-  rows.flatMap((r) => (r.rule === "tau-filler" && r.category === "free" && r.conf !== "low" && !r.otherTalking && r.speaker && r.text && r.compTime != null && r.compTimeEnd != null
+  rows.flatMap((r) => (r.rule === "tau-filler" && r.quiet && !r.shortQuiet && r.conf !== "low" && !r.otherTalking && r.speaker && r.text && r.compTime != null && r.compTimeEnd != null
     ? [{ id: r.id, speaker: r.speaker, text: r.text, from: r.compTime, to: r.compTimeEnd }] : []));
 
 export function thickReport(heard: readonly HeardWord[], rows: readonly IdRow[]): ThickReport {
@@ -67,10 +68,12 @@ export function thickLines(report: ThickReport, heard: readonly HeardWord[], mut
     "The count cannot tell a filler from a word doing work (\"it's like chess\"): read each one, and drop the ids to keep.");
   for (const s of shown) {
     const norm = usual.get(s.speaker)?.window?.median;
-    out.push("", `${formatTime(s.from + 10)}  ${s.speaker}: ${s.count} in 20 s, normal here ${s.normal}${norm ? `, ${(s.count / norm).toFixed(1)} times the published ${norm}` : ""}${s.suggested.length ? `; ${s.left} without the ${s.suggested.length} marked` : "; none can go cleanly (an edge on a sound, a doubtful label, or someone else talking)"}`);
+    out.push("", `${formatTime(s.from + 10)}  ${s.speaker}: ${s.count} in 20 s, normal here ${s.normal}${norm ? `, ${(s.count / norm).toFixed(1)} times the published ${norm}` : ""}${s.suggested.length ? `; ${s.left} without the ${s.suggested.length} marked` : "; none can go cleanly (no quiet beside it, a doubtful label, or someone else talking)"}`);
     out.push(...inContext(heard, s));
   }
-  const ids = [...new Set(shown.flatMap((s) => s.suggested.map((c) => c.id)))];
-  if (ids.length > 0) out.push("", `The ${ids.length} marked, silenced on their speaker's own track with their time kept (nothing is done until you run it):`, `  ${mute(ids)}`);
+  const marked = shown.flatMap((s) => s.suggested), idsOf = (cs: Candidate[]) => [...new Set(cs.map((c) => c.id))];
+  const ums = idsOf(marked.filter((c) => isUm(c.text))), words = idsOf(marked.filter((c) => !isUm(c.text)));
+  if (ums.length > 0) out.push("", `The ${ums.length} marked um / uh, silenced on their speaker's own track with their time kept (nothing is done until you run it):`, `  ${mute(ums)}`);
+  if (words.length > 0) out.push("", `The ${words.length} marked like / right go by the ids you choose, once read: ${words.join(" ")}`);
   return out;
 }

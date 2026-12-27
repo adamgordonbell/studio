@@ -26,7 +26,7 @@ import type { Edit } from "../store/types.js";
 import { playedLen, type PlayDur } from "../clock-types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
-import { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
+import { renderAudio, buildTauMap, findSilentRegions, outsidePauses } from "./render.js";
 import { planEdits, type WordTimingMap } from "./trim-silence.js";
 import { candidates, maxEndTo, valueRange } from "../span-index.js";
 import { trimEditsToStoreEdits } from "./trim-silence-edits.js";
@@ -167,7 +167,7 @@ export function planSilence(
   const audio = renderAudio(taus, energyMap);
   const mapping = buildTauMap(taus, audio.sampleRate);
   const threshold = silenceThresholdFor(audio, options.silenceThreshold);
-  const regions = findSilentRegions(audio, threshold, minSilence);
+  const regions = outsidePauses(findSilentRegions(audio, threshold, minSilence), taus, minSilence);
   const totalSilence = regions.reduce((s, r) => s + r.duration, 0);
 
   const items: SilenceItem[] = [];

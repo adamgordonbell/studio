@@ -215,9 +215,10 @@ export async function main(): Promise<void> {
     for (const l of said) console.log(l);
     if (!made?.edits.length) continue;
     const at = new Date().toISOString(), after = await quietly(() => lookAt(applyEdits(now.project, made.edits, { share: true }), comp, hear));
-    // a row for each thing the step was for. A mute can clear another finding too, and two rows of one silence are one undo
-    const about = (l: Look) => l.issues.filter((x) => x.rule === (made.op === "silence-fillers" ? "tau-filler" : "tau-silence"));
-    const rows: ActionEntry[] = stampRun(rowsForWrite({ op: made.op, at, comp, pre: now.project, edits: made.edits, after: after.project }, { before: about(now), after: about(after) }), now.project);
+    // A row for each filler, and none for another finding that a mute cleared too: two rows of one silence are one undo. The trims
+    // are one row: a shorter pause moves which silences elsewhere count as long, and what cleared those is not theirs to undo.
+    const fillers = (l: Look) => l.issues.filter((x) => x.rule === "tau-filler");
+    const rows: ActionEntry[] = stampRun(rowsForWrite({ op: made.op, at, comp, pre: now.project, edits: made.edits, after: after.project }, made.op === "silence-fillers" ? { before: fillers(now), after: fillers(after) } : undefined), now.project);
     const half = notWhollyUndone(after.project, rows), stops = half ? [`its undo would not give everything back: ${half}`] : saves === 0 && apply ? store.gate(projectId, after.project) : [];
     if (stops.length) {
       refused = true;

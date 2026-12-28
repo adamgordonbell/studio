@@ -424,7 +424,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       Promise.all([postEdit(WRITES[op].path as (typeof WRITES)[O]["path"],{baseSeq:base??undefined,...params}),hashDocAsync(doc.doc)]).then(function([r,ours]){
         answer=r; dispatch({ev:"made",id,seq:r.seq,hash:r.hash,ours,mended:!!r.mended}); },function(err: unknown){
         const status=err instanceof ApiError?err.status:undefined;
-        const text=err instanceof DOMException&&err.name==="TimeoutError" ? "no confirmation from the server in "+GIVE_UP_MS/1000+"s — reverted; re-check and retry" : "edit didn’t apply ("+errText(err)+") — reverted";
+        const text=err instanceof DOMException&&err.name==="TimeoutError" ? "the server took over "+GIVE_UP_MS/1000+"s to answer — this edit may still have been made: wait a few seconds, or reload, before making it again" : "edit didn’t apply ("+errText(err)+") — reverted";
         dispatch({ev:"refused",id,why:status===409||status===OTHER_PROJECT?"moved":status===422?"cannot":"failed",text,head:headOf(err)}); }); };
     out.set(id,{ send, failed:tell.failed, made:function(){ showHint(okMsg+alsoMended(answer)+pvRecheckHint(op)); setEditDepths(answer);
       // Its History row comes after the relint, seconds later, and `avail` with it. An undo sent before that

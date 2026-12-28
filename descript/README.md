@@ -127,6 +127,7 @@ The format's grammar and fixtures are in [`episode-format/`](../episode-format/)
 `tsx watch`. To keep it up all the time, run plain `tsx` under a supervisor that restarts it when
 it exits. The server watches `cli/` and `lib/` itself: when the code changes it shows a banner,
 then exits at a quiet moment (never during a write) so the supervisor can start it on the new code.
+Give it no project: it then comes back to the one open last. A project given is opened on every start.
 `curl -X POST http://127.0.0.1:8772/restart` does the same on request, and `GET /status` reports
 `stale`, `pid` and `inflightWrites`.
 

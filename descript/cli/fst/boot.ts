@@ -1,5 +1,5 @@
 /**
- * boot.ts — the first project of a run: the one remembered, else the one asked for, else any that loads;
+ * boot.ts — the first project of a run: the one asked for, else the one remembered, else any that loads;
  * and while none does, a page on the port that says why.
  *
  * In: how to load a project, how to list them, which to try. Out: the first that opened. Owns the port
@@ -30,19 +30,19 @@ export interface FirstProject {
   last: LastOpen;
 }
 
-/** The first project that loads. A remembered one goes before the one asked for: under a supervisor the
- *  argument is a seed, not a fresh choice. A composition name that the project does not have throws. */
+/** The first project that loads: the one asked for goes before the remembered one, on every start, so a run that is to
+ *  come back to what was open last names none. A composition name that the project does not have throws. */
 export async function firstThatLoads(o: FirstProject & { load: Load; list: () => Promise<ListedProject[]> }): Promise<Opened> {
   const { asked, last } = o;
   const other = last.projectId !== undefined && last.projectId !== asked ? last.projectId : undefined;
   const wanted: { id: string; on: OpenOn; files: string[]; why: string }[] = [
+    { id: asked, on: { typed: o.comp, remembered: last.comps?.[asked] }, files: o.localFiles, why: "asked-for" },
     ...(other !== undefined ? [{ id: other, on: { remembered: last.comps?.[other] }, files: [], why: "remembered" }] : []),
-    { id: asked, on: { typed: o.comp, ...(other !== undefined ? {} : { remembered: last.comps?.[asked] }) }, files: o.localFiles, why: other !== undefined ? "arg fallback" : "arg" },
   ].filter((c) => c.id !== "");
   let failed: Error | null = null;
   for (const { id, on, files, why } of wanted) {
     try {
-      if (why !== "arg") console.log(`   resuming ${why} project ${id}`);
+      if (why === "remembered") console.log(`   resuming ${why} project ${id}`);
       return await o.load(id, on, files);
     } catch (e) {
       if (e instanceof CompositionNameError) throw e; // the project is there: not the fallback, which would open another over a mistyped name

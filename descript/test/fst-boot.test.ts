@@ -21,10 +21,13 @@ async function tried(o: Partial<FirstProject>, loads: string[], list: string[] =
 }
 
 describe("firstThatLoads", () => {
-  it("the remembered project before the one asked for, on its remembered composition", async () => {
+  it("the project asked for before the remembered one, on the composition typed, else the one last open in it", async () => {
     const last = { projectId: "last", comps: { last: "main", asked: "other" } };
-    expect(await tried({ last, comp: "typed" }, ["last"])).toEqual({ opened: "last", calls: [["last", { remembered: "main" }, []]] });
-    expect((await tried({ last, comp: "typed" }, ["asked"])).calls[1]).toEqual(["asked", { typed: "typed" }, []]);
+    expect(await tried({ last, comp: "typed" }, ["asked", "last"])).toEqual({ opened: "asked", calls: [["asked", { typed: "typed", remembered: "other" }, []]] });
+    expect((await tried({ last, comp: "typed" }, ["last"])).calls[1]).toEqual(["last", { remembered: "main" }, []]);
+  });
+  it("the remembered one when none is asked for", async () => {
+    expect((await tried({ asked: "", last: { projectId: "last" } }, ["last"])).calls).toEqual([["last", {}, []]]);
   });
   it("the same one remembered and asked for is tried once", async () => {
     const { calls } = await tried({ last: { projectId: "asked", comps: { asked: "main" } }, comp: "typed" }, ["asked"]);

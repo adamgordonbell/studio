@@ -14,7 +14,8 @@
  * `--offline-edits` (with --allow-write): an edit made while this server cannot be reached is kept in the browser
  * and sent when it is back (docs/editor-sync.md). Without it such an edit is taken back.
  *
- * `--source` takes one list, separated by commas. With no project it opens the one open last. The port is --port, else $FST_PORT, else 8772.
+ * `--source` takes one list, separated by commas. A project given is the one opened; with none it is the one
+ * open last. `--no-resume` neither goes by the composition open last nor notes what it opened. The port is --port, else $FST_PORT, else 8772.
  *
  * See docs/folded-source-timeline.md.
  */

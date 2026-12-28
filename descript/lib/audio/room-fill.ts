@@ -24,7 +24,7 @@ const LEAST_S = 0.06;
 /** s — a gap this many times its tape is left alone: the repeat would be heard. */
 const MOST_REPEATS = 6;
 /** s — the clips beside a gap fade over this much; the room fades the other way under them. */
-const RAMP_S = 0.005;
+export const RAMP_S = 0.005;
 const FRAME_S = 0.005;
 
 /** Half-open sample range. */
@@ -32,6 +32,23 @@ export type Span = [from: number, to: number];
 export type RoomFill = { filled: true; roomDb: number; tape: number } | { filled: false; why: "no room heard" | "no quiet tape near" };
 
 const percentile = (sorted: number[], p: number): number => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+
+/** s — a dead stretch shorter than this is over before it is heard. */
+const DEAD_MIN_S = 0.04;
+
+/** Where the mix is digital silence: every track is off at once, as where two mutes overlap. Tape is never
+ *  that silent, so no recorded quiet is taken for it. */
+export function deadStretches(pcm: Int16Array, sr: number): Span[] {
+  const out: Span[] = [];
+  for (let i = 0; i < pcm.length; i++) {
+    if (pcm[i] !== 0) continue;
+    let e = i;
+    while (e < pcm.length && pcm[e] === 0) e++;
+    if (e - i >= DEAD_MIN_S * sr) out.push([i, e]);
+    i = e;
+  }
+  return out;
+}
 
 /** Fill `gap` in `pcm`, in place. `gaps`: every gap in these samples; none of them is tape. */
 export function fillGap(pcm: Int16Array, gap: Span, gaps: Span[], sr: number): RoomFill {

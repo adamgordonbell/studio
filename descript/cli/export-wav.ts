@@ -51,7 +51,7 @@ import { buildMixTimeline, type MixTimeline } from "../lib/mixdown.js";
 import { renderMix, totalFrames, wavHeader, SAMPLE_RATE, placeClip, type MediaSource } from "../lib/audio/mixdown-render.js";
 import { FragmentMedia, OriginalMedia, prepareOriginal, type SegmentFiles } from "../lib/audio/mixdown-media.js";
 import { downloadMediaArtifact, ensureFreshJwt, fetchAudioPlaylist, MtsSegments } from "../lib/descript-api.js";
-import { fillGap, ROOM_REACH_S, type Span } from "../lib/audio/room-fill.js";
+import { deadStretches, fillGap, ROOM_REACH_S, type Span } from "../lib/audio/room-fill.js";
 import { compPlaces } from "../lib/coordinate-clock.js";
 import { formatTimeHundredths } from "../lib/utils.js";
 import { mustGet } from "../lib/maps.js";
@@ -103,12 +103,26 @@ export function neededFragments(tl: MixTimeline, providers: Map<string, SegmentF
   return need;
 }
 
+/** Fill `into` from the file: one read gives at most 2 GB, and may give less than was asked. */
+function readAll(fd: number, into: Buffer, at: number): void {
+  for (let got = 0; got < into.length; ) {
+    const n = fs.readSync(fd, into, got, Math.min(into.length - got, 1 << 28), at + got);
+    if (n === 0) throw new Error("the rendered file ended early");
+    got += n;
+  }
+}
+
 /** Put the room under the gaps of a rendered file, and say what became of them. */
 function fillGaps(file: string, headerBytes: number, all: Span[]): void {
   const fd = fs.openSync(file, "r+");
   try {
     const frames = (fs.fstatSync(fd).size - headerBytes) / 2;
-    const gaps = all.map(([a, b]): Span => [Math.max(0, a), Math.min(frames, b)]).filter(([a, b]) => b > a);
+    const put = all.map(([a, b]): Span => [Math.max(0, a), Math.min(frames, b)]).filter(([a, b]) => b > a);
+    // and where every track is muted at once
+    const whole = new Int16Array(frames);
+    readAll(fd, Buffer.from(whole.buffer), headerBytes);
+    const muted = deadStretches(whole, SAMPLE_RATE).filter(([a, b]) => a > 0 && b < frames && !put.some(([x, y]) => a < y && b > x));
+    const gaps = [...put, ...muted];
     const left: string[] = [];
     const reach = ROOM_REACH_S * SAMPLE_RATE;
     for (const [a, b] of gaps) {
@@ -121,7 +135,7 @@ function fillGaps(file: string, headerBytes: number, all: Span[]): void {
       if (got.filled) fs.writeSync(fd, bytes, 0, bytes.length, headerBytes + w0 * 2);
       else left.push(`${formatTimeHundredths(a / SAMPLE_RATE)} (${got.why})`);
     }
-    if (gaps.length > 0) console.log(`5. Pauses put in: ${gaps.length - left.length} of ${gaps.length} filled with the room beside them${left.length > 0 ? `; left silent: ${left.join(", ")}` : ""}`);
+    if (gaps.length > 0) console.log(`5. Dead stretches: ${put.length} pause(s) put in, ${muted.length} where every track is muted; ${gaps.length - left.length} of ${gaps.length} filled with the room beside them${left.length > 0 ? `; left silent: ${left.join(", ")}` : ""}`);
   } finally {
     fs.closeSync(fd);
   }

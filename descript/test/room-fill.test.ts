@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillGap, type Span } from "../lib/audio/room-fill.js";
+import { deadStretches, fillGap, type Span } from "../lib/audio/room-fill.js";
 
 const SR = 8000;
 const s = (t: number) => Math.round(t * SR);
@@ -38,5 +38,15 @@ describe("fillGap", () => {
     fillGap(pcm, gap, [gap, other], SR);
     expect(level(pcm, gap)).toBeGreaterThan(-58);
     expect(level(pcm, other)).toBeLessThan(-100);
+  });
+});
+
+describe("deadStretches", () => {
+  it("finds where every track is off, not quiet tape and not a sample or two of zero", () => {
+    const gap: Span = [s(6.1), s(6.35)], pcm = tape(-55, gap);
+    pcm.fill(0, s(2.5), s(2.5) + 8);
+    expect(deadStretches(pcm, SR)).toHaveLength(1);
+    const [a, b] = deadStretches(pcm, SR)[0];
+    expect(Math.abs(a - gap[0]) + Math.abs(b - gap[1])).toBeLessThan(6);
   });
 });

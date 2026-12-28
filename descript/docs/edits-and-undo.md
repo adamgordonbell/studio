@@ -141,8 +141,9 @@ There were two ways to do it:
 
 Only the last row is for the tape, and it depends on the recording. Tracks that went through a noise gate
 are near digital silence between words, so there is nothing to match, and the gap is the one no pass can
-mistake for residue. Where the room can be heard (over -60 dB in the quiet near the join) the dry run says
-that the gap may sound like a hole. There is no tape option for that case.
+mistake for residue. Where the room can be heard, a silent gap is a hole in it, so `export-wav` puts a quiet
+moment of the tape beside it under the gap (lib/audio/room-fill.ts); the project keeps the gap. The editor and an
+export from the app still play it silent, and the dry run says when it may sound like a hole.
 
 What a pause does not mend is a cut through sound. A clip that stops at speech level is masked by the next
 one; beside silence it is bare. The dry run gives the level right at the cut on both sides and says so.

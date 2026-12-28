@@ -2,8 +2,11 @@
  * Rule: comp-draft-missing (needs the composition's draft)
  *
  * A composition is built from a draft, and the draft is what the episode is meant to say.
- * This rule reads the composition's own transcript text against that draft and reports every
- * place where the draft has words the composition no longer plays.
+ * This rule reads the composition's own transcript text against that draft and reports, in one
+ * row, that the draft has words the composition no longer plays: how many, in how many places,
+ * and the longest. One row and not one a place, because every cut made by hand is such a place
+ * until the draft is pulled, and a list of them says nothing the editor's user did not just do.
+ * The places are in its data, and `descript check` prints them.
  *
  * Why it exists: on a real episode (2026-12-04) a silence trim read loudness on the wrong clock and cut
  * 493 spoken words out of the middle of sentences, including the sign-off. Every audio rule
@@ -23,14 +26,15 @@
 
 import { wordKeys } from "../../word-key.js";
 import { asComp } from "../../clock-types.js";
-import { atComp } from "../finding-time.js";
+import { atComp, timeLabel } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { compositionSubject } from "../subject.js";
 import { isActiveAudioTau, playsFor } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
 
-export interface CompDraftMissingPayload {
+/** One place where the draft has words the composition does not. */
+export interface DraftPlace {
   /** where the missing words would play: the seam they were cut from, or thereabouts */
   compTime: number;
   /** the clip that follows the missing words */
@@ -43,6 +47,12 @@ export interface CompDraftMissingPayload {
   draftAfter: string;
   /** what the composition has in their place, when it has something else */
   compHas: string | undefined;
+  /** all of it as a line, as `descript check` prints it */
+  said: string;
+}
+export interface CompDraftMissingPayload {
+  /** in the composition's order; none when the draft is not this composition's */
+  places: DraftPlace[];
 }
 
 /** Past this share of the draft differing, the draft is not this composition's. */
@@ -55,10 +65,24 @@ export function compareWords(text: string): string[] {
 }
 const squash = (ws: string[]) => ws.join("").replace(/'/g, "");
 
+const plural = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
+type Found = Omit<DraftPlace, "said">;
+const shownWords = (p: Found): string => {
+  const ws = p.draftWords.split(" ");
+  return ws.length > 12 ? `${ws.slice(0, 6).join(" ")} … ${ws.slice(-4).join(" ")}` : p.draftWords;
+};
+function placeText(p: Found): string {
+  const has = p.compHas?.split(" ") ?? [];
+  return timeLabel(atComp(asComp(p.compTime))) +
+    `: the draft has “${shownWords(p)}” here (${plural(p.wordCount, "word")}) and the composition does not — ` +
+    `“…${p.draftBefore} [${shownWords(p)}] ${p.draftAfter}…”` +
+    (has.length ? ` (composition has “${has.slice(0, 8).join(" ")}”)` : "");
+}
+
 export const compDraftMissingRule = defineRule({
   name: "comp-draft-missing",
   description:
-    "Words the composition's draft has that the composition no longer plays — a step removed speech it should have kept. Compared on the composition's own transcript text; spelling-only differences and hesitations (um, uh) are not reported. Needs the draft the composition was built from (recorded by `descript build`, or `descript lint --draft`).",
+    "Words the composition's draft has that the composition no longer plays — the draft is behind the edit (`descript pull` brings it up to date), or a step removed speech it should have kept. One row a composition. Compared on the composition's own transcript text; spelling-only differences and hesitations (um, uh) are not reported. Needs the draft the composition was built from (recorded by `descript build`, or `descript lint --draft`).",
   needs: ["drafts"],
 
   check({ comps, drafts }) {
@@ -90,10 +114,11 @@ export const compDraftMissingRule = defineRule({
           message: `more than half of ${draft.path} is not in this composition — is it the draft this was built from?`,
           subject,
           fixable: false,
-          data: { compTime: 0, tauId: undefined, draftWords: "", wordCount: 0, draftBefore: "", draftAfter: "", compHas: undefined },
+          data: { places: [] },
         });
         continue;
       }
+      const places: DraftPlace[] = [];
       for (const h of hunks) {
         if (h.a1 === h.a0) continue; // the composition has extra words — not this rule
         const missing = want.slice(h.a0, h.a1);
@@ -114,24 +139,31 @@ export const compDraftMissingRule = defineRule({
           compTime = starts[p.tau] + (p.i / p.n) * dur;
           tauId = tau.id;
         }
-        const draftWords = missing.join(" ");
-        const draftBefore = want.slice(Math.max(0, h.a0 - CONTEXT), h.a0).join(" ");
-        const draftAfter = want.slice(h.a1, h.a1 + CONTEXT).join(" ");
-        const shown = missing.length > 12 ? `${missing.slice(0, 6).join(" ")} … ${missing.slice(-4).join(" ")}` : draftWords;
-        issues.push({
-          rule: "comp-draft-missing",
-          severity: "warn",
-          at: atComp(asComp(compTime)),
-          message:
-            `the draft has “${shown}” here (${missing.length} word${missing.length === 1 ? "" : "s"}) and the composition does not — ` +
-            `“…${draftBefore} [${shown}] ${draftAfter}…”` +
-            (has.length ? ` (composition has “${has.slice(0, 8).join(" ")}”)` : ""),
-          subject,
-          which: `${draftBefore} [${draftWords}] ${draftAfter}`,
-          fixable: false,
-          data: { compTime, tauId, draftWords, wordCount: missing.length, draftBefore, draftAfter, compHas: has.length ? has.join(" ") : undefined },
-        });
+        const found: Found = {
+          compTime,
+          tauId,
+          draftWords: missing.join(" "),
+          wordCount: missing.length,
+          draftBefore: want.slice(Math.max(0, h.a0 - CONTEXT), h.a0).join(" "),
+          draftAfter: want.slice(h.a1, h.a1 + CONTEXT).join(" "),
+          compHas: has.length ? has.join(" ") : undefined,
+        };
+        places.push({ ...found, said: placeText(found) });
       }
+      if (!places.length) continue;
+      const longest = places.reduce((a, b) => (b.wordCount > a.wordCount ? b : a));
+      issues.push({
+        rule: "comp-draft-missing",
+        severity: "warn",
+        // no `at`: it is about the whole composition, and has no place to jump to
+        message:
+          `the draft is behind this composition: ${plural(places.reduce((n, p) => n + p.wordCount, 0), "word")} it has, in ${plural(places.length, "place")}, no longer play. ` +
+          `\`descript pull\` brings it up to date. ${places.length > 1 ? "The longest" : "They are"}: “${shownWords(longest)}”`,
+        subject,
+        which: "draft",   // the same row while the draft is behind, whatever is cut next
+        fixable: false,
+        data: { places },
+      });
     }
     return issues;
   },

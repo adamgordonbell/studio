@@ -216,7 +216,7 @@ export async function main() {
         draft: rel(c.draft),
         inProject: [...compNames],
         ...(not.length ? { notRun: not } : {}),
-        missing: compIssues.filter((i) => compositionOf(i.subject) === inDoc).map((i) => findingText(i)),
+        missing: compIssues.filter((i) => compositionOf(i.subject) === inDoc).flatMap((i) => (i.rule === "comp-draft-missing" && i.data.places.length ? i.data.places.map((p) => p.said) : [findingText(i)])),
         fix: fixFor("unknown", rebuildable, at),
       };
       // Not a link, a stage: may this composition still be rebuilt from its draft, or is it

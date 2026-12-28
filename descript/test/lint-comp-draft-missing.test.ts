@@ -51,18 +51,25 @@ describe("comp-draft-missing", () => {
     taus[1].isScriptClip = true;
     delete taus[1].audioSegment;
     const issues = runRule(compDraftMissingRule, d, { drafts: { d1: draft } });
-    expect(issues.map((i) => i.data.draftWords)).toEqual(["and see where you won"]);
+    expect(issues.flatMap((i) => i.data.places.map((p) => p.draftWords))).toEqual(["and see where you won"]);
   });
 
   it("is silent when the composition says what the draft says", () => {
     expect(check(["So it's like, hey, play a whole bunch of tic-tac-toe games ", "and see where you won.\n", "Um, yeah, 'cause they train it on Shogi, which is a chess-like game.\n"])).toEqual([]);
   });
 
-  it("reports draft words cut out at a seam, at that seam", () => {
+  it("is one row however much was cut, the same one after the next cut, with each place at its seam", () => {
     const issues = check(["So it's like, hey, play a whole bunch ", "games and see where you won.\n", "Um, yeah, 'cause they train ", "which is a chess-like game.\n"]);
-    expect(issues.map((i) => i.data.draftWords)).toEqual(["of tic tac toe", "it on shogi"]);
-    expect(issues[0].data).toMatchObject({ compTime: 2, tauId: "t1", wordCount: 4, draftBefore: "hey play a whole bunch", draftAfter: "games and see where you" });
-    expect(issues[1].data.compTime).toBe(6);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].at).toBeUndefined();
+    expect(issues[0].message).toBe("the draft is behind this composition: 7 words it has, in 2 places, no longer play. `descript pull` brings it up to date. The longest: “of tic tac toe”");
+    const { places } = issues[0].data;
+    expect(places.map((p) => p.draftWords)).toEqual(["of tic tac toe", "it on shogi"]);
+    expect(places[0].said).toBe("0:02: the draft has “of tic tac toe” here (4 words) and the composition does not — “…hey play a whole bunch [of tic tac toe] games and see where you…”");
+    const less = check(["So it's like, hey, play a whole bunch ", "games.\n", "Um, yeah, 'cause they train ", "which is a chess-like game.\n"]);
+    expect([less.length, less[0].which]).toEqual([1, issues[0].which]);
+    expect(places[0]).toMatchObject({ compTime: 2, tauId: "t1", wordCount: 4, draftBefore: "hey play a whole bunch", draftAfter: "games and see where you" });
+    expect(places[1].compTime).toBe(6);
   });
 
   it("does not report spelling, fillers, or words only the composition has", () => {

@@ -17,3 +17,6 @@ export function showHint(msg: string, bad = false, why?: string): void {
   h.textContent = msg;
   if (!bad) setTimeout(() => { if (h.textContent === msg) { h.textContent = ""; h.style.color = ""; } }, SHOWN_MS);
 }
+
+/** Said where a press would edit, from too far out to see what. */
+export const TOO_FAR_OUT = "zoom in to edit here (⇧ scroll, or pinch)";

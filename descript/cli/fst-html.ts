@@ -60,6 +60,9 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   .crumb .crumbhere{display:flex;gap:6px;color:var(--fg);font-weight:600;min-width:0} .crumbmore{color:#7fb0ff}
   .crumbname,.sect{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .crumbname{max-width:44ch}
   .secmenu{position:absolute;left:52px;top:calc(100% + 4px);z-index:70;width:430px;max-width:80vw;max-height:70vh;overflow-y:auto;background:#161b26;border:1px solid #3d4658;border-radius:8px;padding:6px 0;box-shadow:0 10px 30px #000a}
+  .cutmenu{position:fixed;z-index:90;min-width:132px;background:#161b26;border:1px solid #3d4658;border-radius:8px;padding:4px 0;box-shadow:0 10px 30px #000a;outline:none}
+  .cutmenu button{display:block;width:100%;padding:5px 14px;border:0;border-radius:0;background:none;color:#d5dae5;text-align:left;font-size:12.5px}
+  .cutmenu button:hover:not([aria-disabled]),.cutmenu button:focus:not([aria-disabled]){background:#3d6fb8;color:#fff;outline:none} .cutmenu button[aria-disabled]{color:#6b7384;cursor:default}
   .secmenu .secrow{display:flex;gap:10px;width:100%;padding:4px 12px;border-radius:0;color:#d5dae5;text-align:left;font-size:12.5px}
   .secmenu .secrow.on{background:#3d6fb8;color:#fff;font-weight:600} .secmenu .secrow:focus{outline:2px solid #7fb0ff;outline-offset:-2px}
   .secn{width:18px;text-align:right;opacity:.55} .sect{flex:1} .sectime{min-width:40px;text-align:right;opacity:.7;font-variant-numeric:tabular-nums}

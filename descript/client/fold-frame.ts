@@ -22,6 +22,7 @@ import { sectionAt, type Section } from "../lib/fst/sections.js";
 import { keptAt, type KeptSegment, type SourcedSegment, type ViewSegment } from "../lib/fst/types.js";
 import type { DragState } from "./store.js";
 import { atTrimFloor, dragPreview, edgeCands, handleHalf, HANDLE_PX, pickEdge, seated, type Edge, type EdgeAt, type TrimView } from "./trim-drag.js";
+import { middleX, sameSpace, spaceGrip, spacePreview, spotAt, THREE_TARGETS_PX, type HeldSpace, type SpaceGrip, type SpotAt } from "./space-drag.js";
 import { fmtDur, fmtR, niceStep, rangeIn } from "./util.js";
 
 // The strips above the clips, top to bottom: the whole episode (not scrolled), one flag per
@@ -34,7 +35,7 @@ export const MARKB = 46;
 export const RB = 40 + OVERB + MARKB;
 
 /** Fonts a width is measured in here and the text drawn in there. */
-export const FOLD_FONT = { badge: "600 15px sans-serif", word: "20px -apple-system,sans-serif", flag: "bold 18px sans-serif", ruler: "22px sans-serif", section: "600 23px -apple-system,sans-serif", mark: "18px sans-serif" };
+export const FOLD_FONT = { badge: "600 15px sans-serif", word: "20px -apple-system,sans-serif", flag: "bold 18px sans-serif", ruler: "22px sans-serif", section: "600 23px -apple-system,sans-serif", mark: "18px sans-serif", space: "600 20px -apple-system,sans-serif" };
 
 const HANDLE = HANDLE_PX * DPR;
 /** from further out than this a cut is not marked: an hour has hundreds */
@@ -58,6 +59,11 @@ export interface FoldInputs {
   size: { w: number; h: number };
   drag: DragState | null;
   hoverEdge: EdgeAt | null;
+  /** a space between two clips as it is being made, and the one under the pointer */
+  space?: HeldSpace | null;
+  hoverSpace?: SpaceGrip | null;
+  /** where the open menu would split */
+  spot?: { tauId: string; at: RefT } | null;
   /** the edge the arrow keys move, by the clip it is on */
   pickedEdge?: { tauId: string; edge: Edge } | null;
   /** the playhead, composition time */
@@ -86,7 +92,9 @@ export interface Wave { ref: string; t0: RefT; t1: RefT; x: number; w: number }
 export interface Word { x: number; text: string }
 
 export type ClipBody =
-  | { kind: "silence"; label: "silence" | "struck" }
+  | { kind: "silence"; label: "struck" }
+  /** time of the composition's own; `label` where it fits */
+  | { kind: "space"; label: string | null; /** the ends that are grabbed inside it */ grips: { x: number; hot: boolean }[] }
   | { kind: "cut"; wave: Wave | null }
   | { kind: "mark"; look: "source-change" | "collapsed-skip" | "jump"; label: string }
   | {
@@ -124,6 +132,9 @@ export interface Handle extends EdgeAt {
   reach: number;
 }
 
+/** The middle of a cut, which pulls its two clips apart. */
+export interface Middle { x: number; y0: number; y1: number; hot: boolean }
+
 /** A flag, with its name where there is room before the next one, else its count. */
 export interface FlagPaint extends Flag { text: string | null; count: string | null }
 
@@ -150,6 +161,10 @@ export interface FoldFrame {
   head: number | null;
   wordsHidden: boolean;
   handles: Handle[];
+  middles: Middle[];
+  /** how long the space being made is; the line the open menu's split is at */
+  making: { x: number; w: number; text: string } | null;
+  spot: number | null;
   /** the edge being dragged, or the picked one */
   trim: { x: number; side: Edge; text: string } | null;
   selection: { t0: CompT; t1: CompT; x0: number; x1: number; text: string } | null;
@@ -171,6 +186,8 @@ export type FoldTarget =
   | { kind: "remove"; tauId: string }
   | { kind: "selectionEdge"; end: "t0" | "t1"; /** its other end */ fixed: number }
   | { kind: "trim"; segIdx: number; edge: Edge; tauId: string; at: RefT }
+  /** an end of a space, or the middle of a cut that has none yet */
+  | ({ kind: "space" } & SpaceGrip)
   | { kind: "clip"; segIdx: number; sped: boolean }
   /** past either end of the composition */
   | { kind: "empty" };
@@ -217,7 +234,14 @@ function keptBody(s: KeptSegment, x: number, w: number, { view: v, size, layers,
 
 function clipBody(s: ViewSegment, x: number, w: number, inp: FoldInputs): ClipBody {
   switch (s.type) {
-    case "silence": return { kind: "silence", label: "silence" };
+    case "silence": {
+      const long = (s.outEnd - s.outStart).toFixed(2), held = inp.space ?? inp.hoverSpace;
+      // the one being made is not named yet
+      const hot = (side: "start" | "end"): boolean => !!held && held.side === side && ("gap" in held.at ? held.at.gap === s.tauId : s.tauId === "");
+      // narrow, it is the bare number: 0.5 s at the zoom the page opens with
+      const label = [long + " s", String(Number(long))].find((t) => inp.measure(FOLD_FONT.space, t) + 8 <= w) ?? null;
+      return { kind: "space", label: inp.space ? null : label, grips: inp.edit && inp.view.pxps >= WORD_MIN_PXPS && w > HANDLE ? [{ x, hot: hot("start") }, { x: x + w, hot: hot("end") }] : [] };
+    }
     case "struck": return { kind: "silence", label: "struck" };
     case "kept": return keptBody(s, x, w, inp);
     case "visible-cut": return { kind: "cut", wave: waveOnScreen(s, x, w, inp.size.w) };
@@ -252,7 +276,7 @@ function clipsOnScreen(inp: FoldInputs, canvasX: (px: number) => number): ClipPa
   v.segs.forEach((s, i) => {
     const x = canvasX(v.layout[i].x), w = v.layout[i].w * DPR;
     if (x + w < 0 || x > size.w) return;
-    const picked = edit && s.type === "kept" && s.tauId === v.pick ? s : null, body = thin(clipBody(s, x, w, inp), x + w / 2, w);
+    const picked = edit && (s.type === "kept" || s.type === "silence") && s.tauId === v.pick ? s : null, body = thin(clipBody(s, x, w, inp), x + w / 2, w);
     if (!body) return;
     out.push({
       x, w, body, current: i === v.sel,
@@ -311,8 +335,15 @@ function overviewStrip(v: FoldCamera, sections: readonly Section[], markers: rea
   return { cells, ticks: [...ticks].map(([x, err]) => ({ x, err })), x0: at(v.scrollX), x1: at(v.scrollX + width / DPR) };
 }
 
+/** Where the upper target of a cut ends and the lower one starts: the same y, but on a lane tall enough for a
+ *  third between them. */
+function cutBands(h: number): [upper: number, lower: number] {
+  const tall = (h - RB) / DPR >= THREE_TARGETS_PX;
+  return tall ? [RB + (h - RB) / 3, RB + ((h - RB) * 2) / 3] : [(RB + h) / 2, (RB + h) / 2];
+}
+
 function handlesOnScreen(v: FoldCamera, { w: width, h }: FoldInputs["size"], lit: readonly (EdgeAt | null)[], canvasX: (px: number) => number): Handle[] {
-  const mid = (RB + h) / 2, out: Handle[] = [];
+  const [upper, lower] = cutBands(h), out: Handle[] = [];
   v.segs.forEach((s, segIdx) => {
     if (s.type !== "kept" || isSped(s)) return;
     for (const edge of ["start", "end"] as const) {
@@ -320,7 +351,7 @@ function handlesOnScreen(v: FoldCamera, { w: width, h }: FoldInputs["size"], lit
       if (x < -4 || x > width + 4) continue;
       const half = handleHalf(v, segIdx, edge);
       out.push({
-        segIdx, edge, x, half, y0: half === "bottom" ? mid + 2 : RB + 2, y1: half === "top" ? mid - 2 : h - 6,
+        segIdx, edge, x, half, y0: half === "bottom" ? lower + 2 : RB + 2, y1: half === "top" ? upper - 2 : h - 6,
         hot: lit.some((l) => l?.segIdx === segIdx && l.edge === edge), dir: edge === "end" ? -1 : 1,
         reach: Math.min(60 * DPR, v.layout[segIdx].w * DPR),
       });
@@ -329,16 +360,39 @@ function handlesOnScreen(v: FoldCamera, { w: width, h }: FoldInputs["size"], lit
   return out;
 }
 
+/** The third target of each cut that has one. */
+function middlesOnScreen(v: FoldCamera, { h }: FoldInputs["size"], handles: readonly Handle[], hover: SpaceGrip | null): Middle[] {
+  const [y0, y1] = cutBands(h);
+  return y0 === y1 ? [] : handles.flatMap((e) => {
+    const px = e.half === "top" ? middleX(v, e) : null;
+    if (px === null) return [];
+    const hit = hover && spaceGrip(v, px, true);
+    return [{ x: e.x, y0: y0 + 4, y1: y1 - 4, hot: !!hit && sameSpace(hit.at, hover.at) }];
+  });
+}
+
+/** The space being made, with its length: also when it is too short to hold it. */
+function making(v: FoldCamera, h: HeldSpace, i: number, canvasX: (px: number) => number): FoldFrame["making"] {
+  const next = "before" in h.at ? h.at.before : null, at = i >= 0 ? v.layout[i] : { x: v.layout[v.segs.findIndex((s) => s.type === "kept" && s.tauId === next)]?.x ?? 0, w: 0 };
+  return { x: canvasX(at.x), w: at.w * DPR, text: h.seconds > 0 ? h.seconds.toFixed(2) + " s" : h.was > 0 ? "✕ release to take the space out" : "drag right for space" };
+}
+
 /** The line at the dragged edge. The previewed clip already ends where the pointer put it. */
 function trimLine(v: FoldCamera, d: DragState, canvasX: (px: number) => number): FoldFrame["trim"] {
   const gone = atTrimFloor(keptAt(v.segs, d.segIdx), d.edge, d.previewSrc);
   return { x: canvasX(edgeX(v.layout, d.segIdx, d.edge)), side: d.edge, text: gone ? "✕ release to remove clip" : "trim " + d.edge };
 }
 
+function spotX(v: FoldCamera, { tauId, at }: NonNullable<FoldInputs["spot"]>, canvasX: (px: number) => number): number | null {
+  const i = v.segs.findIndex((s) => s.type === "kept" && s.tauId === tauId), s = v.segs[i];
+  return s?.type === "kept" ? canvasX(v.layout[i].x + ((at - s.sourceStart) / Math.max(1e-6, s.sourceEnd - s.sourceStart)) * v.layout[i].w) : null;
+}
+
 export function foldFrame(settled: FoldInputs): FoldFrame {
   const { size, head, markers, selection, edit, measure } = settled;
   const drag = settled.drag && seated(settled.view.segs, settled.drag);
-  const v: FoldCamera = { ...settled.view, ...(drag && dragPreview(settled.view, drag, drag.previewSrc)) };
+  const parted = settled.space ? spacePreview(settled.view, settled.space) : null;
+  const v: FoldCamera = { ...settled.view, ...(drag ? dragPreview(settled.view, drag, drag.previewSrc) : parted) };
   const inp = { ...settled, view: v }, canvasX = toCanvas(v.scrollX);
   /** both ends on the canvas; null when either has no place */
   const ends = (place: (view: FoldCamera, t: CompT) => number, [a, b]: readonly [CompT, CompT]): [number, number] | null => {
@@ -356,6 +410,7 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
   const tools = edit && v.pxps >= WORD_MIN_PXPS;   // too far out to aim at an edge
   const sel = tools && selection ? { ...selection, at: ends(compToX, [selection.t0, selection.t1]) } : null;
   const picked = settled.pickedEdge ? seated(v.segs, { ...settled.pickedEdge, segIdx: v.sel }) : null;
+  const handles = tools ? handlesOnScreen(v, size, [settled.hoverEdge, picked], canvasX) : [];
   return {
     w: size.w, h: size.h, edit, headC: head, bucket: zoomBucket(v.pxps),
     view: { segs: v.segs, layout: v.layout, scrollX: v.scrollX, pxps: v.pxps, totalPx: v.totalPx },
@@ -369,7 +424,10 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
     names: v.pxps < WORD_MIN_PXPS && (settled.layers.f_secnames || settled.layers.f_secshade) ? sectionNames(v, sections, settled, canvasX) : [],
     head: headShown ? headX : null,
     wordsHidden: v.pxps < WORD_MIN_PXPS && v.words.length > 0 && !sections.length,   // the names are there instead
-    handles: tools ? handlesOnScreen(v, size, [settled.hoverEdge, picked], canvasX) : [],
+    handles,
+    middles: settled.space ? [] : middlesOnScreen(v, size, handles, settled.hoverSpace ?? null),
+    making: settled.space && parted ? making(v, settled.space, parted.gapIdx, canvasX) : null,
+    spot: settled.spot ? spotX(v, settled.spot, canvasX) : null,
     trim: !tools ? null : drag ? trimLine(v, drag, canvasX) : picked && { x: canvasX(edgeX(v.layout, picked.segIdx, picked.edge)), side: picked.edge, text: `◂ ▸ ${picked.edge} of clip` },
     selection: sel?.at ? { t0: sel.t0, t1: sel.t1, x0: sel.at[0], x1: sel.at[1], text: (sel.t1 - sel.t0).toFixed(2) + "s selected" } : null,
   };
@@ -389,10 +447,24 @@ export function segmentAt(f: FoldFrame, x: number): { segIdx: number; comp: Comp
 /** The content x the overview strip stands for at x, held to the composition. */
 export const overviewPx = (f: FoldFrame, x: number): number => Math.max(0, Math.min(1, x / f.w)) * f.view.totalPx;
 
+const editsAt = (f: FoldFrame, y: number): boolean => f.edit && f.view.pxps >= WORD_MIN_PXPS && y >= RB;
+
+/** The space a press at x would drag: an end of one, or the middle of a cut. */
+export function spaceGripAt(f: FoldFrame, x: number, y: number): SpaceGrip | null {
+  const [upper, lower] = cutBands(f.h);
+  return editsAt(f, y) ? spaceGrip(f.view, contentX(f, x), y >= upper && y < lower) : null;
+}
+
+/** What a right-click there is about; "far" from where edges are not on offer, null where it is not the lane's. */
+export function menuSpotAt(f: FoldFrame, x: number, y: number): SpotAt | "far" | null {
+  if (!f.edit || y < RB) return null;
+  return editsAt(f, y) ? spotAt(f.view, contentX(f, x)) : "far";
+}
+
 /** The clip edge a press at x would drag; null over the strips, or when edges are not on offer. */
 export function trimEdgeAt(f: FoldFrame, x: number, y: number): EdgeAt | null {
-  if (!f.edit || f.view.pxps < WORD_MIN_PXPS || y < RB) return null;
-  const hit = pickEdge(f.view.layout, edgeCands(f.view, contentX(f, x)), y < (RB + f.h) / 2);
+  if (!editsAt(f, y) || spaceGripAt(f, x, y)) return null;
+  const hit = pickEdge(f.view.layout, edgeCands(f.view, contentX(f, x)), y < cutBands(f.h)[0]);
   return hit && { segIdx: hit.segIdx, edge: hit.edge };
 }
 
@@ -416,6 +488,8 @@ export function foldHitAt(f: FoldFrame, x: number, y: number): FoldTarget {
   if (cross) return { kind: "remove", tauId: cross.tauId };
   const sel = f.selection, end = nearEnd(sel, x);   // a selection's own handles win over the clip edges under them
   if (sel && end) return { kind: "selectionEdge", end, fixed: end === "t0" ? sel.t1 : sel.t0 };
+  const space = spaceGripAt(f, x, y);
+  if (space) return { kind: "space", ...space };
   const edge = trimEdgeAt(f, x, y);
   if (edge) {
     const s = keptAt(f.view.segs, edge.segIdx);

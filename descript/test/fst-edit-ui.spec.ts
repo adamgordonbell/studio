@@ -160,7 +160,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
         if (s.type !== "kept") continue;
         const screenRight = s.x + s.w - st.scrollX;
         if (screenRight > 100 && screenRight < r.width - 30 && s.w > 120) {
-          return { tauId: s.tauId, sourceEnd: s.sourceEnd, x: r.left + screenRight, y: r.top + 130 };
+          return { tauId: s.tauId, sourceEnd: s.sourceEnd, x: r.left + screenRight, y: r.top + 110 };
         }
       }
       return null;
@@ -746,7 +746,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
         if (s.type !== "kept") continue;
         const screenRight = s.x + s.w - st.scrollX;
         if (screenRight > 100 && screenRight < r.width - 30 && s.w > 120) {
-          return { x: r.left + screenRight, y: r.top + 130 };
+          return { x: r.left + screenRight, y: r.top + 110 };
         }
       }
       return null;

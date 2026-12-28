@@ -26,7 +26,7 @@ async function wideClip(page: Page): Promise<{ id: string; left: number; right: 
   const box = (await page.locator("#fold").boundingBox())!, s = await snap(page);
   for (const c of s.segs) {
     const left = Math.max(20, c.x - s.scrollX), right = c.x + c.w - s.scrollX;
-    if (c.type === "kept" && c.tauId && right < box.width - 60 && right - left > 170) return { id: c.tauId, left: box.x + left, right: box.x + right, y: box.y + 130, seg: c };
+    if (c.type === "kept" && c.tauId && right < box.width - 60 && right - left > 170) return { id: c.tauId, left: box.x + left, right: box.x + right, y: box.y + 110, seg: c };
   }
   throw new Error("no kept clip with 170 px on screen");
 }

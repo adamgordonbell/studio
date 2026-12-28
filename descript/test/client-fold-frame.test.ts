@@ -3,12 +3,13 @@
  */
 import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
-import { contentX, foldFrame, foldHitAt, MARKB, OVERB, overviewPx, RB, segmentAt, timeHeldAt, trimEdgeAt, type ClipBody, type FoldInputs, type FoldTarget } from "../client/fold-frame.js";
+import { contentX, foldFrame, foldHitAt, MARKB, OVERB, menuSpotAt, overviewPx, RB, spaceGripAt, segmentAt, timeHeldAt, trimEdgeAt, type ClipBody, type FoldInputs, type FoldTarget } from "../client/fold-frame.js";
 import { DPR } from "../client/paint.js";
+import { THREE_TARGETS_PX } from "../client/space-drag.js";
 
 import { layoutSegments } from "../lib/fst/layout.js";
 import type { KeptSegment, ViewSegment } from "../lib/fst/types.js";
-import { keptSeg, removedSeg } from "./view-segments.js";
+import { keptSeg, removedSeg, spaceSeg } from "./view-segments.js";
 
 const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<KeptSegment> = {}) => keptSeg(sourceStart, sourceEnd, outStart, { tauId: `t${sourceStart}@${outStart}`, ...o });
 const cut = removedSeg;
@@ -220,4 +221,63 @@ it("a point on the canvas always has a target", () => {
   const seen = new Set<FoldTarget["kind"]>();
   for (let x = 0; x < f.w; x += 7) for (let y = 0; y < f.h; y += 7) seen.add(foldHitAt(f, x, y).kind);
   expect([...seen].sort()).toEqual(["clip", "empty", "flag", "gutter", "markerLane", "overview", "remove", "selectionEdge", "trim"]);
+});
+
+describe("space between clips", () => {
+  // the cut collapsed: both edges at content x 200
+  const cutAt = { view: { collapse: true } }, spaced = [clip(10, 12, 0), spaceSeg("g", 2, 1), clip(13, 15, 3)];
+  const third = (h: number, n: number) => RB + ((h - RB) * (n + 0.5)) / 3;
+  /** the lowest lane with a third target */
+  const TALL = RB + THREE_TARGETS_PX * DPR;
+
+  it("a tall lane has three targets at a cut: the left clip's end, the space, the right clip's start", () => {
+    const f = frame(GAP, cutAt), at = (n: number) => foldHitAt(f, 200 * DPR, third(H, n));
+    expect([at(0), at(1), at(2)]).toMatchObject([{ kind: "trim", edge: "end" }, { kind: "space", at: { before: "t13@2" }, was: 0 }, { kind: "trim", edge: "start" }]);
+    const ys = [f.handles[1], f.middles[0], f.handles[2]].map(({ y0, y1 }) => [y0, y1]).flat();
+    expect(ys, "drawn one under the other, not over each other").toEqual([...ys].sort((a, b) => a - b));
+  });
+  it("a lower one has the two halves it always had", () => {
+    for (const [h, middles] of [[TALL, 1], [TALL - 2, 0]] as const) {
+      const f = frame(GAP, { ...cutAt, size: { w: 1200, h } });
+      expect(f.middles).toHaveLength(middles);
+      expect(kinds(f, (RB + h) / 2, 200)).toEqual([middles ? "space" : "trim"]);
+    }
+    const f = frame(GAP, { ...cutAt, size: { w: 1200, h: 320 } }), mid = (RB + 320) / 2;
+    expect([mid - 1, mid].map((y) => trimEdgeAt(f, 400, y)?.edge)).toEqual(["end", "start"]);
+  });
+  it("no middle where a cut's two edges are apart, on the first and last edge, or read-only", () => {
+    expect(frame(GAP).middles).toEqual([]);
+    expect(frame([clip(10, 12, 0)]).middles).toEqual([]);
+    expect(frame(GAP, { ...cutAt, edit: false }).middles).toEqual([]);
+  });
+  it("a space is a block with its length; its own side of an edge is its end, the clip's side the clip's", () => {
+    const f = frame(spaced);
+    expect(f.clips[1]).toMatchObject({ x: 400, w: 200, body: { kind: "space", label: "1.00 s", grips: [{ x: 400 }, { x: 600 }] } });
+    expect([195, 205, 295, 305].map((px) => foldHitAt(f, px * DPR, BODY))).toMatchObject([{ kind: "trim", edge: "end" }, { kind: "space", side: "start", was: 1 }, { kind: "space", side: "end", was: 1 }, { kind: "trim", edge: "start" }]);
+    expect(foldHitAt(f, 250 * DPR, BODY)).toMatchObject({ kind: "clip", segIdx: 1 });
+  });
+  it("one too narrow for its length has none, and one no wider than a hair is still taken hold of in the middle", () => {
+    const f = frame([clip(10, 12, 0), spaceSeg("g", 2, 0.1), clip(13, 15, 2.1)], { view: { pxps: 20 } });
+    expect(f.clips[1].body).toMatchObject({ label: null, grips: [] });
+    expect(spaceGripAt(f, 41 * DPR, third(H, 1))).toEqual({ at: { gap: "g" }, side: "end", was: expect.closeTo(0.1) });
+  });
+  it("while one is made the clips after it move over, and its length is said", () => {
+    const f = frame(GAP, { ...cutAt, space: { at: { before: "t13@2" }, was: 0, seconds: 0.5, side: "end" } });
+    expect(f.clips.map((c) => [c.body.kind, c.x / DPR, c.w / DPR])).toEqual([["kept", 0, 200], ["space", 200, 50], ["kept", 250, 200]]);
+    expect(f.making).toMatchObject({ x: 400, w: 100, text: "0.50 s" });
+  });
+  it("a picked space has a ✕", () => {
+    expect(frame(spaced, { view: { pick: "g" } }).clips.map((c) => !!c.picked?.cross)).toEqual([false, true, false]);
+  });
+  it("a right-click means the lane only where clips are, and only where they can be edited", () => {
+    const f = frame(spaced);
+    expect([100, 195, 250].map((px) => menuSpotAt(f, px * DPR, BODY))).toMatchObject([{ on: "clip", near: 11 }, { on: "clip" }, { on: "gap" }]);
+    expect(menuSpotAt(f, 200, RB - 1)).toBeNull();
+    expect(menuSpotAt(frame(spaced, { edit: false }), 200, BODY)).toBeNull();
+    expect(menuSpotAt(frame(spaced, { view: { pxps: 5 } }), 20, BODY)).toBe("far");
+  });
+  it("the open menu's line is at its place in the recording", () => {
+    expect(frame(spaced, { spot: { tauId: "t13@3", at: asRef(14) } }).spot).toBe(400 * DPR);
+    expect(frame(spaced, { spot: { tauId: "gone", at: asRef(14) } }).spot).toBeNull();
+  });
 });

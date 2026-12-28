@@ -22,7 +22,7 @@ Besides the three clocks ([coordinate-system.md](coordinate-system.md)) the comp
 | Segment | What it is | Plays |
 |---|---|---|
 | `kept` | a clip of a recording | yes |
-| `silence` | a spacer | yes |
+| `silence` | a spacer: a space in the composition, drawn striped with its length | yes |
 | `struck` | an ignored clip. It takes no composition time; `drawn` is only its room on screen | no |
 | `visible-cut` | a gap in the recording between two clips, up to the threshold: drawn as grey waveform | no |
 | `collapsed-skip` | a longer gap: a marker | no |
@@ -39,6 +39,19 @@ The threshold is a control in the page. The types are in `lib/fst/types.ts`.
 - `compToX` answers -1 where nothing plays at that time, and `xToComp` null over removed material. `compToXClamped` and `xToCompHeld` always answer, for a gesture that must land somewhere.
 
 The playhead moves in composition time, so it hops over a cut. That is what happened to the audio.
+
+## What a press at a cut takes hold of
+
+With removed material collapsed, two clips' edges are at one x, so the height of the pointer says which is
+meant (`client/trim-drag.ts`, `client/space-drag.ts`):
+
+| Clips drawn | Top | Middle | Bottom |
+|---|---|---|---|
+| at least `THREE_TARGETS_PX` tall | end of the left clip | the space between | start of the right clip |
+| lower | end of the left clip | (none) | start of the right clip |
+
+A space has ends of its own, grabbed on its inside; outside the same line it is the clip's edge. One too narrow
+to show two edges is taken hold of in the middle.
 
 ## Drawing
 

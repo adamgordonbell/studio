@@ -22,7 +22,7 @@ import { clearFetchQueue, zoomBucket } from "../peaks.js";
 import { createTilePainter } from "../tile-painter.js";
 import { createLabels } from "../label-painter.js";
 import { DPR, WORD_MIN_PXPS } from "../paint.js";
-import { foldFrame, foldHitAt, OVERB, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
+import { foldFrame, foldHitAt, OVERB, overviewPx, segmentAt, timeHeldAt, spaceGripAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
 import { paintFold } from "../fold-paint.js";
 import { zoomFactor } from "../wheel-zoom.js";
 import { SEL_MIN, type Marquee } from "../marquee-drag.js";
@@ -31,7 +31,8 @@ import { foldClicks } from "../click-guard.js";
 import { findingListen } from "../aud-policy.js";
 import * as layout from "../../lib/fst/layout.js";
 import { atTrimFloor, dragSource, seated } from "../trim-drag.js";
-import { showHint } from "../hint.js";
+import { showHint, TOO_FAR_OUT } from "../hint.js";
+import { dragSpace, sameSpace, spaceBeside, spaceNow, type SpaceGrip } from "../space-drag.js";
 import { isSped, SPED_WHY } from "../../lib/fst/sped-clips.js";
 import { isSourced, keptAt } from "../../lib/fst/types.js";
 
@@ -72,6 +73,8 @@ export interface FoldWidget {
   frame: () => FoldFrame | null;
   /** save the edge IX.drag holds, and pick it; `play`: then play across it */
   dropEdge: (play: boolean) => void;
+  /** save the space IX.space holds; `pick`: and pick it; `play`: then play across it */
+  dropSpace: (pick: boolean, play: boolean) => void;
   /** bring an instant into view, close enough in to see its edges */
   showEdge: (t: CompT) => void;
 }
@@ -209,7 +212,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   let frame: FoldFrame | null = null;
   function draw(){
     const c=A("#fold"); if(!c.width) return; const ctx=context2d(c);
-    frame=foldFrame({ view:V, size:{w:c.width,h:c.height}, drag:IX.drag, hoverEdge:IX.hoverEdge, pickedEdge:EDIT?SEL.edge:null, head:PB.headC,
+    frame=foldFrame({ view:V, size:{w:c.width,h:c.height}, drag:IX.drag, hoverEdge:IX.hoverEdge, space:IX.space, hoverSpace:IX.hoverSpace, spot:IX.spot, pickedEdge:EDIT?SEL.edge:null, head:PB.headC,
       band:PB.audRange&&{range:PB.audRange,core:PB.audCoreC,loop:PB.audLoop}, markers:PR.markers, cursor:PR.probIdx,
       selection:SEL.foldSel, sections:V.sections, layers:PF.layerOn, edit:EDIT,
       measure:(font,text)=>{ ctx.font=font; return ctx.measureText(text).width; } });
@@ -238,6 +241,26 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // The trim COMMIT (optimistic/round-trip write) lives in edits-controller.ts — dispatch it
     // through the command table. orig rides along for the extended/trimmed message + direction.
     exec("edit.trim",{tauId:d.tauId,edge:d.edge,toSrcTime:d.previewSrc,orig,speed:s.speed,listen:{t,play}}); }
+
+  // ── the space between two clips: an end of it dragged, or the middle of a cut pulled apart. The same shape as
+  // the trim: a preview in IX.space, saved on release. Its arithmetic is client/space-drag.ts.
+  let spacePress: { grip: SpaceGrip; startX: number } | null = null;
+  function spaceMove(e: MouseEvent){ if(!spacePress) return;
+    IX.space=dragSpace(spacePress.grip,clientContentX(e)-spacePress.startX,V.pxps); draw(); }
+  function spaceUp(){ window.removeEventListener("mousemove",spaceMove); window.removeEventListener("mouseup",spaceUp); spacePress=null; IX.hoverSpace=null; A("#fold").style.cursor="";
+    const held=IX.space; foldClicks.released();
+    if(held?.seconds===held?.was){ IX.space=null; if(held) pickSpace(held); return; }   // a click, or put back
+    dropSpace(true,false); }
+  /** A click on an end of a space picks it; on the middle of a cut, the cut. */
+  function pickSpace({at}: SpaceGrip){ const gap=spaceNow(V.segs,at);
+    if(gap){ SEL.edge=null; V.pick=gap.tauId; V.sel=V.segs.indexOf(gap); draw(); drawSrc(); return; }
+    const i=V.segs.findIndex((s,segIdx)=>s.type==="kept"&&(b=>!!b&&sameSpace(b,at))(spaceBeside(V.segs,{segIdx,edge:"end"}))), s=V.segs[i];
+    if(s?.type==="kept") exec("edge.pick",{tauId:s.tauId,edge:"end"}); else draw(); }
+  function dropSpace(pick: boolean,play: boolean){ const held=IX.space; IX.space=null; if(!held) return;
+    if(held.seconds===held.was){ draw(); if(play) exec("play.toggle"); return; }
+    // the preview held the far end still, so the lane stays where it is on screen
+    if(held.side==="start") V.scrollX=Math.max(0,V.scrollX+(held.seconds-held.was)*V.pxps);
+    exec("edit.space",{at:held.at,was:held.was,seconds:held.seconds,pick,play}); }
 
   // ── audition gutter (docs/audition-design.md Part 1, slice 4) — the thin ruler strip at
   // the top of the fold lane arms the audition range BY HAND: drag = new range, grab an
@@ -275,24 +298,31 @@ export function createFold(deps: FoldDeps): FoldWidget {
 
   /** The pointer over each target. A trim edge shows its own wherever it is under the pointer. */
   const CURSOR: Record<FoldTarget["kind"],string>={ overview:"pointer", section:"pointer", flag:"pointer", markerLane:"", bandEdge:"ew-resize", gutter:"crosshair",
-    remove:"pointer", selectionEdge:"", trim:"ew-resize", clip:"", empty:"" };
+    remove:"pointer", selectionEdge:"", trim:"ew-resize", space:"col-resize", clip:"", empty:"" };
   const inStrips=(t: FoldTarget)=>t.kind==="overview"||t.kind==="flag"||t.kind==="markerLane"||t.kind==="bandEdge"||t.kind==="gutter";
-  function hover(e: MouseEvent){ if(!frame||IX.drag) return;
+  function hover(e: MouseEvent){ if(!frame||IX.drag||IX.space) return;
     const {x,y}=at(e), hit=foldHitAt(frame,x,y), c=A("#fold"), over=hit.kind==="overview"?hit.section:hit.kind==="section"?hit.i:undefined;
     exec("section.tip",over===undefined?null:{i:over,x:e.clientX,y:c.getBoundingClientRect().top+(hit.kind==="overview"?OVERB/DPR+6:y/DPR+18)});
-    if(EDIT) c.title=hit.kind==="clip"&&hit.sped?SPED_WHY:"";   // why nothing on it can be grabbed
+    if(EDIT) c.title=hoverText(hit);
     if(!EDIT||inStrips(hit)||hit.kind==="remove"){ if(!gutterDrag&&!IX.selDrag) c.style.cursor=CURSOR[hit.kind]; return; }
-    const h=trimEdgeAt(frame,x,y), was=IX.hoverEdge;
+    const h=trimEdgeAt(frame,x,y), was=IX.hoverEdge, g=hit.kind==="space"?spaceGripAt(frame,x,y):null, had=IX.hoverSpace;
     c.style.cursor=h?"ew-resize":CURSOR[hit.kind];
-    if(h?.segIdx!==was?.segIdx||h?.edge!==was?.edge){ IX.hoverEdge=h; draw(); } }
+    const same=g&&had ? sameSpace(g.at,had.at)&&g.side===had.side : g===had;
+    if(h?.segIdx!==was?.segIdx||h?.edge!==was?.edge||!same){ IX.hoverEdge=h; IX.hoverSpace=g; draw(); } }
+  /** What the thing under the pointer is for, where that is not plain from the look of it. */
+  function hoverText(hit: FoldTarget): string {
+    if(hit.kind==="space") return "gap" in hit.at?"drag to make this space longer or shorter; to nothing takes it out":"drag right to put space between these clips";
+    if(hit.kind!=="clip") return "";
+    if(hit.sped) return SPED_WHY;   // why nothing on it can be grabbed
+    const s=frame?.view.segs[hit.segIdx];
+    return s?.type==="silence"?(s.outEnd-s.outStart).toFixed(2)+" s of space: drag an end, or click it and press ⌫ to take it out":""; }
 
   /** Follow the pointer with `move` until the button comes up, then `up`. */
   function follow(move: (e: MouseEvent)=>void,up: ()=>void){ window.addEventListener("mousemove",move); window.addEventListener("mouseup",up); }
-  const TOO_FAR_OUT="zoom in to edit here (⇧ scroll, or pinch)";
 
-  function press(e: MouseEvent){ if(!frame) return;
+  function press(e: MouseEvent){ if(!frame||e.button!==0||e.ctrlKey) return;   // those open a menu (widgets/cut-menu.ts)
     const {x,y}=at(e), hit=foldHitAt(frame,x,y), startX=clientContentX(e), canEdit=EDIT&&!SY.frozen;
-    if(!inStrips(hit)&&hit.kind!=="trim") SEL.edge=null;
+    if(!inStrips(hit)&&hit.kind!=="trim"&&hit.kind!=="space") SEL.edge=null;
     if(e.shiftKey&&!inStrips(hit)){ if(!canEdit) return; e.preventDefault();
       if(frame.view.pxps<WORD_MIN_PXPS){ foldClicks.pressed(); showHint(TOO_FAR_OUT,true); return; }
       marquee.extend(e,{kind:"fold"},PB.headC,timeHeldAt(frame,x)); return; }
@@ -319,6 +349,8 @@ export function createFold(deps: FoldDeps): FoldWidget {
         marquee.begin(e,{kind:"fold"},hit.fixed,true); return;
       case "trim": { if(!canEdit) return; e.preventDefault(); const {segIdx,edge,tauId}=hit;
         IX.drag={tauId,edge,segIdx,previewSrc:hit.at}; IX.hoverEdge={segIdx,edge}; follow(winDragMove,winDragUp); return; }
+      case "space": { if(!canEdit) return; e.preventDefault(); const {at: where,was,side}=hit, grip={at:where,was,side};
+        spacePress={grip,startX}; IX.space={...grip,seconds:was}; IX.hoverSpace=grip; IX.hoverEdge=null; follow(spaceMove,spaceUp); return; }
       // clip body: arm a marquee — becomes a selection after 4px of movement, else a plain click
       // (seek). Same zoom gate as the trim handles: further out it would not be drawn.
       case "clip": case "empty": if(!canEdit||frame.view.pxps<WORD_MIN_PXPS) return;
@@ -329,13 +361,13 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function click(e: MouseEvent){ if(foldClicks.claimed()||!frame) return;   // a gesture that ended here, not a seek
     const {x,y}=at(e), hit=foldHitAt(frame,x,y);
     if(hit.kind==="gutter"||hit.kind==="bandEdge") return;   // audition-only — never a seek or a disarm
-    if(hit.kind==="trim") return;   // a handle, not the clip body
+    if(hit.kind==="trim"||hit.kind==="space") return;   // a handle, not the clip body
     unfocusSrc(); exec("aud.disarm"); PR.probSrcRange=null;
     V.pick=null;   // a click picks the clip under it, or (off every clip) nothing
     const on=segmentAt(frame,x);
     if(!on){ draw(); return; }
     const s=frame.view.segs[on.segIdx]; V.sel=on.segIdx;
-    if(EDIT&&s.type==="kept"&&s.tauId&&!isSped(s)) V.pick=s.tauId;
+    if(EDIT&&(s.type==="silence"||s.type==="kept"&&s.tauId&&!isSped(s))) V.pick=s.tauId;
     PB.headC=on.comp; if(PB.going?.on==="comp") startAt(on.comp); draw(); drawSrc(); marquee.place(); }
 
   const widget: Widget = {
@@ -355,6 +387,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
           relayout(); V.scrollX=contentPx*f-cssX; clampScroll(); draw(); drawSrc();
         } else { V.scrollX+=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY); clampScroll(); draw(); drawSrc(); }
         if(IX.drag) winDragMove(e);   // the lane moved under a held edge
+        spaceMove(e);
       },{passive:false});
       const c=A("#fold");
       c.addEventListener("click",click);
@@ -376,5 +409,5 @@ export function createFold(deps: FoldDeps): FoldWidget {
   };
   return { widget, draw, relayout, clampScroll, compToX, ensureVisible, jumpTo,
     segAtBiasAfter,
-    updateZoomLabel, frame: ()=>frame, dropEdge, showEdge };
+    updateZoomLabel, frame: ()=>frame, dropEdge, dropSpace, showEdge };
 }

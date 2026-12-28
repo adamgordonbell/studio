@@ -55,13 +55,14 @@ import type { IgnoreBody } from "../lib/fst/routes.js";
 import { setIgnored } from "../lib/fst/row-state.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
-import { exec, type IgnoreArg, type RedactTrackArg, type RemovePoolArg, type RestoreTrackArg, type RevertArg, type Widget } from "./registry.js";
+import { exec, type IgnoreArg, type RedactTrackArg, type RemovePoolArg, type RestoreTrackArg, type RevertArg, type SpaceArg, type SplitArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { OTHER_PROJECT } from "../lib/fst/refusal.js";
 import type { EditAvail, EditConfirmed, EditPath, EditQueued, EditReply, HeadRef, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
 import { showHint } from "./hint.js";
 import { headSpan } from "./trim-drag.js";
+import { gapBefore, spaceBeside, spaceNow, spaceStart } from "./space-drag.js";
 import { changesAudio } from "./edit-effects.js";
 import { apiGet, apiPost, ApiError } from "./api.js";
 import { trackById } from "../lib/id-types.js";
@@ -132,7 +133,7 @@ export interface EditsController {
 /** The edits this client can make itself, with the builder the server runs: `op` is the write's
  *  name, the rest is what the builder takes. */
 type LocalEdit =
-  | Extract<FstEdit, { op: "trim" | "cut" | "redact" | "restore" | "remove-taus" }>
+  | Extract<FstEdit, { op: "trim" | "cut" | "redact" | "restore" | "remove-taus" | "space" | "split" }>
   | ({ op: "delete-range" } & CompRangeDeleteSpec)
   | ({ op: "silence-range" } & TrackRedactRangeSpec);
 function buildLocal(w: ResolvedProject, e: LocalEdit): Edit[] {
@@ -328,6 +329,21 @@ export function createEditsController(deps: EditsDeps): EditsController {
       case "reseat": reseatAtSeam(asComp(a.t)); if(a.play) exec("play.toggle"); return;
       case "show": ensureVisible(asComp(a.t)); draw(); drawSrc(); return;
       case "follow-spread": return followSpread(a,own); } }
+  /** After a space was made or changed: hear it, and with `pick` have ⌫ and its ends to hand. */
+  function onSpace(gap: Extract<ViewSegment, { type: "silence" }>, pick: boolean){
+    if(pick){ SEL.edge=null; V.pick=gap.tauId; V.sel=V.segs.indexOf(gap); }
+    armResolveListen(gap.outStart,gap.outEnd); }
+  function setSpace({at,was,seconds,pick=false,play}: SpaceArg){ const from=spaceStart(V.segs,at);
+    const okMsg=seconds===0?"space taken out ("+was.toFixed(2)+"s)":was>0?"space "+was.toFixed(2)+"s → "+seconds.toFixed(2)+"s":"put in "+seconds.toFixed(2)+"s of space";
+    const after=function(){ const gap="gap" in at?spaceNow(V.segs,at):gapBefore(V.segs,at.before);
+      if(gap) onSpace(gap,pick); else reseatAtSeam(from);
+      if(play) exec("play.toggle"); };
+    commitEdit({op:"space",comp:V.comp,at,seconds},{comp:V.comp,seconds,...at},okMsg,{after}); }
+  function split({tauId,at,space}: SplitArg){
+    const after=function(){ const segIdx=V.segs.findIndex(s=>s.type==="kept"&&s.tauId===tauId), next=segIdx<0?null:spaceBeside(V.segs,{segIdx,edge:"end"}), gap=next&&spaceNow(V.segs,next);
+      if(gap) onSpace(gap,true); else exec("edge.pick",{tauId,edge:"end"}); };
+    const body={comp:V.comp,tauId,toSrcTime:at,...(space?{space}:{})};
+    commitEdit({op:"split",...body},body,space?"split, with "+space.toFixed(2)+"s of space":"split — the cut is picked: . adds space",{after}); }
   // ── marquee selection (both lanes) ──
   // The marquee and its floating bar are widgets/marquee.ts; both its button and ⌫ dispatch
   // exec("sel.deleteOrSilence") (registered below → doDeleteSel/doSilenceSel).
@@ -508,6 +524,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // edit.trim — the trim COMMIT (fold's winDragUp dispatches it). arg = {tauId,edge,
       // toSrcTime,orig,speed} (TrimArg); the direction and the words come from trimCommand.
       { id:"edit.trim", run(arg){ run({...trimCommand(arg,V.comp),after:{kind:"reseat",...arg.listen}}); } },
+      { id:"edit.space", run:setSpace },
+      { id:"edit.split", run:split },
       // edit.trimToHead — [ and ]: a delete of that stretch, so the view sits on the splice with a listen armed.
       { id:"edit.trimToHead", run(edge){ if(!EDIT||SY.frozen) return; const span=headSpan(V.segs,PB.headC,edge);
         if(typeof span==="string"){ showHint(span,true); return; } deleteRange(...span); } },
@@ -570,6 +588,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // when the segment carries no id (nothing else to go on), and still re-reads live
       // geometry either way, so no stale span is ever sent.
       { id:"edit.removeClip", run(arg){
+          const gap=arg?.tauId?spaceNow(V.segs,{gap:arg.tauId}):null;   // a space is a clip too, with nothing of its own to delete a range of
+          if(gap){ V.pick=null; setSpace({at:{gap:gap.tauId},was:gap.outEnd-gap.outStart,seconds:0}); return; }
           const g=arg?.tauId?V.segs.find(s=>s.type==="kept"&&s.tauId===arg.tauId):V.segs[V.sel];
           if(!g?.playable||!(g.outEnd>g.outStart)){
             showHint("that clip is no longer in the timeline",true); V.sel=-1; return; }

@@ -27,6 +27,7 @@ import { createFold } from "./widgets/fold.js";
 import { createMarquee } from "./widgets/marquee.js";
 import { createSections } from "./widgets/sections.js";
 import { createEdgePick } from "./widgets/edge-pick.js";
+import { createCutMenu } from "./widgets/cut-menu.js";
 import { headSpan } from "./trim-drag.js";
 import { mountLaneResizers } from "./widgets/lane-resize.js";
 import { createEditsController } from "./edits-controller.js";
@@ -529,10 +530,11 @@ const HOW_TO: readonly (readonly [string, string])[] = [
   ["Fix a cut:","↓ goes to the next cut (or click its edge), ← → move it a word, Space plays across it. Option with ← → moves it a hair."],
   ["Which side:","each cut has two stops: the end of the clip on the left, then the start of the one on the right. The label by the line says which."],
   ["Cut out a stretch:","click where it starts, Shift-click where it ends, then Delete. Shift-click again to move the nearer end."],
+  ["Add space:","↓ to the cut, then . for a quarter second more, , for less. Or right-click where it should go."],
   ["Mute one mic:","the same in that mic's lane below."],
   ["Trim by ear:","stop at the spot, then [ drops everything in the clip before it, ] everything after."],
   ["Get around:","two fingers to scroll, pinch to zoom. The section's name above the lane lists them all; Episode shows the whole of it."],
-  ["Changed your mind:","Esc before it saves, ⌘Z after. A run of arrows is one undo."],
+  ["Changed your mind:","Esc before it saves, ⌘Z after. A run of arrows, or of . and , is one undo."],
 ];
 function buildKeysPanel(){
   const root=A("#keylist"); root.innerHTML="";
@@ -560,6 +562,9 @@ function buildKeysPanel(){
   const gh=document.createElement("div"); gh.className="gh"; gh.textContent="pointer"; g.appendChild(gh);
   st("click","seek · a lint row click arms its finding");
   st("⇧ click","select from the playhead to here");
+  st("right-click","a clip: split it, or put space there · a cut: add space · a space: take it out");
+  st("drag a cut","its top is the left clip's end, its bottom the right clip's start; on a tall lane its middle (blue ◂▸) pulls the two apart");
+  st("drag a space","either end (striped) makes it longer or shorter; to nothing takes it out");
   st("scroll","move along the lanes");
   st("⇧ scroll / pinch","zoom the lanes");
   st("⌥ drag","trim without snapping to words");
@@ -648,7 +653,7 @@ const problems = createProblems({ queueRow, EDIT, projectId: () => SY.page.proje
 // in on this deps object (audition + the isRedact/probKey classifiers).
 const preview = createPreviewAB({ audition, isRedact, probKey });
 // The picked edge and its arrow keys (widgets/edge-pick.ts).
-const edgePick = createEdgePick({ showEdge: fold.showEdge, dropEdge: fold.dropEdge, draw, drawn: ()=>edits.drawn(), EDIT });
+const edgePick = createEdgePick({ showEdge: fold.showEdge, dropEdge: fold.dropEdge, dropSpace: fold.dropSpace, draw, drawn: ()=>edits.drawn(), EDIT });
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.
@@ -672,8 +677,10 @@ const WIDGETS: Widget[] = [
   fold.widget,
   // marquee: the selection on either lane and its bar; registers sel.clear.
   marquee.widget,
-  // edge-pick: the picked edge; registers edge.pick, edge.go, edge.move and edge.clear.
+  // edge-pick: the picked edge; registers edge.pick, edge.go, edge.move, edge.space and edge.clear.
   edgePick,
+  // cut-menu: the lane's right-click menu. No commands of its own.
+  createCutMenu({ frame: fold.frame, draw, EDIT }),
   // sections: the breadcrumb and its list; registers section.tip.
   sections.widget,
 ];
@@ -731,12 +738,14 @@ const KEYMAP: KeyBinding[] = [
   { key:"⌫", hint:"delete / silence the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!(SEL.foldSel||SEL.laneSel), not:typesText, prevent:true,
     run:()=>exec("sel.deleteOrSilence") },
   // ⌫ with no marquee removes the CLICKED clip (V.pick) — never the one playback is on.
-  { key:"⌫", hint:"remove the clicked clip", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, not:typesText, prevent:true,
+  { key:"⌫", hint:"remove the clicked clip or space", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, not:typesText, prevent:true,
     run:()=>{ const tauId=V.pick; V.pick=null; if(tauId) exec("edit.removeClip",{tauId}); } },
   { key:"↑ ↓", hint:"go to the previous / next cut and pick its edge", when:()=>EDIT, match:e=>EDIT&&plain(e)&&(e.key==="ArrowUp"||e.key==="ArrowDown"), not:takesArrows, prevent:true,
     run:e=>exec("edge.go",e.key==="ArrowDown"?1:-1) },
   { key:"← →", hint:"move the picked edge a word (⌥ a hair)", when:()=>!!SEL.edge&&!SY.frozen, match:e=>EDIT&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&(e.key==="ArrowLeft"||e.key==="ArrowRight"), not:takesArrows, prevent:true,
     run:e=>exec("edge.move",{dir:e.key==="ArrowRight"?1:-1,fine:e.altKey}) },
+  { key:". ,", hint:"add / take off 0.25 s of space at the picked cut", when:()=>!SY.frozen&&(!!SEL.edge||V.segs.some(s=>s.type==="silence"&&s.tauId===V.pick)), match:e=>EDIT&&plain(e)&&(e.key==="."||e.key===","), not:takesLetters,
+    run:e=>exec("edge.space",e.key==="."?1:-1) },
   { key:"[  ]", hint:"trim this clip's start / end to the playhead", when:()=>EDIT&&!SY.frozen&&typeof headSpan(V.segs,PB.headC,"end")!=="string", match:e=>!e.metaKey&&!e.ctrlKey&&(e.key==="["||e.key==="]"), not:takesLetters,
     run:e=>{ if(!e.repeat) exec("edit.trimToHead",e.key==="["?"start":"end"); } },
   // The three Escape rows ARE the documented precedence: marquee → source focus → audition

@@ -131,6 +131,28 @@ it. Neither names a time.
 A draft does not write pauses down. `check`, `pull` and `apply` neither see one nor move it, and a rebuild
 drops it, so `build --replace` refuses, naming the `edit-comp`, as for any edit made by ear.
 
+### From the editor: space at a cut, and a split
+
+The editor makes the same gap, with two edits of its own (`lib/fst/space-edits.ts`), so they are on the page at
+once and their hash is the server's:
+
+- `space` puts one in at a join, changes its length, or takes it out at zero. It names the gap, or the clip
+  after the join. The limits are `pause`'s. A longer gap made in the app may only get shorter.
+- `split` makes two clips of one at an instant of its recording, with a gap between them if asked. The place is
+  the nearest one between words (`splitSpot`), so not always where the pointer was.
+
+A gap's resize is undone by the length it had. A split is undone by the parts it replaced, and refused in
+History if that place has changed since.
+
+A split with nothing between its clips changes nothing that is heard, and lint says so
+(`tau-contiguous-split`, info). No save, reload or other edit joins the two again. These do:
+
+| | |
+|---|---|
+| that row's Merge, and `lint --fix` | both clips into one |
+| `edit merge-contiguous`, alone or as a step of the build | every such pair of the composition |
+| undo of an earlier cut or trim beside it | the piece it puts back is joined to the clip it came from |
+
 ## Not given back
 
 - What a row recorded before 2026-12-24 did not keep (`split`, `silences`, `ahead`, `tie`,

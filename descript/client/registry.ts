@@ -22,7 +22,8 @@
 // error (silent shadowing of one command by another) — fail loud, not quiet. exec() of an UNKNOWN
 // id stays a warn + no-op: a missing command must never take down a live keydown handler.
 
-import type { CompT } from "../lib/clock-types.js";
+import type { CompT, RefT } from "../lib/clock-types.js";
+import type { HeldSpace } from "./space-drag.js";
 import type { SeqT } from "./time.js";
 import type { LintRowLike, FindingRowLike } from "./store.js";
 import type { TrackTarget } from "../lib/id-types.js";
@@ -36,6 +37,11 @@ import type { FillerPool, PoolBand } from "../lib/remove-fillers-edits.js";
 export interface TrimArg { tauId: string; edge: "start" | "end"; toSrcTime: number; orig: number; speed: number | undefined;
   /** where the edge will be on the composition: the listen is armed across it, and played when `play` */
   listen: { t: CompT; play: boolean }; }
+/** edit.space — the space at a join made `seconds` long (0: none). `pick`: pick it after, so ⌫ takes it out;
+ *  `play`: then play across it. */
+export interface SpaceArg extends Omit<HeldSpace, "side"> { pick?: boolean; play?: boolean; }
+/** edit.split — one clip made two at an instant of its recording, `space` seconds apart. */
+export interface SplitArg { tauId: string; at: RefT; space?: number; }
 /** edit.redactTrack — a per-track silence from a drag on the source panel (sequence time); `label` is the lane's, to say. A finding's
  *  mute is an edit.row. */
 export interface RedactTrackArg { label: string; track: TrackTarget; s0: SeqT; s1: SeqT; okMsg?: string; }
@@ -89,6 +95,8 @@ export interface PreviewABArg { td: HTMLElement; tr: HTMLElement; i: LintRowLike
 // id and every exec() call site is checked against this map.
 export interface CommandArgs {
   "edit.trim": TrimArg;
+  "edit.space": SpaceArg;
+  "edit.split": SplitArg;
   /** take out what lies between the playhead and that edge of the clip it is in */
   "edit.trimToHead": "start" | "end";
   "edit.row": RowEditArg;
@@ -115,7 +123,9 @@ export interface CommandArgs {
   "edge.go": 1 | -1;
   /** the picked edge, a word that way, or a hair */
   "edge.move": { dir: 1 | -1; fine: boolean };
-  /** put back a run of arrows not saved yet, else let go of the edge */
+  /** the space at the picked edge, or the picked space, a step longer or shorter */
+  "edge.space": 1 | -1;
+  /** let go of the edge */
   "edge.clear": void;
   "fold.showRange": ShowRangeArg;
   /** the playhead to that section's start, and the lane filled with it */

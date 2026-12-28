@@ -51,15 +51,19 @@ export function edgeCands({ segs, layout }: LaidOut<ViewSegment>, cx: number): E
   return out.sort((a, b) => a.d - b.d);
 }
 
+/** The nearest edge and the one it meets, when they are too near each other for x to say which is meant. */
+export function sharedCut(layout: readonly Slot[], cands: readonly EdgeCand[]): [EdgeCand, EdgeCand] | null {
+  const a = cands[0], b = a && cands.find((c) => c.edge !== a.edge);
+  return b && Math.abs(edgeX(layout, a.segIdx, a.edge) - edgeX(layout, b.segIdx, b.edge)) <= HANDLE_PX ? [a, b] : null;
+}
+
 /** The edge a press grabs. Where the left clip's end and the right clip's start meet, x cannot
- *  say which is meant, so the pointer's half of the lane does: top = the end, bottom = the start.
- *  Either edge can then be dragged both ways. */
+ *  say which is meant, so the pointer's height on the lane does: top = the end, bottom = the start
+ *  (and in the middle of a tall lane the space between, space-drag.ts). Either edge can then be dragged both ways. */
 export function pickEdge(layout: readonly Slot[], cands: readonly EdgeCand[], topHalf: boolean): EdgeCand | null {
-  const a = cands[0];
-  if (!a) return null;
-  const b = cands.find((c) => c.edge !== a.edge);
-  if (!b || Math.abs(edgeX(layout, a.segIdx, a.edge) - edgeX(layout, b.segIdx, b.edge)) > HANDLE_PX) return a;
-  return (a.edge === "end") === topHalf ? a : b;
+  const cut = sharedCut(layout, cands);
+  if (!cut) return cands[0] ?? null;
+  return cut.find((c) => (c.edge === "end") === topHalf) ?? null;
 }
 
 /** Which half of the lane an edge's handle is drawn in: the half pickEdge gives it at a shared

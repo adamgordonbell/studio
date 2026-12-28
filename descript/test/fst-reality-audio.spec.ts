@@ -2,7 +2,7 @@
  * fst-reality-audio.spec.ts — Gate 2 of client reality playback: PCM equivalence of the
  * client schedule renderer vs the server mixer (/audio), on the ep122 ui-edit fixture.
  *
- * READ-ONLY: this spec never posts an edit — every request is /doc, /audio, /audition.
+ * Every request is /doc, /audio, /audition, but for the one space the silence test puts in.
  * Runs against the per-worker offline fixture server (test/fst-offline-server.ts).
  *
  * Phase 1 (this file's standing core): the harness itself, self-validated.
@@ -15,18 +15,15 @@
  *
  * Phase 2 (the Gate-2 wiring): the same comparison over windows derived by the REAL
  * realityWindow (client/reality-schedule.ts) — mid-clip, cut joins, multi-seam spans,
- * seg-boundary-aligned edges. Comp-level silence spans are covered conditionally: this
- * fixture's comps carry none (track-level redacts live inside the per-lane reads, so
- * they are byte-identical on both paths by construction), and creating one would mutate
- * the fixture — the plan's hard rule. The silence test arms itself if a silence seg
- * ever appears; until then the silence layout is pinned by Gate 1 and the very same
- * crossfade math is PCM-proven at cut joins.
+ * seg-boundary-aligned edges, and a space put in at a cut. Track-level redacts live inside the
+ * per-lane reads, so they are byte-identical on both paths by construction.
  */
 
 import type { Page, APIRequestContext } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
 import * as path from "node:path";
 import { build } from "esbuild";
+import { postBody } from "./fst-e2e-helpers.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveView } from "../client/derive.js";
 import type { DescriptDocument } from "../lib/types.js";
@@ -513,14 +510,11 @@ test.describe("Gate 2 — PCM equivalence harness (read-only)", () => {
   });
 
   test("reality: window containing a comp silence span matches /audio", async ({ page, request }) => {
-    const v = await getView(request);
-    // Arms itself when the fixture comp carries a comp-level silence seg (a redact
-    // committed as a spacer tau). Creating one here would MUTATE the fixture — the
-    // plan's hard rule — so until the fixture ships one, the silence layout stays
-    // pinned by Gate 1's unit coverage (structural absence + join fades).
-    const sil = v.segments.find((s) => s.type === "silence" && (s as { playable?: boolean }).playable !== false);
-    test.skip(!sil, "fixture comp has no silence segs (see comment)");
-    const s = sil!;
+    // The fixture has none, so this puts one in, as the editor's space at a cut does; the next test's reset takes it out.
+    const [, b] = await cutJoinPair(await getView(request), request);
+    const made = await postBody(request, "/edit/space", { comp: COMP, before: (b as KeptSeg & { tauId: string }).tauId, seconds: 0.5 });
+    expect(made.ok(), await made.text()).toBe(true);
+    const v = await getView(request), s = v.segments.find((x) => x.type === "silence")!;
     const c0 = Math.max(0, s.outStart - 2);
     const c1 = s.outEnd + 2;
     const r = await runJob(page, realityJob(v, c0, c1));

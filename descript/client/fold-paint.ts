@@ -53,6 +53,32 @@ function paintKept(ctx: Ctx2D, f: FoldFrame, { x, w }: ClipPaint, b: Extract<Cli
   }
 }
 
+const SPACE_LINE = "#7fb0ff";
+/** Time with nothing in it: slanted stripes between two lines, which no recording looks like, and its length. */
+function paintSpace(ctx: Ctx2D, x: number, w: number, h: number, { label, grips }: Pick<Extract<ClipBody, { kind: "space" }>, "label" | "grips">): void {
+  const y0 = RB, y1 = h - 4, tall = y1 - y0;
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y0, w, tall); ctx.clip();
+  ctx.fillStyle = "#141b29"; ctx.fillRect(x, y0, w, tall);
+  ctx.strokeStyle = "rgba(127,176,255,0.34)"; ctx.lineWidth = 5;
+  for (let sx = x - tall; sx < x + w; sx += 20) line(ctx, sx, y1, sx + tall, y0);
+  ctx.restore();
+  ctx.strokeStyle = "rgba(127,176,255,0.75)"; ctx.lineWidth = 2;
+  if (w > 4) { line(ctx, x + 1, y0, x + 1, y1); line(ctx, x + w - 1, y0, x + w - 1, y1); }
+  // the ends are taken hold of on the inside, so that is where the grips are; the clips' own chevrons are outside
+  for (const [i, { x: gx, hot }] of grips.entries()) {
+    const dir = i === 0 ? 1 : -1, mid = (y0 + y1) / 2;
+    if (hot) { ctx.fillStyle = "rgba(127,176,255,0.35)"; ctx.fillRect(Math.min(gx, gx + dir * 12), y0, 12, tall); }
+    ctx.fillStyle = hot ? "#fff" : SPACE_LINE; ctx.fillRect(gx + (dir > 0 ? 4 : -8), mid - 18, 4, 36);
+  }
+  if (label !== null) paintLength(ctx, x + w / 2, label);
+}
+function paintLength(ctx: Ctx2D, x: number, text: string): void {
+  ctx.font = FOLD_FONT.space; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  const w = ctx.measureText(text).width + 8;
+  ctx.fillStyle = "rgba(10,13,17,0.88)"; ctx.fillRect(x - w / 2, RB + 34, w, 28);
+  ctx.fillStyle = "#cfe1ff"; ctx.fillText(text, x, RB + 55); ctx.textAlign = "left";
+}
+
 function paintBody(ctx: Ctx2D, f: FoldFrame, c: ClipPaint, ink: FoldInk, gain: number): void {
   const { x, w, body: b } = c, { h } = f;
   switch (b.kind) {
@@ -66,6 +92,7 @@ function paintBody(ctx: Ctx2D, f: FoldFrame, c: ClipPaint, ink: FoldInk, gain: n
       ctx.fillStyle = COL.silence; ctx.fillRect(x, (h + RB) / 2 - 1, Math.max(3, w), 3);
       if (w > 44) { ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.fillText(b.label, x + w / 2, RB + 20); ctx.textAlign = "left"; }
       return;
+    case "space": return paintSpace(ctx, x, Math.max(3, w), h, b);
     case "mark": {
       const source = b.look === "source-change";
       ctx.fillStyle = source ? "#2a2350" : "#1b1f29"; ctx.fillRect(x, RB + 4, w, h - RB - 12);
@@ -145,7 +172,6 @@ function paintOverview(ctx: Ctx2D, { cells, ticks, x0, x1 }: NonNullable<FoldFra
 }
 
 function paintHandles(ctx: Ctx2D, f: FoldFrame): void {
-  const mid = (RB + f.h) / 2;
   for (const { x, y0, y1, half, hot, dir, reach } of f.handles) {
     // hovered: wash the clip this handle belongs to, the side that will move
     if (hot) {
@@ -156,8 +182,27 @@ function paintHandles(ctx: Ctx2D, f: FoldFrame): void {
     ctx.strokeStyle = hot ? "#ffd24e" : "rgba(255,210,78,0.35)"; ctx.lineWidth = hot ? 3 : 2; line(ctx, x, y0, x, y1);
     // at rest: chevrons aimed into that clip, so a pair at a cut can be told apart unhovered
     ctx.fillStyle = hot ? "#ffd24e" : "rgba(255,210,78,0.4)";
-    for (const y of half === "bottom" ? [mid + 10, mid + 20, mid + 30] : GRIPS) triangle(ctx, [x + dir * 8, y + 3], [x + dir * 2, y], [x + dir * 2, y + 6]);
+    for (const y of half === "bottom" ? [y0 + 8, y0 + 18, y0 + 28] : GRIPS) triangle(ctx, [x + dir * 8, y + 3], [x + dir * 2, y], [x + dir * 2, y + 6]);
   }
+}
+
+/** The middle of a cut: arrows that part, in the blue of the space they make. */
+function paintMiddles(ctx: Ctx2D, f: FoldFrame): void {
+  for (const { x, y0, y1, hot } of f.middles) {
+    const mid = (y0 + y1) / 2, on = hot ? 16 : 10;
+    if (hot) { ctx.fillStyle = "rgba(127,176,255,0.20)"; ctx.fillRect(x - 20, y0, 40, y1 - y0); }
+    ctx.strokeStyle = hot ? SPACE_LINE : "rgba(127,176,255,0.45)"; ctx.lineWidth = hot ? 3 : 2;
+    // at rest short, clear of a cut's own label
+    for (const d of [-3, 3]) line(ctx, x + d, hot ? y0 : mid - 28, x + d, hot ? y1 : mid + 28);
+    ctx.fillStyle = hot ? "#fff" : "rgba(127,176,255,0.85)";
+    for (const d of [-1, 1]) triangle(ctx, [x + d * (7 + on), mid], [x + d * 7, mid - on * 0.7], [x + d * 7, mid + on * 0.7]);
+  }
+}
+
+/** Where the open menu would split, or part two clips. */
+function paintSpot(ctx: Ctx2D, x: number, h: number): void {
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.setLineDash([9, 6]); line(ctx, x, RB, x, h - 4); ctx.setLineDash([]);
+  ctx.fillStyle = "#fff"; triangle(ctx, [x - 9, RB], [x + 9, RB], [x, RB + 13]);
 }
 
 function paintTrim(ctx: Ctx2D, { x, side, text }: NonNullable<FoldFrame["trim"]>, h: number): void {
@@ -217,6 +262,9 @@ export function paintFold(ctx: Ctx2D, f: FoldFrame, ink: FoldInk): void {
   }
   if (f.wordsHidden) { ctx.fillStyle = "#6b7384"; ctx.font = "15px sans-serif"; ctx.textAlign = "right"; ctx.fillText("words hidden — zoom in", w - 8, RB - 9); ctx.textAlign = "left"; }
   paintHandles(ctx, f);
+  paintMiddles(ctx, f);
+  if (f.making) paintLength(ctx, f.making.x + f.making.w / 2, f.making.text);
+  if (f.spot !== null) paintSpot(ctx, f.spot, h);
   if (f.trim) paintTrim(ctx, f.trim, h);
   if (f.selection) paintSelection(ctx, f.selection, h);
 }

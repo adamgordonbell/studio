@@ -24,6 +24,7 @@ export { rowTrackSpan, rowClipSpan } from "../lib/fst/row-span.js";
 import type { FindingRow, LintRow, QuestionSetSummary } from "../lib/fst/routes.js";
 import type { CompT, SeqT } from "./time.js";
 import { asComp, asSeq } from "./time.js";
+import type { HeldSpace, SpaceGrip } from "./space-drag.js";
 import type { TrackRefId } from "../lib/id-types.js";
 import { start, type PageSync } from "../lib/fst/page-sync.js";
 
@@ -328,6 +329,12 @@ export interface InteractionSlice {
   drawPending: boolean;
   drag: DragState | null;
   hoverEdge: { segIdx: number; edge: "start" | "end" } | null;
+  /** a space between two clips being changed, by a drag or a run of , and . */
+  space: HeldSpace | null;
+  /** the space or the middle of a cut under the pointer */
+  hoverSpace: SpaceGrip | null;
+  /** where the open menu's split or space would go: an instant of one clip's recording */
+  spot: { tauId: string; at: RefT } | null;
   selDrag: SelDragState | null;
   srcEdge: SrcEdgeDrag | null;
   hoverSrcEdge: SrcEdgeHit | null;
@@ -359,9 +366,9 @@ function initialState(): ClientState {
     sync: { page: start(""), frozen: false, serverSession: null, editDepths: { undo: 0 }, editAvail: { undo: false, redo: false }, audioStale: false, healthFrozen: false,
       undoPlan: null, redoPlan: null, planSeq: -1,
       // Per-op optimistic switch (B2). The spec's optimistic set: trim, cut, redact, restore,
-      // delete-range(comp), silence-range(delete-range track), remove-taus, undo/redo with a plan.
+      // delete-range(comp), silence-range(delete-range track), remove-taus, space, split, undo/redo with a plan.
       // Absent → round trip. A tripwire mismatch flips one to false for the session (B3).
-      optimistic: { trim: true, cut: true, redact: true, restore: true, "delete-range": true, "silence-range": true, "remove-taus": true, undo: true, redo: true } },
+      optimistic: { trim: true, cut: true, redact: true, restore: true, "delete-range": true, "silence-range": true, "remove-taus": true, space: true, split: true, undo: true, redo: true } },
     view: { comp: "", thr: 5, pxps: 32, scrollX: 0, totalPx: 0, total: asComp(0), collapse: true, projName: "",
       srcNames: [], segs: [], sections: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refAssets: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
     playback: { going: null, headC: asComp(0), winC0: null, winC1: null, loadingNext: false, follow: true, rate: 1,
@@ -373,7 +380,7 @@ function initialState(): ClientState {
       probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false, lintError: null, notRun: [],
       qOnly: false, qSet: "", qOpen: false, questionSets: [] },
     prefs: { layerOn: {}, vocab: [], rms: false, foldH: 260, srcLaneH: 150 },
-    interaction: { drawPending: false, drag: null, hoverEdge: null, selDrag: null,
+    interaction: { drawPending: false, drag: null, hoverEdge: null, space: null, hoverSpace: null, spot: null, selDrag: null,
       srcEdge: null, hoverSrcEdge: null, hoverBand: null, srcW0: 0, srcW1: 0 },
   };
 }

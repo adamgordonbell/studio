@@ -26,7 +26,8 @@
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { notHeld, recordOfWrite } from "./recorded-row.js";
-import { buildActionRow, type ManualEntry } from "./resolved.js";
+import { withBands } from "./action-log.js";
+import { attributableLanes, buildActionRow, newActionId, type ActionEntry, type ManualEntry, type RowsOf } from "./resolved.js";
 
 /** One manual action-log entry per removed band in `edits`, tagged `op` — or a single
  *  inverse-bearing row when the edits moved no taus. `comp` is the fallback comp stamp for
@@ -35,7 +36,7 @@ import { buildActionRow, type ManualEntry } from "./resolved.js";
 export function manualEntriesForEdits(
   preProject: ResolvedProject,
   edits: Edit[],
-  opts: { op: string; comp?: string },
+  opts: { op: string; comp?: string; rowsAs?: RowsOf },
 ): ManualEntry[] {
   const record = recordOfWrite(opts.op, { pre: preProject, edits });
   const { lanes, by } = record;
@@ -65,5 +66,13 @@ export function manualEntriesForEdits(
   if (unrecorded.length) {
     console.warn(`[partly recorded] ${opts.op}: History can undo the clip changes of this batch but not the rest of it (edit types: ${unrecorded.join(", ")})`);
   }
-  return lanes.map((lane) => buildActionRow({ op: opts.op, at, lanes: [lane], comp: lane.comp ?? opts.comp }, null));
+  if (opts.rowsAs === "one") return [buildActionRow({ op: opts.op, at, lanes, comp: opts.comp }, null)];
+  const rows = lanes.map((lane) => buildActionRow({ op: opts.op, at, lanes: [lane], comp: lane.comp ?? opts.comp }, null));
+  return opts.rowsAs === "each" ? rows.flatMap(eachSilence) : rows;
+}
+
+/** A row for each silence of one that has several, so that each word can be given back without the others. */
+export function eachSilence<T extends ActionEntry>(row: T): T[] {
+  const each = (attributableLanes(row) ?? []).flatMap((l) => l.bands.flatMap((b) => withBands(l, [b]) ?? []));
+  return each.length < 2 ? [row] : each.map((applied) => ({ ...row, id: newActionId(), applied: [applied] }));
 }

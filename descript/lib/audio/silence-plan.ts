@@ -23,7 +23,7 @@
 import type { Tau, SilentRegion, TauEdit, ResolvedProject, RenderedAudio, AudioTau } from "../types.js";
 import { audioTauAt } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { playedLen, type PlayDur } from "../clock-types.js";
+import { playedLen, plus, type PlayDur, type RefT } from "../clock-types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
 import { renderAudio, buildTauMap, findSilentRegions, outsidePauses } from "./render.js";
@@ -119,20 +119,24 @@ function savedBy(edit: TauEdit, { audioSegment: as }: AudioTau): PlayDur {
 }
 
 /** The source spans a tau edit removes from its clip, ascending. */
-function removedSpans(edit: TauEdit, { audioSegment: as }: AudioTau): [number, number][] {
+function removedSpans(edit: TauEdit, { audioSegment: as }: AudioTau): [RefT, RefT][] {
   const a0 = as.offset;
-  const a1 = as.offset + as.duration;
+  const a1 = plus(as.offset, as.duration);
   if (edit.type === "remove") return [[a0, a1]];
   const keeps = edit.type === "shrink" ? [{ offset: edit.newOffset, duration: edit.newDuration }] : edit.keeps;
-  const out: [number, number][] = [];
-  let cursor: number = a0;
+  const out: [RefT, RefT][] = [];
+  let cursor: RefT = a0;
   for (const k of keeps) {
     if (k.offset > cursor + 0.001) out.push([cursor, k.offset]);
-    cursor = k.offset + k.duration;
+    cursor = plus(k.offset, k.duration);
   }
   if (a1 > cursor + 0.001) out.push([cursor, a1]);
   return out;
 }
+
+/** What a plan's batch takes out of each clip, on the clip's own source clock. */
+export const removedBy = (plan: Pick<SilencePlan, "tauEdits">, taus: Tau[]): { clip: string; s0: RefT; s1: RefT }[] =>
+  plan.tauEdits.flatMap((e) => { const tau = audioTauAt(taus, e.tauIndex); return removedSpans(e, tau).map(([s0, s1]) => ({ clip: tau.id, s0, s1 })); });
 
 const startOf = (w: { startTime: number }) => w.startTime;
 const endOf = (w: { endTime: number }) => w.endTime;

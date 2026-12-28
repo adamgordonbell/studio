@@ -27,6 +27,11 @@
  *                                                                   "before" or "after": a clip's id, in
  *                                                                   place of "at"
  *
+ *   {"op":"mute",   "spans":[["Ann",12.4,12.9],…]}                  silence one speaker's track, times on that track's own
+ *                                                                   clock (a filler row's span). Nothing moves
+ *   {"op":"shorten","spans":[["838b7c13",s0,s1],…]}                 take these stretches out of the clips named, all
+ *                                                                   together: pauses. One row in History
+ *
  * A clip is named as every listing prints it (lib/clip-name.ts); a time is seconds or `m:ss.ss`, as
  * printed. `idx` is the older spelling of `clip`. A number is a position among the composition's audio
  * taus (spacers included) AS OF BEFORE ANY EDIT, and is read only when the caller says so (`byIndex`,
@@ -44,14 +49,14 @@
  * Pure: no I/O, no transport. Loading, the gate report and saving live in `cli/edit-comp.ts`.
  */
 
-import { type CompT, type PlayDur, type RecDur, type RefT } from "./clock-types.js";
+import { type CompT, type PlayDur, type RecDur, type RefT, type TrackT } from "./clock-types.js";
 import { holdsSpan, compPlaces, compLength, isActiveAudioTau } from "./coordinate-clock.js";
 import { pieceOf } from "./clip-piece.js";
 import type { ResolvedProject, ResolvedComposition, Tau, AudioTau, TimedTau } from "./types.js";
 import { isAudioTau, isTimedTau } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
-import { buildFstEdits, MIN_TRIM_DUR, otherSequence, type FstEdit } from "./fst/edits.js";
+import { buildCompCutBatchEdits, buildFstEdits, buildTrackRedactBatchEdits, heardPart, MIN_TRIM_DUR, otherSequence, type FstEdit } from "./fst/edits.js";
 import { sequenceLabel } from "./doc-helpers.js";
 import { formatTimeHundredths, readTime } from "./utils.js";
 import { found } from "./address.js";
@@ -59,6 +64,8 @@ import { clipName, clipNamed, type ClipRef } from "./clip-name.js";
 import { requireComposition } from "./pick-comp.js";
 import { joinAt, joinBeside, PAUSE_MAX_S, PAUSE_MIN_S, pauseEdits } from "./comp-pause.js";
 import { describePause, heardAround } from "./comp-pause-heard.js";
+import type { RowsOf } from "./fst/resolved.js";
+import { asTrackName, trackByName } from "./id-types.js";
 import type { TrackEnergy } from "./audio/resolve-energy.js";
 
 // ─── Spec ─────────────────────────────────────────────────────────────────────
@@ -70,11 +77,13 @@ export type CompEditSpec =
   | { op: "cut"; s0: RefT; s1: RefT; ref?: string }
   | { op: "set"; clip: ClipRef; pieces: [RefT, RefT][] }
   | { op: "move"; clip: ClipRef[]; before: ClipRef }
-  | ({ op: "pause"; seconds: PlayDur } & PausePlace);
+  | ({ op: "pause"; seconds: PlayDur } & PausePlace)
+  | { op: "mute"; spans: [speaker: string, s0: TrackT, s1: TrackT][] }
+  | { op: "shorten"; spans: [clip: ClipRef, s0: RefT, s1: RefT][] };
 /** Where a pause goes: a composition time as of before any edit, or a clip and its side. */
 type PausePlace = { at: CompT } | { clip: ClipRef; side: "before" | "after" };
 
-export const COMP_EDIT_OPS = ["trim", "remove", "merge", "cut", "set", "move", "pause"] as const;
+export const COMP_EDIT_OPS = ["trim", "remove", "merge", "cut", "set", "move", "pause", "mute", "shorten"] as const;
 
 /** One video frame at 29.97 fps: a cut edge this close to a clip edge is the clip edge (no sliver). */
 export const FRAME: RecDur = 1001 / 30000;
@@ -83,10 +92,20 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const isClip = (v: unknown): v is ClipRef => (typeof v === "number" ? Number.isInteger(v) && v >= 0 : typeof v === "string" && v.trim() !== "");
 /** A time as the file gives it: seconds, or `m:ss.ss`. Null when it is neither. A moment of a clip's own
  *  source, but for a pause's place. */
-const timeOf = <T extends CompT | RefT = RefT>(v: unknown): T | null => {
+const timeOf = <T extends CompT | RefT | TrackT = RefT>(v: unknown): T | null => {
   const t = typeof v === "string" ? readTime(v) : typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
   return t as T | null;
 };
+
+/** `[[name, s0, s1], …]`. */
+function spansOf<T extends RefT | TrackT>(raw: unknown, what: string, name: string): [ClipRef, T, T][] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${what} needs spans: [["<${name}>", s0, s1], …]`);
+  return raw.map((x: unknown, k) => {
+    const [who, a, b] = Array.isArray(x) && x.length === 3 ? (x as unknown[]) : [], s0 = timeOf<T>(a), s1 = timeOf<T>(b);
+    if (!isClip(who) || s0 === null || s1 === null || !(s1 > s0)) throw new Error(`${what}: spans[${k}] must be ["<${name}>", s0, s1], with s1 > s0`);
+    return [who, s0, s1];
+  });
+}
 
 /** Validate a parsed edits.json. Throws naming the offending entry (`edits[3]: …`); never guesses. */
 export function parseCompEditSpecs(raw: unknown): CompEditSpec[] {
@@ -159,10 +178,21 @@ export function parseCompEditSpecs(raw: unknown): CompEditSpec[] {
         if (t === null) throw new Error(`${at}: pause "at" must be a composition time (seconds or m:ss.ss)`);
         return { op, seconds, at: t };
       }
+      case "mute":
+        return { op, spans: spansOf<TrackT>(e.spans, `${at}: mute`, "speaker").map(([who, s0, s1]) => [String(who), s0, s1]) };
+      case "shorten":
+        return { op, spans: spansOf<RefT>(e.spans, `${at}: shorten`, "clip") };
       default:
         throw new Error(`${at}: unknown op ${JSON.stringify(op)} (one of ${COMP_EDIT_OPS.join(", ")})`);
     }
   });
+}
+
+/** An edit as edits.json has it, for the editor's server, which reads the list for itself. */
+export function asWritten(e: CompEditSpec): object {
+  if (e.op !== "pause" || "at" in e) return e;
+  const { clip, side, ...rest } = e;
+  return { ...rest, [side]: clip };
 }
 
 // ─── Plan ─────────────────────────────────────────────────────────────────────
@@ -181,6 +211,8 @@ export interface PlannedStep {
    *  planning; `cut` resolves its clip here, against the state the earlier steps left. Returns the
    *  tau ids the step touched (for the neighbourhood report). */
   build: (project: ResolvedProject) => { edits: Edit[]; touched: string[] };
+  /** how History keeps it, when it is several stretches: a row for each, or one for all */
+  rowsAs?: RowsOf;
 }
 
 export interface CompEditPlan {
@@ -275,6 +307,29 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
           spec,
           describe: describePause(join, spec.seconds, heardAround(project, rc, join, energy)).join("\n"),
           build: (p) => ({ edits: pauseEdits(findComp(p, comp), join, spec.seconds), touched: [join.before.tau.id, next] }),
+        };
+      }
+      case "mute":
+        return {
+          spec, rowsAs: "each",
+          describe: `mute    ${spec.spans.length} stretch(es): ${spec.spans.map(([who, s0, s1]) => `${who} ${formatTimeHundredths(s0)}–${formatTimeHundredths(s1)}`).join(", ")}`,
+          build: (p) => {
+            const { edits, skipped } = buildTrackRedactBatchEdits(p, spec.spans.map(([who, s0, s1]) => heardPart(p, { track: trackByName(asTrackName(who)), s0, s1 })));
+            if (skipped.length > 0) throw new Error(`mute: ${skipped[0].reason}`);
+            return { edits, touched: [] };
+          },
+        };
+      case "shorten": {
+        const spans = spec.spans.map(([clip, s0, s1]) => ({ tau: clipAt(clip, "shorten"), s0, s1 }));
+        return {
+          spec, rowsAs: "one",
+          describe: `shorten ${spans.length} stretch(es) out, ${spans.reduce((s, x) => s + x.s1 - x.s0, 0).toFixed(2)} s: ${spans.map((x) => `${clipName(x.tau.id)} ${formatTimeHundredths(x.s0)}–${formatTimeHundredths(x.s1)}`).join(", ")}`,
+          build: (p) => {
+            const whole = new Set(spans.filter(({ tau: { audioSegment: a }, s0, s1 }) => s0 <= a.offset + 1e-6 && s1 >= a.offset + a.duration - 1e-6).map((x) => x.tau.id));
+            const { edits, skipped } = buildCompCutBatchEdits(p, comp, spans.filter((x) => !whole.has(x.tau.id)).map((x) => ({ tauId: x.tau.id, s0: x.s0, s1: x.s1 })));
+            if (skipped.length > 0) throw new Error(`shorten: ${skipped[0].reason}`);
+            return { edits: [...edits, ...(whole.size > 0 ? buildFstEdits(p, { op: "remove-taus", comp, tauIds: [...whole] }) : [])], touched: spans.map((x) => x.tau.id) };
+          },
         };
       }
       case "cut": {

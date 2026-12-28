@@ -1,4 +1,4 @@
-Which likes and rights to mute, and which to leave. A mute silences one word on its speaker's own track and keeps its time, so the pause it leaves sounds like one the speaker took. Light touch: thin the ones nobody would miss. **Would the sentence say the same, with the same feel, without the word? Then mute it. If you have to think about it twice, leave it.** The aim is not zero, and not a number.
+Which likes and rights to mute, and which to leave. Judge them with the whole cut read: whose words these are, and who answers, is often further off than the line shown. A mute silences one word on its speaker's own track and keeps its time, so the pause it leaves sounds like one the speaker took. Light touch: thin the ones nobody would miss. **Would the sentence say the same, with the same feel, without the word? Then mute it. If you have to think about it twice, leave it.** The aim is not zero, and not a number.
 
 Mute a **like** that
 
@@ -34,7 +34,7 @@ Leave a **right** that
 And on the page:
 
 - *keep?* is a guess from the words beside it. Often right about "about" and an answered "right?"; weigh it, do not obey it.
-- *joined to the word before*: speech runs into it, so the mute starts at the word's own edge. Mute it when the word does no work, and listen to it afterwards. Leave a doubtful one.
+- *joined to the word before*: speech runs into it, so the mute starts at the word's own edge. Mute it when the word does no work: it is listed afterwards, to be checked by ear. Leave a doubtful one.
 - *under the other speaker*: they are not touched. Leave it where the two are trading words.
 - In a stretch thick with them, take the weakest first and stop when it reads like talk. One in every few sentences is how people speak.
 - A false start or a word said twice is not this pass's business.

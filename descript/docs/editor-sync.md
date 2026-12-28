@@ -188,4 +188,4 @@ leave the same document (`test/edit-comp-way-exact.test.ts`); what the save gate
 Twenty cuts on the fixture's whole episode (2026-12-28) take 2.0–2.4 s to apply and ~0.65 s of relint and record.
 The server answers nothing else while it applies them.
 
-`tidy --apply` still saves to Descript itself: use it with the project closed in the editor.
+`tidy --apply` goes the same way, as one `edit-comp` list, and its dry run reads the editor's copy too.

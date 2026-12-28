@@ -9,8 +9,8 @@ import type { Exchange, RouteTable } from "./router.js";
 import { elsewhere, type Session } from "./session.js";
 import { noSuchComp } from "./read-routes.js";
 import { MOVED } from "./write-pipeline.js";
-import { asRef } from "../../lib/clock-types.js";
 import { addIgnore, removeIgnore } from "../../lib/fst/ignores.js";
+import { ignoredRow } from "../../lib/fst/row-span.js";
 import { archiveSet, setFeedback } from "../../lib/fst/marks.js";
 import { addMergeAcks } from "../../lib/fst/merge-acks.js";
 import { readIgnore, readMarkClear, readMarkFeedback, readOnProject, refused } from "../../lib/fst/read-body.js";
@@ -42,10 +42,9 @@ export function reviewRoutes(o: { session: () => Session }): Pick<RouteTable, Re
     const { project } = s.at(row.comp).view;
     if (row.comp !== undefined && !pickCompByName(project.compositions, row.comp)) return x.sendError(404, { error: noSuchComp(project, row.comp) });
     // The row says which finding it is by its place on the recordings, so one listed before an edit is still its own.
-    const { rule, speaker, s0, s1, run, cutEdge, raw, text, comp } = row;
     const list =
       route === "/ignore"
-        ? addIgnore(projectId, { rule, speaker, s0: asRef(s0), s1: asRef(s1), run: run && [asRef(run[0]), asRef(run[1])], cutEdge, raw, text, comp })
+        ? addIgnore(projectId, ignoredRow(row))
         : removeIgnore(projectId, row);
     x.sendJson(route, { ok: true, ignored: list.length });
   });

@@ -159,7 +159,7 @@ join can be too tight. It says first which cuts would leave under 0.25 s of quie
 ### A light pass
 
 Take out the ums and uhs that go cleanly, thin the likes and rights that do no work, and leave the length alone.
-**[`descript tidy`](tidy.md) is this pass as one command**, with the pauses it leaves. By its parts:
+**[`descript tidy`](tidy.md) is this pass as one command**, with the long pauses and the cuts that run two thoughts together. By its parts:
 
 1. `descript fst <project>` opens the project. The mutes are made through its server.
 2. `descript problems list --rule filler --mutes --comp <name>` lists them in three groups, under the other speaker or not.

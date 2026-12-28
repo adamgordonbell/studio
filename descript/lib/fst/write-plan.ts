@@ -204,7 +204,7 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan {
       try {
         const list = planCompEdits(project, r.comp, r.specs, { byIndex: r.byIndex, energy: at.tracks }), { applied, project: last, touched } = applyCompEditPlan(project, list, { share: true });
         const steps = applied.map(({ pre, edits }, i) => ({ pre, edits, after: applied[i + 1]?.pre ?? last }));
-        const parts = applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp: list.comp, pre, edits }));
+        const parts = applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp: list.comp, pre, edits, ...(step.rowsAs ? { rowsAs: step.rowsAs } : {}) }));
         return plan(steps.flatMap((s) => s.edits), { report: describeCompEdits(list, { applied, project: last, touched }) }, { steps, parts, asAsked: true });
       } catch (e) {
         throw new NotPlanned(`${(e as Error).message}`, op);

@@ -41,7 +41,8 @@ A page belongs here if it says how something is, or why. Work logs and dated inv
 
 | Page | Answers |
 |---|---|
-| [tidy.md](tidy.md) | How do I clean up an episode in one pass: fillers, and the pauses the mutes leave? |
+| [tidy.md](tidy.md) | How do I clean up an episode in one pass: fillers, long pauses, thoughts run together? The page to judge, and the marks |
+| [pause-rubric.md](pause-rubric.md) | Which long pauses stay, and which are shortened? |
 | [filler-removal.md](filler-removal.md) | How do I do a light filler pass? Which fillers are safe to mute or cut in a batch, and what goes wrong? |
 | [filler-rubric.md](filler-rubric.md) | Which likes and rights do no work, and which to keep? |
 | [crosstalk-turns.md](crosstalk-turns.md) | When is an overlap crosstalk, and which way is it spread? |

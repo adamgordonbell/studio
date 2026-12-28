@@ -16,12 +16,12 @@ import type { TrackRedactSpan } from "./edits.js";
 import type { SpreadPlan } from "../spread-edits.js";
 import { partsBetween } from "../store/swap-parts.js";
 import type { ResolvedProject } from "../types.js";
-import { lanesForFinding, lanesLeft, withBands, type AppliedLane } from "./action-log.js";
+import { lanesForFinding, lanesLeft, type AppliedLane } from "./action-log.js";
 import { delta, knownIssue } from "./delta.js";
 import { findingIdOf, sameFinding, type FindingProbe } from "./finding-id.js";
 import { notHeld, recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
-import { attributableLanes, buildActionRow, dedupeFindings, newActionId, reversalOf, type ActionEntry, type Maker, type ResolvedEntry, type Reversal } from "./resolved.js";
-import { manualEntriesForEdits } from "./record-edit.js";
+import { attributableLanes, buildActionRow, dedupeFindings, reversalOf, type ActionEntry, type Maker, type ResolvedEntry, type Reversal, type RowsOf } from "./resolved.js";
+import { eachSilence, manualEntriesForEdits } from "./record-edit.js";
 import { stampRun } from "./run-check.js";
 import type { GapRef } from "./routes.js";
 import { isWriteOf, type OpLabel } from "./write-request.js";
@@ -30,6 +30,7 @@ import { isWriteOf, type OpLabel } from "./write-request.js";
 export interface WritePart extends Pick<AppliedWrite, "pre" | "edits"> {
   op: string;
   comp: string;
+  rowsAs?: RowsOf;
 }
 
 export interface RecordedWrite extends AppliedWrite {
@@ -82,12 +83,6 @@ function rowsOf(w: RecordedWrite, findings?: Findings): ActionEntry[] {
   const rest = by || resolved.length === 0 ? lanes : lanesLeft(lanes, resolved.map(attributableLanes));
   const rows: ActionEntry[] = resolved.length > 0 && (by || rest.length === 0) ? resolved : [...resolved, buildActionRow({ op, at, lanes: rest, comp: rest.find((l) => l.comp)?.comp ?? comp, sequence, by, mended }, null)];
   return op === "silence-fillers" && !by ? rows.flatMap(eachSilence) : rows;
-}
-
-/** A row for each silence of one that has several, so that each word can be given back without the others. */
-function eachSilence(row: ActionEntry): ActionEntry[] {
-  const each = (attributableLanes(row) ?? []).flatMap((l) => l.bands.flatMap((b) => withBands(l, [b]) ?? []));
-  return each.length < 2 ? [row] : each.map((applied) => ({ ...row, id: newActionId(), applied: [applied] }));
 }
 
 /** For each stretch of a track asked to be silenced, the row that gives it back. */

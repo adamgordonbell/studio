@@ -10,7 +10,7 @@ import { followEpisode } from "../lib/episode/follow.js";
 import { didOf, together, type Did } from "../lib/fst/did.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { notHeld, noWayBack, type AppliedWrite } from "../lib/fst/recorded-row.js";
-import { addResolved, newActionId, reversalOf, type ActionEntry } from "../lib/fst/resolved.js";
+import { addResolved, newActionId, reversalOf, type ActionEntry, type RowsOf } from "../lib/fst/resolved.js";
 import { describeSelfCheck, selfCheckRun, stampRun } from "../lib/fst/run-check.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { carrySteps, receiptOf } from "../lib/receipt.js";
@@ -37,7 +37,7 @@ export type HistoryPart = {
   pre: ResolvedProject;
   /** parts with one name are undone together; left out, all of the command is one run */
   run?: string;
-} & ({ edits: Edit[]; rows?: undefined } | { edits?: undefined; rows: () => ActionEntry[] });
+} & ({ edits: Edit[]; rows?: undefined; rowsAs?: RowsOf } | { edits?: undefined; rows: () => ActionEntry[] });
 
 export interface LiveEdit {
   store: LiveStore;
@@ -242,12 +242,12 @@ export async function finishWordsEdit(e: Pick<LiveEdit, "store" | "projectId" | 
 
 /** The rows of each part, `left`: the kinds of edit they do not hold, and the edits they were made from. A
  *  step whose rows cannot be worked out is a warning: the edit is saved. */
-function rowsOfParts(parts: HistoryPart[]): { rows: ActionEntry[]; left: string[]; edits: Edit[][] } {
+export function rowsOfParts(parts: HistoryPart[]): { rows: ActionEntry[]; left: string[]; edits: Edit[][] } {
   const left: string[] = [], runs = new Map<string, { pre: ResolvedProject; rows: ActionEntry[] }>();
   for (const p of parts) {
     let rows: ActionEntry[] = [];
     try {
-      rows = p.rows ? p.rows() : manualEntriesForEdits(p.pre, p.edits, { op: p.op, comp: p.comp });
+      rows = p.rows ? p.rows() : manualEntriesForEdits(p.pre, p.edits, { op: p.op, comp: p.comp, ...(p.rowsAs ? { rowsAs: p.rowsAs } : {}) });
       if (p.edits) left.push(...notHeld(p.edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: rows.length ? reversalOf(rows[0]) : undefined }));
     } catch (e) {
       console.warn(`   (history: the edit is saved, but its rows for ${p.op} could not be worked out: ${(e as Error).message})`);

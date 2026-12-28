@@ -1,27 +1,34 @@
 #!/usr/bin/env tsx
 /**
- * tidy.ts — the clean-up pass over an edited talk, start to end: where it stands, the ums and uhs, the likes and rights
- * somebody has judged, the pauses those leave too long.
+ * tidy.ts — the clean-up pass over an edited talk, as one edit: the ums and uhs, the likes and rights somebody has judged, the
+ * long pauses, and the cuts where two thoughts run together.
  *
- *   descript tidy <project | episode> --comp <name>                       # DRY RUN: where it stands, and what each step would do
- *   descript tidy <project | episode> --comp <name> --judge <file.md>     # also write the page to judge the likes and rights from
- *   descript tidy <project | episode> --comp <name> --mute <ids.json>     # with the ids judged to go: what they leave behind too
- *   descript tidy <project | episode> --comp <name> --mute <ids.json> --apply    # save each step as its own commit and History run
+ *   descript tidy <project | episode> --comp <name> --judge <page.md>            # where it stands, and the page to judge from
+ *   descript tidy <project | episode> --comp <name> --marks <marks.json>         # DRY RUN: what it would do
+ *   descript tidy <project | episode> --comp <name> --marks <marks.json> --apply # one edit, one line in History, one undo
+ *     [--mute <ids.json>]   only the likes and rights to mute, as a list of ids
  *     [--sequence <name>]   where two sequences play the same recordings
  *     [--no-sync]           with --apply: leave the episode's files for `descript sync`
  *
- * The steps, in this order (docs/tidy.md says why):
- *   1. um and uh with quiet before them, muted. No reading.
- *   2. the likes and rights named in --mute, muted. The judge is whoever reads the page: a person, or the model that runs
- *      this command. Nothing here calls one. docs/filler-rubric.md is what to go by, and is printed at the top of the page.
- *   3. a pause over 1.3 s that has one of those mutes in it, shortened to 1 s. No other pause is touched.
- * Then the composition is linted again, and every Problems row that was not there before, or has come up to the fix tier, is listed; a trim that would
- * make one is left out. Slivers are listed with what `edit resolve-slivers` would do, and not touched: the undo of that is
- * not proven exact (lib/fst/fix-ops.ts).
+ * The page is for a judge who has read the whole cut (it is written beside the page): a person, or the model that runs this
+ * command. Nothing here calls one. Its rubrics are docs/filler-rubric.md and docs/pause-rubric.md. The marks are
  *
- * It opens the project itself, not through the editor, so any episode can be done while the editor has another; one that is open
- * there is left behind by the save, and its page has to be loaded again. Each step
- * is planned on what the one before it left; a step whose undo does not give everything back is not made.
+ *   {"page": "page.md", "mute": [ids], "keep": [ids], "space": [ids], "close": [ids, or {"id", "why"}]}
+ *
+ * `mute`: the likes and rights to silence. `keep`: the pauses to leave; every other pause on the page is shortened to about
+ * 0.5 s, as the editor's Trim does it. `space`: the run-together cuts that need room. `close`: decisions that could have gone the
+ * other way. A part that is not there was not judged, and nothing is done about it. What was judged and left alone is saved as an
+ * Ignore with --apply, so the next page does not ask it again.
+ *
+ * What it does, in order (docs/tidy.md says why): um and uh with quiet before them, muted, no reading; the likes and rights;
+ * the room; the pauses. A pause that these mutes left and nobody judged is shortened when it is over 1.3 s. It is all planned
+ * first, linted, and undone in memory; a trim that would make a new Problems row is left out, and an edit that would not be
+ * given back whole is not made. Slivers are listed, not touched.
+ *
+ * --apply ends with a short list of the close calls, each with its time, its words and what was done: those named in `close`, and
+ * those that went against what the page said of them.
+ *
+ * With the project open in the editor it reads and writes through that, unsaved edits and all; else it goes to Descript itself.
  *
  * Exit codes: 0 done, or nothing to do; 1 refused (a dry run: the save would be); 2 the command could not be read, or
  * failed; 3 some of the ids were left out; 4 the return gate.
@@ -30,26 +37,29 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
+import { buildWordTimingMap, planSilence } from "../lib/audio/silence-plan.js";
+import { applyCompEditPlan, asWritten, planCompEdits, type CompEditSpec } from "../lib/comp-edits.js";
+import { pullComp } from "../lib/comp-roundtrip/pull.js";
 import { resolveProjectEnergy, resolveTrackEnergyAsync, trackMeta, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { commandLine } from "../lib/command-line.js";
-import { downloadMediaAudio } from "../lib/descript-api.js";
+import { downloadMediaAudio, getDescriptJWT } from "../lib/descript-api.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { readBaseline, usualFor } from "../lib/filler-baseline.js";
 import { castOf, ratesOf, spokenOf } from "../lib/filler-density.js";
 import { mutesOf } from "../lib/filler-mutes.js";
 import { stampFindings } from "../lib/fst/finding-stamp.js";
-import { ignoredIn, readIgnores, type IgnoreEntry } from "../lib/fst/ignores.js";
+import { addIgnore, ignoredIn, readIgnores, type IgnoreEntry } from "../lib/fst/ignores.js";
 import { lintRows } from "../lib/fst/panel-rows.js";
-import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
-import { stampRun } from "../lib/fst/run-check.js";
-import { NotPlanned, planWrite } from "../lib/fst/write-plan.js";
-import { rowsForWrite } from "../lib/fst/write-record.js";
-import type { OpLabel, WriteRequest } from "../lib/fst/write-request.js";
+import type { IgnoreBody } from "../lib/fst/routes.js";
+import { ignoreBody } from "../lib/fst/row-command.js";
+import { CLI } from "../lib/fst/row-policy.js";
+import { ignoredRow } from "../lib/fst/row-span.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { labelNotes, labelsDirFor, labelsToDecide, readTrackLabelsByName } from "../lib/labels.js";
 import { liveRules, runLint } from "../lib/lint/index.js";
 import type { Issue } from "../lib/lint/types.js";
+import { paceLines, paceOf, QUIET, SHORT } from "../lib/pace.js";
 import { cname, requireComposition } from "../lib/pick-comp.js";
 import { heardIn, type HeardWord } from "../lib/plays.js";
 import { saidOf, severalRows, withIds, type IdRow } from "../lib/problem-loop.js";
@@ -58,21 +68,25 @@ import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { computeAdoptRollupEdits } from "../lib/sequence-breaks.js";
 import { Refused } from "../lib/refused.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import type { Edit } from "../lib/store/types.js";
-import { beforeTrims, judgePage, madeOrWorse, openRow, planMutes, planTrims, rateLines, TOO_LONG, type Stretch } from "../lib/tidy.js";
+import { afterTrims, beforeTrims, madeOrWorse, meet, muteEdit, openRow, pausesOf, planMutes, rateLines, ROOM, roomEdit, shortenEdit, toShorten, type Stretch } from "../lib/tidy.js";
+import { closeCalls, headingsOf, idsOnPage, judgePage, pausesToJudge, readMarks, spacesToJudge, type Judged, type Marks, type PauseItem } from "../lib/tidy-page.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { formatTimeTenths } from "../lib/utils.js";
+import { acting } from "./acting.js";
+import { editorHolding } from "./editor-or-direct.js";
 import { EXIT, runMain, type Exit } from "./exit.js";
-import { commandFlags, filledIn, GATE_FLAGS } from "./flags.js";
+import { commandFlags, filledIn, GATE_FLAGS, nowAbout } from "./flags.js";
+import { compClips, editState, onOpenProject, post } from "./fst-client.js";
+import { make } from "./fst-ops.js";
 import { idsIn } from "./ids-file.js";
 import { narrowTo } from "./lint-project.js";
-import { byCommand, notWhollyUndone } from "./live-edit.js";
+import { notWhollyUndone, rowsOfParts, saveLiveEdit, type HistoryPart } from "./live-edit.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { openLive } from "./open-live.js";
 import { rowId } from "./problem-rows.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 
-const RUBRIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "../docs/filler-rubric.md");
+const DOCS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../docs");
 
 /** A composition as it is heard, and what the lint says of it. */
 export interface Look { project: ResolvedProject; mix: EnergyMap; tracks: TrackEnergy[]; issues: Issue[]; notRun: string[]; words: HeardWord[]; rows: IdRow[] }
@@ -95,41 +109,42 @@ const tilesOf = (project: ResolvedProject, tracks: readonly TrackEnergy[], proje
 const saidOn = (project: ResolvedProject) => (speaker: string) => project.tracks.flatMap((t, k) => (trackMeta(project, t, k)?.name === speaker ? t.formattedWords : []));
 const isSliver = (r: IdRow): boolean => r.rule === "tau-suspect-sliver" && !r.pause;
 
-/** One step as it will be made: what it changes, and what to say of it. */
-interface Planned { op: OpLabel; edits: Edit[]; left: (string | undefined)[] }
-interface Step { name: string; note: string; plan: (now: Look) => Promise<{ made?: Planned; said: string[] }> }
-
-/** What stands out in the composition, for the top of the report. */
-function standing(look: Look): string[] {
+/** What stands out in the composition, before and after. */
+function standing(look: Look, comp: string): string[] {
   const words = spokenOf(look.words), cast = castOf(words), baseline = readBaseline(), open = look.rows.filter(openRow);
-  const minutes = (look.words.at(-1)?.end ?? 0) / 60, long = open.filter((r) => r.rule === "tau-silence").map((r) => (r.compTimeEnd ?? 0) - (r.compTime ?? 0));
+  const { taus } = requireComposition(look.project.compositions, comp), { regions } = planSilence(taus, look.mix, buildWordTimingMap(look.project), { minSilence: SHORT, silenceThreshold: QUIET });
   const slivers = open.filter(isSliver), fix = open.filter((r) => r.tier === "fix"), by = new Map<string, number>();
   for (const r of fix) by.set(r.rule, (by.get(r.rule) ?? 0) + 1);
   return [
     ...rateLines(ratesOf(words), (s) => usualFor(baseline, s, cast)),
-    `pauses of 0.8 s or more: ${long.length}, ${(long.length / Math.max(minutes, 1)).toFixed(1)} a minute; ${long.filter((s) => s > TOO_LONG).length} over ${TOO_LONG} s, ${long.filter((s) => s > 2).length} over 2 s`,
+    ...paceLines(paceOf(regions, heardIn(look.project, comp))),
+    `two thoughts run together: ${open.filter((r) => r.rule === "tau-run-on").length}`,
     `slivers: ${slivers.length}`,
     `fix rows: ${fix.length}${fix.length ? ` (${[...by].map(([rule, n]) => `${rule.replace(/^tau-/, "")} ${n}`).join(", ")})` : ""}`,
   ];
 }
 
+/** Where the project is read from, and what saves it. */
+interface Source { project: ResolvedProject; name: string; comp: string; fetcher: AudioFetcher; projectId: string; dataToml?: string; save: (list: CompEditSpec[], made: Made) => Promise<void>; check: (made: Made) => string[]; ignore: (e: IgnoreBody) => Promise<unknown>; end: () => void }
+interface Made { project: ResolvedProject; history: HistoryPart[] }
+
+/** The marks given, with the page they were judged from. */
+function marksOf(options: { marks?: string; mute?: string }): Marks | undefined {
+  if (!options.marks && !options.mute) return undefined;
+  const marks: Marks = options.marks ? readMarks(JSON.parse(fs.readFileSync(options.marks, "utf8")), `--marks ${options.marks}`) : { close: new Map() };
+  if (options.mute) marks.mute = [...new Set([...(marks.mute ?? []), ...idsIn(options.mute, "--mute")])];
+  if (marks.page !== undefined) marks.read = idsOnPage(fs.readFileSync(path.resolve(options.marks ? path.dirname(options.marks) : "", marks.page), "utf8"));
+  return marks;
+}
+
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags("tidy", { values: ["comp", "sequence"], reads: ["mute"], writes: ["judge"], booleans: ["apply", "no-sync", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("tidy", { values: ["comp", "sequence"], reads: ["mute", "marks"], writes: ["judge"], booleans: ["apply", "no-sync", ...GATE_FLAGS] });
   const apply = "apply" in options, [input] = positional;
-  if (!input) throw new Error("Usage: descript tidy <project | episode> --comp <name> [--judge <file.md>] [--mute <ids.json>] [--apply]");
-  const asked = options.mute ? new Set(idsIn(options.mute, "--mute")) : undefined;
-  const episode = openEpisodeIfNamed(input);
-  const { jwt, projectId } = await resolveProjectId(episode?.projectId ?? input);
-  const dataToml = episode?.dataToml ?? dataTomlOfProject(projectId);
-  const { store, project: whole, projectInfo, target: { comp, scope } } = await openLive(jwt, projectId, {
-    apply, share: true,
-    resolve: (p, { name }) => {
-      const chosen = cname(compositionOrExit(p.compositions, options.comp, name));
-      return { comp: chosen, scope: resolveSequenceScope(p, { sequence: options.sequence, composition: chosen }) };
-    },
-  });
-  const within = (p: ResolvedProject) => scopedProject(p, scope), stored = within(whole);
-  const ignores = readIgnores(projectId), hear = { projectId, ignores, fetcher: (g: string) => downloadMediaAudio(jwt, projectId, g) };
+  if (!input) throw new Error("Usage: descript tidy <project | episode> --comp <name> [--judge <page.md>] [--marks <marks.json>] [--apply]");
+  const marks = marksOf(options);
+  const from = await source(input, options, apply), { project: stored, comp, projectId, dataToml } = from;
+  const ignores = readIgnores(projectId), hear = { projectId, ignores, fetcher: from.fetcher };
+  const look = (p: ResolvedProject) => lookAt(p, comp, hear);
   const again = (flags: Record<string, string>, preview = true) => commandLine("tidy", input, { flags: { comp, ...flags }, preview });
 
   // Every mute rebuilds the sequence's text. Text written under an older rule would change everywhere with it, and no undo
@@ -138,9 +153,9 @@ export async function main(): Promise<void> {
   const rebuild = commandLine("edit", "adopt-rollup", { more: [projectId], ...(options.sequence ? { flags: { sequence: options.sequence } } : {}) });
   if (rebuilt && apply) throw new Refused(`the sequence's text was written under an older rule, and a mute could not be undone: first ${rebuild}`);
   const first = rebuilt ? applyEdits(stored, older.edits, { share: true }) : stored;
-  const began = await lookAt(first, comp, hear);
-  console.log(`\n"${projectInfo.name}", ${comp}, as it is now`);
-  for (const l of standing(began)) console.log(`  ${l}`);
+  const began = await look(first);
+  console.log(`\n"${from.name}", ${comp}, as it is now`);
+  for (const l of standing(began, comp)) console.log(`  ${l}`);
   const inStep = dataToml ? await compositionsInStep(dataToml, stored.doc) : [];
   console.log(`  draft: ${dataToml ? (inStep.includes(comp) ? "in step" : `not known to be in step (${commandLine("check", dataToml)})`) : "no episode names this project"}`);
   if (rebuilt) console.log(`  ⚠ first: the sequence's text was written under an older rule. ${rebuild} rebuilds it; what follows is as if it had`);
@@ -149,111 +164,177 @@ export async function main(): Promise<void> {
   if (began.notRun.length) console.log(`  not looked at: ${began.notRun.join(", ")}`);
   if (began.notRun.includes("tau-filler")) throw new Error(filledIn(`the fillers could not be looked at. ${RELABEL_HINT}`));
 
-  const { auto, judge, unsafe } = mutesOf(began.words, began.rows.filter(openRow)), byId = new Map(began.rows.map((r) => [r.id, r]));
-  const rowsOf = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []);
-  const free = new Set([...auto, ...judge].map((m) => m.id)), why = new Map(unsafe.map((m) => [m.id, m.why]));
-  const refusedIds = [...(asked ?? [])].filter((id) => !free.has(id)), left = refusedIds.map((id) => `${id}: ${why.get(id) ?? "no open like or right of this composition has that id"}`);
+  // the ums and uhs, which nobody has to judge: what is asked is asked of the cut with them gone
+  const list: CompEditSpec[] = [], muted: Stretch[] = [];
+  const doing = (p: ResolvedProject, spec: CompEditSpec) => quietly(() => look(applyCompEditPlan(p, planCompEdits(p, comp, [spec]), { share: true }).project));
+  /** What is heard with one more edit of the list made. */
+  const withMade = (from: Look, spec: CompEditSpec | undefined) => { if (spec) list.push(spec); return spec ? doing(from.project, spec) : from; };
+  const mute = (now: Look, rows: readonly IdRow[]) => {
+    const { go, not } = planMutes(rows, saidOn(now.project)), m = muteEdit(now.project, go);
+    muted.push(...m.done.map((r) => ({ from: r.compTime ?? 0, to: r.compTimeEnd ?? r.compTime ?? 0 })));
+    return { spec: m.spec, done: m.done, not: [...not, ...m.not] };
+  };
+  const { auto, unsafe } = mutesOf(began.words, began.rows.filter(openRow)), autoIds = new Set(auto.map((m) => m.id));
+  const ums = mute(began, began.rows.filter((r) => autoIds.has(r.id)));
+  const asked = await withMade(began, ums.spec);
+
+  const open = asked.rows.filter(openRow), heard = heardIn(asked.project, comp);
+  const judged: Judged = { mute: mutesOf(asked.words, open).judge, pauses: pausesToJudge(open, heard, headingsOf(asked.project, comp)), spaces: spacesToJudge(open, heard) };
   if (options.judge) {
-    const rates = rateLines(ratesOf(spokenOf(began.words)), (s) => usualFor(readBaseline(), s, castOf(spokenOf(began.words))));
+    const whole = options.judge.replace(/(\.md)?$/, ".cut.md");
+    fs.writeFileSync(whole, pullComp(asked.project, comp).timed);
     fs.writeFileSync(options.judge, judgePage({
-      title: `${projectInfo.name}, ${comp}: which likes and rights to mute`, rubric: fs.readFileSync(RUBRIC, "utf8"), rates, judge,
-      back: `Write the ids to mute as a JSON list (\`["1a2b3", …]\`) to a file, then: \`${again({ mute: "<ids.json>" })}\`. The word in question is in [brackets].`,
+      ...judged, title: `${from.name}, ${comp}: what to mute, which pauses to keep, which cuts need room`, whole, file: options.judge,
+      fillerRubric: fs.readFileSync(path.join(DOCS, "filler-rubric.md"), "utf8"), pauseRubric: fs.readFileSync(path.join(DOCS, "pause-rubric.md"), "utf8"),
+      standing: standing(asked, comp), back: `Then \`${again({ marks: "<marks.json>" })}\` says what that comes to, and \`${again({ marks: "<marks.json>" }, false)}\` does it.`,
     }));
+    console.log(`\n${options.judge}: ${judged.mute.length} likes and rights, ${judged.pauses.length} long pauses, ${judged.spaces.length} cuts where two thoughts run together. The whole cut, to be read first: ${whole}`);
   }
 
-  // where the mutes made so far play; a mute moves nothing, so these times hold until the trims
-  const muted: Stretch[] = [];
-  const mute = (name: string, note: string, ids: string[], list: boolean): Step => ({ name, note, plan: async (now) => {
-    const { go: may, not } = planMutes(rowsOf(ids), saidOn(now.project));
-    const made = may.length ? planned({ kind: "silence-fillers", spans: may.map((g) => g.span) }, now) : undefined;
-    const go = made ? may.filter((_, i) => made.left[i] === undefined) : [];
-    const kept = [...not, ...may.flatMap(({ row }, i) => (made && made.left[i] === undefined ? [] : [{ row, why: made?.left[i] ?? "it is silent already" }]))];
-    const said = kept.map((n) => `  left ${n.row.id} “${n.row.text ?? ""}”: ${n.why}`);
-    if (!made) return { said };
-    muted.push(...go.map(({ row }) => ({ from: row.compTime ?? 0, to: row.compTimeEnd ?? row.compTime ?? 0 })));
-    const joined = judge.filter((m) => m.joined && go.some((g) => g.row.id === m.id));
-    return { made, said: [`  ${go.length} muted`, ...(list && joined.length ? [`  listen to these ${joined.length}, joined to the word before: ${joined.map((m) => m.time).join(", ")}`] : []), ...said] };
-  } });
-  const planned = (request: WriteRequest, now: Look): Planned | undefined => {
-    try {
-      const p = planWrite(request, { projectId, project: now.project, comp, log: () => [], ignores: () => ignores, labelsFor: () => null });
-      return !p.did ? undefined : { op: p.op, edits: p.edits, left: p.stats.fillers?.map((f) => f.left) ?? [] };
-    } catch (e) {
-      if (e instanceof NotPlanned) return undefined;
-      throw e;
-    }
-  };
-  const steps: Step[] = [
-    mute("um and uh", "", auto.map((m) => m.id), false),
-    mute("like and right", asked ? "" : `${judge.length} to judge: nothing is muted without --mute`, [...(asked ?? [])].filter((id) => free.has(id)), true),
-    { name: "pauses the mutes leave", note: "", plan: async (now) => {
-      const dismissed = ignoredIn(now.project, "tau-silence", ignores);
-      let plan = planTrims(now.project, comp, now.mix, muted, dismissed);
-      const all = plan.items.length;
-      if (plan.edits.length) {
-        // a trim that makes a new Problems row beside it is one for an ear
-        const after = await lookAt(applyEdits(now.project, plan.edits, { share: true }), comp, hear), worse = madeOrWorse(now.rows, after.rows).map((r) => beforeTrims(r.compTime ?? -1, plan.items));
-        if (worse.length) plan = planTrims(now.project, comp, now.mix, muted, (it) => dismissed(it) || worse.some((t) => t > it.region.start - 0.5 && t < it.region.end + 0.5));
-      }
-      const said = plan.items.map((it) => `  ${formatTimeTenths(it.region.start)}  ${it.region.duration.toFixed(1)} s → ${it.keep.toFixed(1)} s`);
-      if (all > plan.items.length) said.push(`  ${all - plan.items.length} more left as they are: shortened, they would make a new problem`);
-      return { said, ...(plan.edits.length ? { made: { op: "trim-silence" as const, edits: plan.edits, left: [] } } : {}) };
-    } },
-  ];
+  // ids that mean nothing here. A pause to keep that is not found would be shortened: the page is of another state of the cut
+  const every = new Map(asked.rows.map((r) => [r.id, r])), offered = { mute: ids(judged.mute), keep: ids(judged.pauses), space: ids(judged.spaces) }, why = new Map(unsafe.map((m) => [m.id, m.why]));
+  const lost = (marks?.keep ?? []).filter((id) => !offered.keep.has(id) && !every.get(id)?.ignored);
+  if (lost.length) throw new Refused(`no pause of this composition has the id ${lost.join(", ")}: it was changed since the page was written (by these marks, if they were applied), and those would be shortened. Write the page again (--judge)`);
+  const notHere = (part: "mute" | "space", what: string) => (marks?.[part] ?? []).filter((id) => !offered[part].has(id)).map((id) => `${id}: ${why.get(id) ?? (every.get(id)?.ignored ? "it is ignored" : `no open ${what} of this composition has that id`)}`);
+  const left = [...notHere("mute", "like or right"), ...notHere("space", "run-together cut")];
+  /** Was it asked on the page that was judged? One that has come since was not. */
+  const wasRead = (id: string) => marks?.read?.has(id) ?? true;
 
-  // the levels are read again after each step: their lines were said the first time
-  const quietly = async <T>(act: () => Promise<T>): Promise<T> => {
-    const { log } = console;
-    console.log = () => undefined;
-    try { return await act(); } finally { console.log = log; }
-  };
-  let now = began, saves = 0, refused = false;
-  for (const [i, step] of steps.entries()) {
-    const { made, said } = await quietly(() => step.plan(now));
-    console.log(`\n${i + 1}. ${step.name}: ${step.note || (made ? "" : "nothing to do")}`.trimEnd());
-    for (const l of said) console.log(l);
-    if (!made?.edits.length) continue;
-    const at = new Date().toISOString(), after = await quietly(() => lookAt(applyEdits(now.project, made.edits, { share: true }), comp, hear));
-    // A row for each filler, and none for another finding that a mute cleared too: two rows of one silence are one undo. The trims
-    // are one row: a shorter pause moves which silences elsewhere count as long, and what cleared those is not theirs to undo.
-    const fillers = (l: Look) => l.issues.filter((x) => x.rule === "tau-filler");
-    const rows: ActionEntry[] = stampRun(rowsForWrite({ op: made.op, at, comp, pre: now.project, edits: made.edits, after: after.project }, made.op === "silence-fillers" ? { before: fillers(now), after: fillers(after) } : undefined), now.project);
-    const half = notWhollyUndone(after.project, rows), stops = half ? [`its undo would not give everything back: ${half}`] : saves === 0 && apply ? store.gate(projectId, after.project) : [];
-    if (stops.length) {
-      refused = true;
-      for (const s of stops) console.log(`  ✗ ${s}`);
-      if (apply) break;
-      continue;
-    }
-    if (!apply) { now = after; continue; }
-    await store.save(projectId, after.project, { note: { ops: [made.op === "trim-silence" ? "silence" : made.op] } });
-    addResolved(projectId, byCommand(rows));
-    saves++;
-    console.log(`  saved. Undo: ${commandLine("revert", input, { flags: { run: rows[0].runStamp?.id ?? "" } })}`);
-    now = await lookAt(within((await store.load(projectId, { share: true })).project), comp, hear);
+  const likes = mute(asked, asked.rows.filter((r) => offered.mute.has(r.id) && marks?.mute?.includes(r.id)));
+  const now = await withMade(asked, likes.spec);
+  const spaced = judged.spaces.filter((s) => marks?.space?.includes(s.id)), kept = new Set(marks?.keep);
+  const pauses = pausesOf(now.project, comp, now.mix, ignoredIn(now.project, "tau-silence", ignores));
+  const onPage = marks?.keep && judged.pauses.map((p) => ({ from: p.at, to: p.to, keep: kept.has(p.id) || !wasRead(p.id) }));
+  let trims = toShorten(pauses, muted, onPage), held = 0;
+  const shorten = shortenEdit(now.project, comp, now.mix, trims);
+  if (shorten) {
+    // a trim that makes a new Problems row beside it is one for an ear
+    const after = await doing(now.project, shorten);
+    const worse = madeOrWorse(now.rows, after.rows).map((r) => beforeTrims(r.compTime ?? -1, trims)), all = trims.length;
+    trims = trims.filter((it) => !worse.some((t) => t > it.region.start - 0.5 && t < it.region.end + 0.5));
+    held = all - trims.length;
   }
-  if (!apply) {
-    const gate = store.gate(projectId, now.project);
-    refused ||= gate.length > 0;
-    for (const g of gate) console.log(`  ✗ the save would be refused: ${g}`);
-  }
-  store.discard(projectId);
+  const last = shortenEdit(now.project, comp, now.mix, trims);
+  list.push(...spaced.map(roomEdit), ...(last ? [last] : []));
 
-  console.log(`\n${apply ? "As it is now" : "As it would be"}`);
-  for (const l of standing(now)) console.log(`  ${l}`);
-  const made = madeOrWorse(began.rows, now.rows);
-  console.log(`  Problems rows new, or worse than they were: ${made.length}${made.length ? "" : ", so no join got worse"}`);
-  for (const r of made) console.log(`    ${r.id}  ${formatTimeTenths(r.compTime ?? 0)}  ${saidOf(r)}${r.rule === "tau-tight-seam" || r.rule === "tau-run-on" ? `; add space there: edit-comp {"op":"pause","at":"${formatTimeTenths(r.compTime ?? 0)}","seconds":0.35}` : ""}`);
-  const slivers = now.rows.filter((r) => openRow(r) && isSliver(r));
+  const energy = spaced.length ? now.tracks : [], plan = planCompEdits(first, comp, list, { energy }), result = applyCompEditPlan(first, plan, { share: true });
+  const made: Made = { project: result.project, history: result.applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp, pre, edits, ...(step.rowsAs ? { rowsAs: step.rowsAs } : {}) })) };
+
+  console.log(`\n1. um and uh: ${ums.done.length} muted`);
+  for (const n of ums.not) console.log(`  left ${n.row.id} “${n.row.text ?? ""}”: ${n.why}`);
+  console.log(`\n2. like and right: ${marks?.mute ? `${likes.done.length} of ${judged.mute.length} muted` : `${judged.mute.length} to judge`}`);
+  const joined = judged.mute.filter((m) => m.joined && likes.done.some((r) => r.id === m.id));
+  if (joined.length) console.log(`  joined to the word before, so listen for a cut-off: ${joined.map((m) => m.time).join(", ")}`);
+  for (const n of likes.not) console.log(`  left ${n.row.id} “${n.row.text ?? ""}”: ${n.why}`);
+  console.log(`\n3. two thoughts run together: ${marks?.space ? `${spaced.length} of ${judged.spaces.length} given room` : `${judged.spaces.length} to judge`}`);
+  for (const step of plan.steps.filter((s) => s.spec.op === "trim" || s.spec.op === "pause")) for (const l of step.describe.split("\n")) console.log(`  ${l}`);
+  const stays = judged.pauses.filter((p) => kept.has(p.id));
+  console.log(`\n4. long pauses: ${marks?.keep ? `${stays.length} kept, ` : `${judged.pauses.length} to judge; `}${trims.length} shortened, ${trims.reduce((s, t) => s + t.saved, 0).toFixed(1)} s in all`);
+  if (marks?.keep && !marks.read) console.log("  the marks name no page, so every pause listed now is taken to have been judged");
+  const unread = marks?.keep ? judged.pauses.filter((p) => !wasRead(p.id)).length : 0;
+  if (unread) console.log(`  ${unread} not on the page that was judged: left as they are`);
+  if (!apply) for (const it of trims) console.log(`  ${formatTimeTenths(it.region.start)}  ${it.region.duration.toFixed(1)} s → ${it.keep.toFixed(1)} s`);
+  if (held) console.log(`  ${held} more left as they are: shortened, they would make a new problem`);
+
+  const after = list.length ? await quietly(() => look(result.project)) : began, worse = madeOrWorse(began.rows, after.rows);
+  const refusals: string[] = [];
+  if (list.length) {
+    const half = await quietly(() => Promise.resolve(notWhollyUndone(result.project, rowsOfParts(made.history).rows)));
+    if (half) refusals.push(`its undo would not give everything back: ${half}`);
+    refusals.push(...from.check(made));
+  }
+  for (const r of refusals) console.log(`  ✗ ${apply ? "not saved" : "the save would be refused"}: ${r}`);
+
+  console.log(`\nWith all of it done`);
+  for (const l of standing(after, comp)) console.log(`  ${l}`);
+  console.log(`  Problems rows new, or worse than they were: ${worse.length}${worse.length ? "" : ", so no join got worse"}`);
+  for (const r of worse) console.log(`    ${r.id}  ${formatTimeTenths(r.compTime ?? 0)}  ${saidOf(r)}`);
+  const slivers = after.rows.filter((r) => openRow(r) && isSliver(r));
   for (const r of slivers) console.log(`  sliver ${r.id}  ${formatTimeTenths(r.compTime ?? 0)}: ${r.sliverAction ?? "listen"}${r.sliverWhy ? ` (${r.sliverWhy})` : ""}`);
   if (slivers.some((r) => r.sliverAction === "absorb" || r.sliverAction === "delete")) console.log(`  ${commandLine("edit", "resolve-slivers", { more: [projectId], flags: { composition: comp }, preview: true })} does those it can`);
-  if (left.length) console.log(`\nLeft out of --mute:\n${left.map((l) => `  ${l}`).join("\n")}`);
+  if (left.length) console.log(`\nLeft out of the marks:\n${left.map((l) => `  ${l}`).join("\n")}`);
   console.log(`\n${unsafe.length} filler(s) only an ear can judge, not offered: ${counted(unsafe.map((m) => (m.why.startsWith("its label") ? "its label is in doubt" : m.why)))}`);
 
-  if (saves && dataToml && !("no-sync" in options)) followEpisode(dataToml, inStep);
-  console.log(`\nNext: ${options.judge ? `read ${options.judge}, write the ids to mute to a file, then ${again({ mute: "<ids.json>" })}` : apply ? commandLine("check", dataToml ?? "<episode>") : asked ? `${again({ mute: options.mute ?? "" }, false)} saves each step` : judge.length ? again({ judge: "<file.md>" }) : `${again({}, false)} saves each step`}`);
-  const code: Exit = refused ? (saves ? EXIT.partial : EXIT.refused) : left.length ? EXIT.partial : EXIT.done;
-  process.exit(code);
+  const shortened = new Set(judged.pauses.filter((p) => trims.some((it) => meet({ from: p.at, to: p.to }, { from: it.region.start, to: it.region.end }))).map((p) => p.id));
+  const mutedIds = new Set(likes.done.map((r) => r.id)), spacedIds = ids(spaced);
+  if (apply && !refusals.length) {
+    if (list.length) await from.save(list, made);
+    // judged, and left as they are; a pause a mute made longer, as it is now
+    const grown = (p: PauseItem) => now.rows.find((r) => r.rule === "tau-silence" && meet({ from: p.at, to: p.to }, { from: r.compTime ?? 0, to: r.compTimeEnd ?? r.compTime ?? 0 })) ?? p.row;
+    const answered = [
+      ...(marks?.mute ? judged.mute.filter((m) => !marks.mute?.includes(m.id) && wasRead(m.id)).flatMap((m) => every.get(m.id) ?? []) : []),
+      ...stays.map(grown),
+      ...(marks?.space ? judged.spaces.filter((s) => !spacedIds.has(s.id) && wasRead(s.id)).map((s) => s.row) : []),
+    ];
+    const bodies = answered.flatMap((r) => { const b = ignoreBody(r, CLI); return "rule" in b ? [b] : []; });
+    for (const b of bodies) await from.ignore(b);
+    if (bodies.length) console.log(`\n${bodies.length} judged and left as they are, so ignored: the next page does not ask them again`);
+    if (list.length && dataToml && !("no-sync" in options)) followEpisode(dataToml, inStep);
+  }
+  from.end();
+  if (marks && !refusals.length) {
+    const close = closeCalls(judged, { muted: mutedIds, shortened, spaced: spacedIds }, marks);
+    console.log(`\nClose calls${apply ? ", to check by ear" : ""}: ${close.length || "none"}${apply && close.length ? " (each time on the page → as it is now)" : ""}`);
+    const nowAt = (at: number) => afterTrims(at, trims) + spaced.reduce((n, x) => n + (x.at < at ? x.row.moveEdge?.by ?? ROOM : 0), 0);
+    for (const c of close) console.log(`  ${formatTimeTenths(c.at)} → ${formatTimeTenths(nowAt(c.at))}  ${c.done}: ${c.words}\n      ${c.why}`);
+    if (apply && list.length) console.log(`The undo line above takes the whole pass back; one row of it is undone in the editor's History.`);
+  }
+  const next = options.judge ? `read the cut and ${options.judge}, write the marks, then ${again({ marks: "<marks.json>" })}` : apply ? commandLine("check", dataToml ?? "<episode>") : marks ? `${again(options.marks ? { marks: options.marks, ...(options.mute ? { mute: options.mute } : {}) } : { mute: options.mute ?? "" }, false)} does it` : again({ judge: "<page.md>" });
+  console.log(`\nNext: ${next}`);
+  const code: Exit = refusals.length ? EXIT.refused : left.length ? EXIT.partial : EXIT.done;
+  process.exit(process.exitCode ? Number(process.exitCode) : code);
+}
+
+const ids = (list: readonly { id: string }[]): Set<string> => new Set(list.map((x) => x.id));
+/** The levels are read again for each look: their lines were said the first time. */
+async function quietly<T>(act: () => Promise<T>): Promise<T> {
+  const { log } = console;
+  console.log = () => undefined;
+  try { return await act(); } finally { console.log = log; }
+}
+
+/** The project as the editor holds it, or as Descript does; and the way back to the same place. */
+async function source(input: string, options: { comp?: string; sequence?: string }, apply: boolean): Promise<Source> {
+  const episode = openEpisodeIfNamed(input), ref = episode?.projectId ?? input;
+  /** an editor that is there and ill, busy or read-only ends an --apply; a dry run reads Descript's own copy, and says so */
+  const holding = (id: string) => editorHolding(id).catch((e: unknown) => {
+    if (apply) throw e;
+    console.log(`the editor is not asked: ${(e as Error).message}`);
+    return null;
+  });
+  let open = await holding(ref), known: Awaited<ReturnType<typeof resolveProjectId>> | undefined;
+  if (!open) open = await holding((known = await resolveProjectId(ref)).projectId); // named by its name, it is only known now
+  const projectId = open?.projectId ?? known?.projectId ?? ref, jwt = known?.jwt ?? "";
+  // with the editor's copy, Descript is asked for a recording only, and only one that was never heard here
+  const fetcher = (g: string) => downloadMediaAudio(jwt || getDescriptJWT(), projectId, g), dataToml = episode?.dataToml ?? dataTomlOfProject(projectId) ?? undefined;
+  if (open) {
+    onOpenProject("tidy", open);
+    nowAbout({ project: open.projectId });
+    const comp = compositionOrExit((open.compositions ?? []).map((name) => ({ name })), options.comp, open.project).name ?? "";
+    const { saved } = await editState(), { project } = await compClips(comp);
+    console.log(`\nProject "${open.project ?? projectId}" is open in the editor: it is read there, unsaved edits and all${apply ? ", and the edit goes through it" : ""}.`);
+    return {
+      project, name: open.project ?? projectId, comp, fetcher, projectId, dataToml, check: () => [], end: () => undefined,
+      save: (edits) => acting(comp, { "if-head": saved }, async () => { await make("edit-comp", { comp, edits: edits.map(asWritten) }, "tidy"); return { way: "editor" }; }),
+      ignore: (body) => post("/ignore", { ...body, comp }),
+    };
+  }
+  const { store, project: whole, projectInfo, target: { comp, scope } } = await openLive(jwt, projectId, {
+    apply, share: true,
+    resolve: (p, { name }) => {
+      const chosen = cname(compositionOrExit(p.compositions, options.comp, name));
+      return { comp: chosen, scope: resolveSequenceScope(p, { sequence: options.sequence, composition: chosen }) };
+    },
+  });
+  return {
+    project: scopedProject(whole, scope), name: projectInfo.name, comp, fetcher, projectId, dataToml, end: () => store.discard(projectId),
+    check: ({ project }) => store.gate(projectId, project),
+    save: async (_, { project, history }) => {
+      if (await editorHolding(projectId)) throw new Refused("Nothing was saved: the editor has opened this project while the edits were worked out. Run it again, and they go through it");
+      await saveLiveEdit({ store, projectId, project, history, apply: true, way: "direct", note: { ops: ["tidy"] } });
+    },
+    ignore: (b) => Promise.resolve(addIgnore(projectId, ignoredRow({ ...b, comp }))),
+  };
 }
 
 const counted = (list: readonly string[]): string => {

@@ -1,19 +1,20 @@
-/** tidy.test.ts — the plans of `descript tidy` (lib/tidy.ts): which mutes go, which pauses are shortened and which are the talk's
- *  own, the page to judge from; and that what they do is undone whole. */
+/** tidy.test.ts — the plans of `descript tidy` (lib/tidy.ts): which mutes go, which pauses are shortened and which stay; and that
+ *  what they do is undone whole. */
 import { describe, expect, it } from "vitest";
-import { notWhollyUndone } from "../cli/live-edit.js";
+import { notWhollyUndone, rowsOfParts } from "../cli/live-edit.js";
 import type { EnergyMap } from "../lib/audio/audio-energy.js";
 import { asTrack } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { stampRun } from "../lib/fst/run-check.js";
 import { planWrite } from "../lib/fst/write-plan.js";
 import { rowsForWrite } from "../lib/fst/write-record.js";
+import { applyCompEditPlan, planCompEdits, type CompEditSpec } from "../lib/comp-edits.js";
+import { compLength } from "../lib/coordinate-clock.js";
 import type { OpLabel } from "../lib/fst/write-request.js";
-import type { ToMute } from "../lib/filler-mutes.js";
 import type { IdRow } from "../lib/problem-loop.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { beforeTrims, judgePage, madeOrWorse, planMutes, planTrims, rateLines, TOO_LONG } from "../lib/tidy.js";
+import { afterTrims, beforeTrims, madeOrWorse, muteEdit, pausesOf, planMutes, rateLines, shortenEdit, toShorten, TOO_LONG } from "../lib/tidy.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { compOf, FIXTURES, LENGTH, SAID } from "./edit-table-fixtures.js";
 
@@ -52,27 +53,42 @@ describe("a mute beside one made before", () => {
   });
 });
 
-describe("the pauses they leave", () => {
-  const { go } = planMutes([row("a", "bravo", 1.1, 1.9), row("b", "charlie", 2.1, 2.9)], () => words);
-  const plan = planWrite({ kind: "silence-fillers", spans: go.map((g) => g.span) }, { projectId: "p", project: start, comp: COMP, log: () => [], ignores: () => [], labelsFor: () => null });
-  const muted = made(start, "silence-fillers", "snapshot" in plan ? [] : plan.edits);
-  // golf and hotel are as quiet, and nobody muted them
-  const mix = mixWithout("bravo", "charlie", "golf", "hotel"), at = [{ from: 1.1, to: 2.9 }];
-  it("one over the limit is a second long after; one that was there before stays", () => {
-    const { items, saved } = planTrims(muted.after, COMP, mix, at);
+describe("the pauses", () => {
+  const { go } = planMutes([row("a", "bravo", 1.1, 1.9), row("b", "charlie", 2.1, 2.9)], () => words), mutes = muteEdit(start, go);
+  const step = (p: ResolvedProject, spec?: CompEditSpec) => {
+    const { project, applied } = applyCompEditPlan(p, planCompEdits(p, COMP, spec ? [spec] : []), { share: true });
+    return { after: project, rows: rowsOfParts(applied.map(({ pre, edits, step: { rowsAs } }) => ({ op: "tidy", comp: COMP, pre, edits, ...(rowsAs ? { rowsAs } : {}) }))).rows };
+  };
+  const muted = step(start, mutes.spec);
+  const mix = mixWithout("bravo", "charlie"), at = [{ from: 1.1, to: 2.9 }], all = pausesOf(muted.after, COMP, mix, undefined);
+  it("one a mute left over the limit is shortened to half a second when nobody judged it; one that was there before stays", () => {
+    const items = toShorten(all, at);
     expect(items.map((i) => i.region.duration > TOO_LONG)).toEqual([true]);
+    expect(toShorten(all, [{ from: 5, to: 6 }])).toEqual([]);
     expect(items[0].region.start).toBeLessThan(1.1);
-    expect(items[0].keep).toBeCloseTo(1, 1);
-    expect(beforeTrims(4, items)).toBeCloseTo(4 + saved, 5);
+    expect(items[0].keep).toBeCloseTo(0.5, 1);
+    expect(beforeTrims(4, items)).toBeCloseTo(4 + items[0].saved, 5);
     expect(beforeTrims(0.5, items)).toBe(0.5);
-    expect(planTrims(muted.after, COMP, mix, at, () => true)).toEqual({ items: [], edits: [], saved: 0 });
+    expect(afterTrims(beforeTrims(4, items), items)).toBeCloseTo(4, 5);
   });
-  it("each step is undone whole", () => {
-    expect(muted.rows).not.toHaveLength(0);
+  it("judged, each goes or stays as it was judged, one a mute has made longer too; one not on the page is as if nobody had", () => {
+    const page = all.map((it) => ({ from: it.region.start + 0.2, to: it.region.end - 0.2, keep: false }));
+    expect(toShorten(all, at, page)).toEqual(all);
+    expect(toShorten(all, at, page.map((p) => ({ ...p, keep: true })))).toEqual([]);
+    expect(toShorten(all, at, [])).toEqual(toShorten(all, at));
+    expect(toShorten(all.map((it) => ({ ...it, ignored: true })), at, page)).toEqual([]);
+  });
+  it("the mutes have a row each and the pauses one, and each is undone whole", () => {
+    expect(muted.rows).toHaveLength(2);
     expect(notWhollyUndone(muted.after, muted.rows)).toBeUndefined();
-    const trimmed = made(muted.after, "trim-silence", planTrims(muted.after, COMP, mix, at).edits);
-    expect(trimmed.rows).not.toHaveLength(0);
+    const trimmed = step(muted.after, shortenEdit(muted.after, COMP, mix, all));
+    expect(trimmed.rows).toHaveLength(1);
     expect(notWhollyUndone(trimmed.after, trimmed.rows)).toBeUndefined();
+    const long = (p: ResolvedProject) => compLength(p.compositions[0].taus);
+    expect(long(muted.after) - long(trimmed.after)).toBeCloseTo(all.reduce((n, it) => n + it.saved, 0), 5);
+  });
+  it("a silence that is there already is left, and said", () => {
+    expect(muteEdit(muted.after, go)).toMatchObject({ done: [], not: [{ row: { id: "a" } }, { row: { id: "b" } }] });
   });
 });
 
@@ -93,9 +109,5 @@ describe("what is said", () => {
     expect(rateLines(new Map([["ann", rate], ["bob", rate], ["narrator", { ...rate, fillers: 0 }]]), (s) => (s === "ann" ? usual : undefined))).toEqual([
       "ann: 60 fillers, 6.0 per 100 words (usual 4.0, from 3 episode(s): 20 fewer would be usual)", "bob: 60 fillers, 6.0 per 100 words",
     ]);
-  });
-  it("the page has the rubric, then each candidate with its id, its words and what is known of it", () => {
-    const m: ToMute = { id: "1a2b3", at: 61, time: "1:01.0", speaker: "ann", text: "like", sentence: "", context: "ann: so [like] we", under: false, joined: true, keep: "may be quoting" };
-    expect(judgePage({ title: "T", rubric: "RUBRIC\n", rates: ["ann: 6"], judge: [m], back: "BACK" })).toBe("# T\n\n- ann: 6\n\nRUBRIC\n\n## The 1 to judge\n\nBACK\n\n- `1a2b3` 1:01.0 ann: so [like] we — *joined to the word before; keep? may be quoting*\n");
   });
 });

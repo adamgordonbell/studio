@@ -1,7 +1,8 @@
 /**
  * row-span.ts — a Problems row's span, read on the one clock an edit wants it on. Pure.
  */
-import { asTrack, type TrackT } from "../clock-types.js";
+import { asRef, asTrack, type TrackT } from "../clock-types.js";
+import type { IgnoreEntry } from "./ignores.js";
 import { asTrackName, type TrackName } from "../id-types.js";
 
 /** A row's span as a time on ONE SPEAKER'S TRACK — what a redact of that track takes. Null
@@ -11,6 +12,10 @@ export function rowTrackSpan(i: { spanClock?: string | null; srcStart?: number |
   if (i.spanClock !== "track" || i.srcStart == null || i.srcEnd == null || !i.speaker) return null;
   return { speaker: asTrackName(i.speaker), t0: asTrack(i.srcStart), t1: asTrack(i.srcEnd) };
 }
+
+/** What is kept of a row that is dismissed. */
+export const ignoredRow = ({ rule, speaker, s0, s1, run, cutEdge, raw, text, comp }: Omit<IgnoreEntry, "s0" | "s1" | "run" | "at"> & { s0: number; s1: number; run?: [number, number] }): IgnoreEntry =>
+  ({ rule, speaker, s0: asRef(s0), s1: asRef(s1), run: run && [asRef(run[0]), asRef(run[1])], cutEdge, raw, text, comp });
 
 /** Where a mute of a filler's row runs: from quiet to quiet, or to the dip before the next word. With neither, the word: what
  *  follows it in the row's span is the pause a cut would take too, and a word in there that is silent already is another clip. */

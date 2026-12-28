@@ -16,7 +16,9 @@
  *    {"op":"cut",    "s0":"30:04.40", "s1":"30:04.90"},
  *    {"op":"set",    "clip":"f5215a10", "pieces":[["6:11.20", "6:14.90"]]},
  *    {"op":"move",   "clip":["d145e99b"], "before":"3ac1870b"},
- *    {"op":"pause",  "at":"7:37.0", "seconds":0.35}]
+ *    {"op":"pause",  "at":"7:37.0", "seconds":0.35},
+ *    {"op":"mute",   "spans":[["Ann", "2:10.40", "2:10.80"]]},
+ *    {"op":"shorten","spans":[["3ac1870b", "33:31.10", "33:31.90"]]}]
  *
  * A clip is named by its id, as `--list`, `problems show` and every receipt print it; an edit does not
  * change it. `--list` prints them (with `--range a-b`, places in the list, to narrow); a `--list` run
@@ -40,6 +42,10 @@
  * already, and outside 0.1–5 s. The dry run shows the words on both sides, the quiet there now and
  * with the pause, the level of each track beside the cut, and whether the room is loud enough near it
  * for a gap to sound like a hole. A silence trim leaves it alone; to take it out, `remove` its clip.
+ *
+ * `mute` silences stretches of one speaker's track, on that TRACK'S clock (a filler row's span): nothing moves, and it is
+ * heard in every composition. `shorten` takes many stretches out at once, each from the clip named: pauses, as one row of
+ * History. `descript tidy` writes both.
  *
  * What the dry run prints: each step with the source times it resolved to; taus and length before
  * → after; every touched tau (*) with its neighbours in the AFTER list (source span, source gap to
@@ -198,7 +204,7 @@ export async function main(): Promise<void> {
     note: { ops: ["edit-comp"] },
     ...(result.applied.length === 0 ? { nothing: "Nothing to change — no edit given." } : {}),
     // rows for every removal, derived per step against the project that step saw
-    history: result.applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp, pre, edits })),
+    history: result.applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp, pre, edits, ...(step.rowsAs ? { rowsAs: step.rowsAs } : {}) })),
   };
   if (!gateLiveEdit(edit)) return;
   if (await editorHolding(projectId)) throw new Refused("Nothing was saved: the editor has opened this project while the edits were worked out. Run it again, and they go through it");

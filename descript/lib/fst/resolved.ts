@@ -147,6 +147,9 @@ export function resolvedText(e: ResolvedEntry, now: CompT | null): string {
   return `${by}, time as it was then: ${e.rule === "tau-tight-seam" ? "seq " : ""}${e.message}`;
 }
 
+/** How the rows of one edit of several stretches are kept: one for each, or one for all. */
+export type RowsOf = "each" | "one";
+
 /** A manual op (trim, drag-redact, spread, range delete) — no finding attached.
  *  Invisible to the resolved chip; surfaced by the History view (slice 2). */
 export interface ManualEntry extends ActionCommon {

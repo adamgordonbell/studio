@@ -41,7 +41,9 @@ A page belongs here if it says how something is, or why. Work logs and dated inv
 
 | Page | Answers |
 |---|---|
+| [tidy.md](tidy.md) | How do I clean up an episode in one pass: fillers, and the pauses the mutes leave? |
 | [filler-removal.md](filler-removal.md) | How do I do a light filler pass? Which fillers are safe to mute or cut in a batch, and what goes wrong? |
+| [filler-rubric.md](filler-rubric.md) | Which likes and rights do no work, and which to keep? |
 | [crosstalk-turns.md](crosstalk-turns.md) | When is an overlap crosstalk, and which way is it spread? |
 | [spread-crosstalk-test.md](spread-crosstalk-test.md) | How do I try the crosstalk batch on a fresh project? |
 | [fix-runs.md](fix-runs.md) | Which fixes run by themselves, how is a type undone, what is not guaranteed? The return gate too |

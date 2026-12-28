@@ -69,12 +69,12 @@ export function thickLines(report: ThickReport, heard: readonly HeardWord[], mut
     "The count cannot tell a filler from a word doing work (\"it's like chess\"): read each one, and drop the ids to keep.");
   for (const s of shown) {
     const norm = usual.get(s.speaker)?.window?.median;
-    out.push("", `${formatTime(s.from + 10)}  ${s.speaker}: ${s.count} in 20 s, normal here ${s.normal}${norm ? `, ${(s.count / norm).toFixed(1)} times the published ${norm}` : ""}${s.suggested.length ? `; ${s.left} without the ${s.suggested.length} marked` : "; none can go cleanly (no quiet before it, a doubtful label, or someone else talking)"}`);
+    out.push("", `${formatTime(s.from + 10)}  ${s.speaker}: ${s.count} in 20 s, normal here ${s.normal}${norm ? `, ${(s.count / norm).toFixed(1)} times the published ${norm}` : ""}${s.suggested.length ? `; ${s.left} without the ${s.suggested.length} marked` : "; none can go cleanly (no quiet beside it, a doubtful label, or someone else talking)"}`);
     out.push(...inContext(heard, s));
   }
   const marked = shown.flatMap((s) => s.suggested), idsOf = (cs: Candidate[]) => [...new Set(cs.map((c) => c.id))];
   const ums = idsOf(marked.filter((c) => isUm(c.text))), words = idsOf(marked.filter((c) => !isUm(c.text)));
   if (ums.length > 0) out.push("", `The ${ums.length} marked um / uh, silenced on their speaker's own track with their time kept (nothing is done until you run it):`, `  ${mute(ums)}`);
-  if (words.length > 0) out.push("", `The ${words.length} marked like / right / hmm go by the ids you choose, once read: ${words.join(" ")}`);
+  if (words.length > 0) out.push("", `The ${words.length} marked like / right go by the ids you choose, once read: ${words.join(" ")}`);
   return out;
 }

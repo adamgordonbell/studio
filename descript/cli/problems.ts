@@ -109,9 +109,10 @@ import { get, post, inBatch, forgetClips, compClips, clipAround, editorLine, inC
 import { keepingStdout } from "./say-receipt.js";
 import { acting, planned, RECEIPT_FLAGS, type Did } from "./acting.js";
 import { mutesLines, mutesOf } from "../lib/filler-mutes.js";
-import { whyNotTogether } from "../lib/filler-quiet.js";
+import { joinedOn, whyNotTogether } from "../lib/filler-quiet.js";
 import { muteTogether, type TrackSaid } from "../lib/mute-together.js";
 import { thickLines, thickReport } from "./filler-dense.js";
+import { idsIn } from "./ids-file.js";
 import { heardIn } from "../lib/plays.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { newRoughJoins } from "./rough-joins.js";
@@ -482,7 +483,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   }
   if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`${editorLine("spread", { flags: { at: formatTimeHundredths(r.srcStart), first: "<speaker>", span: (r.srcEnd - r.srcStart).toFixed(1), comp } })}\`)`);
   if (r.rule === "tau-silence") opt(`trim (−${(r.savedS ?? 0).toFixed(2)} s): shortens this ${(r.durationS ?? 0).toFixed(2)} s pause (the marked span is what goes)`, resolveCmd("--trim"));
-  if (r.rule === "tau-filler") opt(`mute (${whyNotTogether(r) ? `⚠ ${whyNotTogether(r)}: listen first` : `${r.noQuiet ? "from the quiet before it to the dip before the next word" : "from quiet to quiet"}; nothing gets shorter`}): silences “${r.text ?? "the filler"}” on ${r.speaker ?? "its speaker"}'s own track, everywhere the sequence is used; the pause stays, and a silence trim shortens it where it is long`, resolveCmd("--mute"));
+  if (r.rule === "tau-filler") opt(`mute (${whyNotTogether(r) ? `⚠ ${whyNotTogether(r)}: listen first` : `${joinedOn(r) ? "from its own edge, joined to the word before: listen to it after" : r.noQuiet ? "from the quiet before it to the dip before the next word" : "from quiet to quiet"}; nothing gets shorter`}): silences “${r.text ?? "the filler"}” on ${r.speaker ?? "its speaker"}'s own track, everywhere the sequence is used; the pause stays, and a silence trim shortens it where it is long`, resolveCmd("--mute"));
   if (r.rule === "tau-filler" && r.otherTalking && CLI.fillerUnderSpeech === "silence-only") console.log(`  (no cut: someone else is talking over it)`);
   else if (r.rule === "tau-filler" && r.category === "embedded") console.log(`  (no cut: it would land on a sound)`);
   else if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
@@ -712,23 +713,6 @@ const FLAGS = {
   booleans: [...RECEIPT_FLAGS.booleans, "all", "dense", "mutes", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "unignore", "before", "after"],
 } as const;
 
-/** The ids a file names: a JSON list of ids, or of things with an `id` (`list … --mutes --json` gives those). */
-function idsIn(file: string): string[] {
-  const said = `--ids ${file} is not a JSON list of ids, or of objects with an id`;
-  let list: unknown;
-  try {
-    list = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (e) {
-    throw new Error(`${said}: ${(e as Error).message}`);
-  }
-  if (!Array.isArray(list)) throw new Error(said);
-  return list.map((x: unknown) => {
-    const id = typeof x === "object" && x !== null && "id" in x ? x.id : x;
-    if (typeof id !== "string" || !id) throw new Error(said);
-    return id;
-  });
-}
-
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags("problems", FLAGS);
   const verb = (["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift() : undefined) ?? "list";
@@ -745,7 +729,7 @@ export async function main(): Promise<void> {
   await onProject("problems", options, { doing: verb === "fix" && !writes ? "fix --list" : verb, comp: !spot });
   const comp = options.comp ?? ""; // none only for a spot
   if (options.ids !== undefined) {
-    positional.push(...idsIn(options.ids));
+    positional.push(...idsIn(options.ids, "--ids"));
     // with no id `resolve` takes the first open row, which nobody here asked for
     if (positional.length === 0) { console.log(`no ids in ${options.ids}: nothing to do`); return planned([]); }
   }

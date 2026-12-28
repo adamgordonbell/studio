@@ -17,11 +17,15 @@
  * follows at once it stops at the dip between the two: what is lost there is a few hundredths of a second of the filler's
  * own end, or silence. With speech running INTO the filler there is no such start, and the mute clips the word before.
  * 8 of the first kind were heard, all clean, and 26 more measured (docs/filler-removal.md).
+ *
+ * A "like" or a "right" JOINED to the word before it (no quiet there, or too brief) may go as well, by its own span: an
+ * editor who heard them one at a time kept 19 of 20 such mutes. An um may not: the same editor passed over each of those.
  */
 import { earlier, later, plus, type TrackT } from "./clock-types.js";
 import { dbFromAmp } from "./energy-db.js";
 import type { TrackEnergy } from "./audio/resolve-energy.js";
 import { kthSmallest } from "./audio/order-stat.js";
+import { isReaction, isUm } from "./filler-keep.js";
 import type { WordTile } from "./tiling.js";
 
 /** dB — quiet is this far under the speaker's speech level */
@@ -41,17 +45,23 @@ export type Side = "before" | "after" | "both sides";
  *  it is always "after", and the mute ends at the dip before the next word. */
 export type FillerQuiet = { span: QuietSpan; short?: Side; none?: "after" } | { span?: undefined; none: Side; short?: "before" };
 
-/** What a filler's row says of its quiet, and of its label. */
-export interface MuteFacts { quiet?: QuietSpan; noQuiet?: Side; shortQuiet?: Side; conf?: string; confWhy?: string }
+/** What a filler's row says of its quiet, of its label and of what it is. */
+export interface MuteFacts { quiet?: QuietSpan; noQuiet?: Side; shortQuiet?: Side; conf?: string; confWhy?: string; category?: string; text?: string }
+const before = (side: Side | undefined): boolean => side === "before" || side === "both sides";
+/** Said on from the word before it, with no lasting quiet between: a mute of it starts at its own edge. */
+export const joinedOn = ({ noQuiet, shortQuiet }: MuteFacts): boolean => before(noQuiet) || before(shortQuiet);
 /** Why a filler may not be muted along with others, unheard; undefined when it may. */
-export function whyNotTogether({ quiet, noQuiet, shortQuiet, conf, confWhy }: MuteFacts): string | undefined {
+export function whyNotTogether(r: MuteFacts): string | undefined {
+  const { quiet, noQuiet, shortQuiet, conf, confWhy, category, text } = r;
+  if (isReaction(text)) return "a “hmm” is an answer, not a filler";
   if (conf === "low") return `its label is in doubt${confWhy ? ` (${confWhy})` : ""}`;
-  if (shortQuiet === "before" || shortQuiet === "both sides") return "the quiet before it is very short";
-  if (noQuiet === "before" || noQuiet === "both sides") return "no quiet before it, so a mute may clip the word before";
-  return quiet ? undefined : "where it starts and ends is not known";
+  if (!joinedOn(r)) return quiet ? undefined : "where it starts and ends is not known";
+  if (noQuiet === "both sides") return "no quiet on either side of it";
+  if (text !== undefined && !isUm(text) && category === "near") return undefined;
+  return before(shortQuiet) ? "the quiet before it is very short" : "no quiet before it, so a mute may clip the word before";
 }
-/** Quiet on both sides, or before it alone. */
-export const quietSides = (r: MuteFacts): "both" | "before" => (r.noQuiet || r.shortQuiet ? "before" : "both");
+/** Where there is lasting quiet beside it. */
+export const quietSides = (r: MuteFacts): "both" | "before" | "after" => (joinedOn(r) ? "after" : r.noQuiet || r.shortQuiet ? "before" : "both");
 const sideOf = (before: boolean, after: boolean): Side | undefined => (before && after ? "both sides" : before ? "before" : after ? "after" : undefined);
 
 /** Level under which a track is quiet; per envelope and words, since each edit asks again. */

@@ -87,17 +87,31 @@ describe("a like or a right that may be doing work", () => {
 describe("the list of fillers free to mute", () => {
   const words = say(["ann", "so um we like it like that hmm"]);
   const row = (id: string, k: number, text: string, more: object = {}) => ({ id, rule: "tau-filler", message: "", text, speaker: "ann", compTime: words[k].start, compTimeEnd: words[k].end, quiet: { t0: asTrack(0), t1: asTrack(1) }, ...more }) as unknown as IdRow;
-  it("um and uh in one command, like and hmm in their sentence, and the rest with why not", () => {
+  it("um and uh in one command, like in its sentence, and the rest with why not: a hmm too", () => {
     const m = mutesOf(words, [
       row("a", 1, "um"), row("a1", 1, "um", { noQuiet: "after" }), row("a2", 1, "um", { shortQuiet: "after" }), row("b", 3, "like"), row("c", 5, "like"), row("h", 7, "hmm"),
       row("d", 1, "um", { quiet: undefined, noQuiet: "before" }), row("e", 1, "um", { conf: "low", confWhy: "too short" }), row("f", 1, "um", { shortQuiet: "before" }), row("g", 6, "uh"),
     ]);
-    expect([m.auto, m.judge].map((l) => l.map((x) => [x.id, x.quiet]))).toEqual([[["a", "both"], ["a1", "before"], ["a2", "before"]], [["b", "both"], ["c", "both"], ["h", "both"]]]);
-    expect(m.unsafe.map((x) => [x.id, x.why])).toEqual([["d", expect.stringMatching(/no quiet before/)], ["e", expect.stringMatching(/in doubt \(too short\)/)], ["f", expect.stringMatching(/very short/)], ["g", expect.stringMatching(/no such word/)]]);
+    expect([m.auto, m.judge].map((l) => l.map((x) => [x.id, x.quiet]))).toEqual([[["a", "both"], ["a1", "before"], ["a2", "before"]], [["b", "both"], ["c", "both"]]]);
+    expect(m.unsafe.map((x) => [x.id, x.why])).toEqual([["h", expect.stringMatching(/an answer/)], ["d", expect.stringMatching(/no quiet before/)], ["e", expect.stringMatching(/in doubt \(too short\)/)], ["f", expect.stringMatching(/very short/)], ["g", expect.stringMatching(/no such word/)]]);
     const out = mutesLines(m, (ids) => `MUTE ${ids.join(" ")}`, "FROM FILE").join("\n");
     expect(out).toMatch(/^ {2}MUTE a a1 a2$/m);
     expect(out).toMatch(/so um we \[like\] it like that/);
     expect(out).toContain("FROM FILE");
+  });
+  it("a like joined to the word before is one to read, where its edge is near quiet; an um so joined is not offered, nor what has no quiet at all", () => {
+    const like = (id: string, more: object) => row(id, 3, "like", { category: "near", quiet: undefined, ...more });
+    const m = mutesOf(words, [
+      like("a", { noQuiet: "before" }), like("b", { shortQuiet: "before", noQuiet: "after" }), like("c", { noQuiet: "both sides" }), like("d", { noQuiet: "before", category: "embedded" }),
+      like("e", { noQuiet: "before", conf: "low" }), row("f", 1, "um", { category: "near", quiet: undefined, noQuiet: "before" }),
+    ]);
+    expect([m.auto, m.judge].map((l) => l.map((x) => [x.id, x.joined, x.quiet]))).toEqual([[], [["a", true, "after"], ["b", true, "after"]]]);
+    expect(m.unsafe.map((x) => x.id)).toEqual(["c", "d", "e", "f"]);
+  });
+  it("one said under somebody else is not in the transcript of the two: it is shown where it is heard", () => {
+    const under = row("u", 3, "right", { compTime: words[3].start + 0.1, otherTalking: true, speaker: "bob" }), m = mutesOf(words, [under, { ...under, id: "w", otherTalking: false }]);
+    expect(m.judge.map((x) => [x.id, x.context])).toEqual([["u", "ann: so um we like bob: [right] ann: it like that hmm"]]);
+    expect(m.unsafe.map((x) => x.why)).toEqual([expect.stringMatching(/no such word/)]);
   });
   it("each has enough around it to judge by, and who says it", () => {
     const long = say(["ann", `${"far ".repeat(30)}simple, right?`], ["bob", `Yeah ${"on ".repeat(20)}end`]);

@@ -5,14 +5,19 @@
  *   out     why it may be one to keep, or nothing. A hint for whoever reads the sentence, never a decision:
  *           "it's like chess" and "it was, like, huge" can only be told apart by reading
  *
- * An um or an uh carries no meaning, so with quiet before it, it may go with others, unread (`isUm`). A "hmm" or a "mm" can
- * be an answer, or a quoted one, so those are read like the rest.
+ * An um or an uh carries no meaning, so with quiet before it, it may go with others, unread (`isUm`). A "hmm" or a "mm" is
+ * an answer, or a quoted one, and is not offered (`isReaction`).
  */
 import type { HeardWord } from "./plays.js";
 import { HESITATIONS } from "./filler-detect.js";
 
 const bare = (w: string): string => w.toLowerCase().replace(/[^a-z0-9'$%]/g, "");
 const REACTIONS: ReadonlySet<string> = new Set(["hmm", "mm", "mhm"]);
+/** Nothing but hmm, mm and their kind: an answer, or somebody quoted at one. */
+export const isReaction = (text: string | undefined): boolean => {
+  const said = (text ?? "").split(/\s+/).map(bare).filter(Boolean);
+  return said.length > 0 && said.every((w) => REACTIONS.has(w));
+};
 /** Nothing but um, uh and their kind. */
 export const isUm = (text: string | undefined): boolean => {
   const said = (text ?? "").split(/\s+/).map(bare).filter(Boolean);

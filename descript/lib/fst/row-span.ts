@@ -12,6 +12,15 @@ export function rowTrackSpan(i: { spanClock?: string | null; srcStart?: number |
   return { speaker: asTrackName(i.speaker), t0: asTrack(i.srcStart), t1: asTrack(i.srcEnd) };
 }
 
+/** Where a mute of a filler's row runs: from quiet to quiet, or to the dip before the next word. With neither, the word: what
+ *  follows it in the row's span is the pause a cut would take too, and a word in there that is silent already is another clip. */
+export function fillerMuteSpan(i: Parameters<typeof rowTrackSpan>[0] & { quiet?: { t0: TrackT; t1: TrackT }; runEnd?: number | null }): ReturnType<typeof rowTrackSpan> {
+  const row = rowTrackSpan(i);
+  if (!row) return null;
+  if (i.quiet) return { ...row, ...i.quiet };
+  return i.runEnd != null && i.runEnd > row.t0 && i.runEnd < row.t1 ? { ...row, t1: asTrack(i.runEnd) } : row;
+}
+
 /** A row's span on the CLIP clock (the ref its clip cites — sequence time on an ordinary
  *  project): what a cut, a spread and a position inside a clip take. tau-filler files this
  *  separately (seqStart/seqEnd) beside its track-time span; the other rules' span is it. */

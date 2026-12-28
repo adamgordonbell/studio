@@ -158,13 +158,14 @@ join can be too tight. It says first which cuts would leave under 0.25 s of quie
 
 ### A light pass
 
-Take out the ums and uhs that go cleanly, thin the worst stretches of "like", and leave the length alone:
+Take out the ums and uhs that go cleanly, thin the likes and rights that do no work, and leave the length alone.
+**[`descript tidy`](tidy.md) is this pass as one command**, with the pauses it leaves. By its parts:
 
 1. `descript fst <project>` opens the project. The mutes are made through its server.
 2. `descript problems list --rule filler --mutes --comp <name>` lists them in three groups, under the other speaker or not.
    Nothing is changed yet. If it says the rule did not run, `descript label <project>` first.
 3. `auto`: paste its `problems resolve … --mute` line. Every um and uh goes in one write; what was left out is named, with the reason.
-4. `judge`: read the likes, rights and hmms, and mute those that do no work: `problems resolve <id> <id> … --mute`, or
+4. `judge`: read the likes and rights by the [rubric](filler-rubric.md), and mute those that do no work: `problems resolve <id> <id> … --mute`, or
    `resolve --ids <file.json> --mute` with the ids in a file. Where a stretch is thick with them, `--dense` in place of
    `--mutes` says which to take first.
 5. Listen. The receipt has the `descript revert` line that takes the whole write back, and the one that takes back a single
@@ -191,7 +192,10 @@ speaker's own track (`lib/filler-quiet.ts`):
   the dip between the two: the quietest 10 ms in the last 20 ms of the filler's tile, and never past where the next word starts.
   Of 34 muted like this on one episode, the 8 heard one by one all sounded clean. The transcript can show the next word starting a
   little later, or the one before ending earlier: on the four where it did, by up to 0.09 s, the levels show the label moved and no sound was lost.
-- **Quiet after it alone is not**: speech runs into the filler, and a mute clips the word before.
+- **Joined to the word before** (no quiet before it, or a very short one): offered for a like or right alone, with a trusted label, an edge near
+  quiet and quiet on its other side. The mute then starts at the word's own edge. In one episode's hand edits, 19 of 20 such mutes were
+  kept (18 as mutes, one as a cut); nobody muted an um so joined, so those are not offered. One editor and one episode: listen to these.
+- **No quiet on either side is not enough**: the mute would clip a word.
 - **Under the other speaker** is its own fact (`otherTalking`), whatever the quiet says.
 - In a run ("right, um") with a word against it, or a cut through it, each word is looked at alone.
 
@@ -202,13 +206,13 @@ after the filler is often no dip at all.
 `list --rule filler --mutes` sorts every filler row of the composition, and changes nothing:
 
 - `auto`: um and uh, quiet before them, a trusted label. One command, no reading.
-- `judge`: like, right, hmm and mixed runs, as safe by their sound. A hmm can be a reaction, or a quoted one. Each is shown in its sentence,
+- `judge`: like, right and mixed runs, as safe by their sound or joined to the word before. Each is shown in its sentence,
   with `KEEP?` where it may be doing work ("he's like", "like thirty years", a "right?" the other person answers).
-- `unsafe`: the rest, each with why: no quiet before it, a very short one, a doubtful label, a word the transcript does not have there.
+- `unsafe`: the rest, each with why: a hmm (an answer more often than a filler), no quiet before it, a very short one, a doubtful label, a word the transcript does not have there.
 
 With `--json` it is `{auto, judge, unsafe}`, for a reader or a model to choose from. Each item has `id`, `at` (seconds in the
 composition), `time`, `speaker`, `text`, `sentence` (the filler in `[brackets]`), `context` (25 words before and 15 after, with
-`Name:` wherever the speaker changes), `under` (someone else is talking), `quiet` (`both` or `before`), and `keep`, the hint, where there is
+`Name:` wherever the speaker changes), `under` (someone else is talking), `quiet` (`both`, `before` or `after`), `joined` (to the word before it), and `keep`, the hint, where there is
 one; `unsafe` items have `why`. `resolve --ids <file>` takes a JSON list of ids, or of objects with an `id`.
 
 Of several ids, one that is not safe by its sound is left out and named, and so is one whose mute, with the others made, would
@@ -293,6 +297,7 @@ run start).
 | Label file format | [labels-format.md](labels-format.md) |
 | Detector + categories + conf gate | `lib/filler-detect.ts` |
 | Free to mute, and from where to where | `lib/filler-quiet.ts` |
+| The whole pass, `descript tidy` | [tidy.md](tidy.md) |
 | The three lists of `--mutes` | `lib/filler-mutes.ts` |
 | Which of several mutes would take another word | `lib/mute-together.ts` |
 | Hints of a like or right worth keeping | `lib/filler-keep.ts` |

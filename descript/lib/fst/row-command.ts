@@ -14,7 +14,7 @@
 import { reasons } from "./cut-rows.js";
 import { spedClipOf, SPED_WHY, type ClipLike } from "./sped-clips.js";
 import { fillerCutTarget } from "./cut-seam.js";
-import { rowClipSpan, rowTrackSpan } from "./row-span.js";
+import { fillerMuteSpan, rowClipSpan } from "./row-span.js";
 import type { RowActionSpec } from "./row-offer.js";
 import type { RowPolicy } from "./row-policy.js";
 import { trackByName, type TrackTarget } from "../id-types.js";
@@ -170,11 +170,8 @@ export function rowCommand(r: LintRow, action: RowActionSpec, clips: readonly Cl
       };
     }
     case "silence-filler": {
-      const row = rowTrackSpan(r);
-      if (!row) return refuse("no-span", "this row has no span on a speaker's own track");
-      // From quiet to quiet, or to the dip before the next word. With neither, the word: what follows it in the
-      // row's span is the pause a cut would take too, and a word in there that is silent already is another clip.
-      const t = r.quiet ? { ...row, ...r.quiet } : r.runEnd != null && r.runEnd > row.t0 && r.runEnd < row.t1 ? { ...row, t1: r.runEnd } : row;
+      const t = fillerMuteSpan(r);
+      if (!t) return refuse("no-span", "this row has no span on a speaker's own track");
       return {
         write: "redact",
         body: { comp, clock: "track", track: trackByName(t.speaker), s0: t.t0, s1: t.t1 },

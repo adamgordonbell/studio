@@ -25,11 +25,12 @@ const me = self as unknown as Worker;
 const KEPT = "fst-page";
 /** ms — a line that takes longer is as good as down. */
 const PATIENCE_MS = 8_000;
+const home = me.registration.scope;
 
 me.addEventListener("install", (e) => { e.waitUntil(me.skipWaiting()); });
 me.addEventListener("activate", (e) => { e.waitUntil(me.clients.claim()); });
 me.addEventListener("fetch", (e) => {
-  const { request } = e, url = new URL(request.url), home = me.registration.scope;
+  const { request } = e, url = new URL(request.url);
   if (request.method !== "GET" || ![home, home + "app.js"].includes(url.origin + url.pathname)) return;
   e.respondWith(serve(url.origin + url.pathname));
 });
@@ -46,5 +47,7 @@ async function serve(name: string): Promise<Response> {
     await kept.put(name, r.clone());
     return r;
   }
-  return (await kept.match(name, { ignoreVary: true })) ?? r ?? Response.error(); // what stands before the server may answer for it: 502
+  // The line can go between the two. A page without its script would open and never start, and say nothing.
+  const whole = (await Promise.all([home, home + "app.js"].map((n) => kept.match(n, { ignoreVary: true })))).every(Boolean);
+  return (whole ? await kept.match(name, { ignoreVary: true }) : null) ?? r ?? Response.error(); // what stands before the server may answer for it: 502
 }

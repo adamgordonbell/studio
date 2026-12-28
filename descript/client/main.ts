@@ -1003,7 +1003,8 @@ window.addEventListener("online",()=>{ edits.waits?.poke(); });
 // The page itself, for when it is opened with no server (client/page-worker.ts): https or localhost only.
 if("serviceWorker" in navigator){ const at=u("/page-worker.js"), sw=navigator.serviceWorker;
   if(BOOT.offlineEdits){ if(BOOT.serverSession) SY.serverSession=BOOT.serverSession;   // a kept page knows which server it is of
-    void sw.register(at).then(()=>sw.ready).then(()=>caches.open("fst-page")).then(async(c)=>{ if((await c.keys()).length<2) await c.addAll([u("/"),u("/app.js")]); }).catch((e: unknown)=>{ console.log("[offline] the page is not kept: "+String(e)); }); }
+    const keepPage=()=>sw.register(at).then(()=>sw.ready).then(()=>caches.open("fst-page")).then(async(c)=>{ if((await c.keys()).length<2) await c.addAll([u("/"),u("/app.js")]); }).catch((e: unknown)=>{ console.log("[offline] the page is not kept: "+String(e)); });
+    void keepPage(); window.addEventListener("online",()=>{ void keepPage(); }); }   // again when the line went before both were kept
   else void sw.getRegistrations().then((all)=>{ for(const r of all) if(r.active?.scriptURL.endsWith(at)) void r.unregister(); }); }
 // Boot: fetch the whole doc once (A2), then derive the first view locally. Everything downstream (loadSegs,
 // applyHash) renders from the client-held doc.

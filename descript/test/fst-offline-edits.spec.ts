@@ -69,6 +69,19 @@ test("offline: the edit shows, waits through a reload, and is made once when the
   await expect.poll(() => length(page)).toBeCloseTo(cut, 3);
 });
 
+test("the page was kept without its script when the line went: it does not open as a page that never starts", async ({ page, context }) => {
+  await openEditor(page);
+  const kept = () => page.evaluate(async () => (await (await caches.open("fst-page")).keys()).length);
+  await expect.poll(kept, { timeout: SETTLE }).toBe(2);
+  await page.evaluate(async () => { await (await caches.open("fst-page")).delete("/app.js"); });
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await expect.poll(kept, { message: "kept again when the line is back", timeout: SETTLE }).toBe(2);
+  await page.evaluate(async () => { await (await caches.open("fst-page")).delete("/app.js"); });
+  await context.setOffline(true);
+  await expect(page.reload()).rejects.toThrow(/ERR_/);
+});
+
 test("the tab is closed with an edit waiting: the next one opened sends it", async ({ page, request, context }) => {
   await openEditor(page);
   await context.setOffline(true);

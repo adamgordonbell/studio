@@ -39,6 +39,8 @@ export interface ServeOptions {
   sources?: string;
   port: number;
   allowWrite?: boolean;
+  /** pages keep edits made with no connection, and send them later (lib/fst/outbox.ts) */
+  offlineEdits?: boolean;
   /** open a browser tab on a cold start */
   open?: boolean;
   /** bundle the client from source (else serve client/dist as it is) */
@@ -89,6 +91,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
     root: ROOT,
     prebuiltClient: opts.buildClient === false,
     remember: resume,
+    offlineEdits: opts.offlineEdits,
     lintCache: !offline && opts.lintCache !== false,
     returnGate: opts.returnGate,
     fullGate: opts.fullGate,

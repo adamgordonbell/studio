@@ -52,6 +52,8 @@ export interface AppOptions {
   load: Load;
   first: Opened;
   allowWrite: boolean;
+  /** pages keep edits made with no connection, and send them later (lib/fst/outbox.ts) */
+  offlineEdits?: boolean;
   /** descript/ */
   root: string;
   port: number;
@@ -175,7 +177,7 @@ export async function createApp(o: AppOptions): Promise<App> {
       ...gotoRoutes({ session, pages }),
       ...writeRoutes({ pipeline, allowWrite, health, tryCheck: () => { if (check.down !== null) void check.probe(); }, stopping: life.stopping }),
       ...serverRoutes({
-        pipeline, lint, labels, pages, picker, used, health, watch, life, open, remember, allowWrite,
+        pipeline, lint, labels, pages, picker, used, health, watch, life, open, remember, allowWrite, offlineEdits: allowWrite && o.offlineEdits === true,
         rememberedComp: (id) => readLastOpen().comps?.[id],
         self: { session: randomUUID(), engineVersion: ENGINE_VERSION, bootedAt: Date.now(), port: () => o.port },
       }),

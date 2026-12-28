@@ -37,11 +37,12 @@ import { store } from "./store.js";
 import type { KeptSegment, ViewSegment } from "../lib/fst/types.js";
 import { carriedOutBy, dispatch, once, type Page } from "./page-sync.js";
 import { atRest, planFor, shown, whyNotNow, type Effect, type Held, type Touched } from "../lib/fst/page-sync.js";
-import { applyEdits } from "../lib/store/apply-edits.js";
-import type { Edit } from "../lib/store/types.js";
 import { hashDocAsync } from "../lib/hash-doc.js";
-import { buildFstEdits, buildCompRangeDeleteEdits, type CompRangeDeleteSpec, type FstEdit, type TrackRedactRangeSpec } from "../lib/fst/edits.js";
-import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
+import { makeHere, NEEDS_SERVER, tapeOf, type LocalEdit, type MadeHere } from "../lib/fst/made-here.js";
+import { Outbox, type Kept, type PostFailed } from "../lib/fst/outbox.js";
+import { keep, keepNote, tabName, takeUp, type Note } from "./kept-edits.js";
+import { createWaiting } from "./waiting.js";
+import { whenIdle, writeCachedDoc } from "./doc-cache.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import { invalidate as peaksInvalidate } from "./peaks.js";
 import { fmt } from "./util.js";
@@ -64,13 +65,17 @@ import { showHint } from "./hint.js";
 import { headSpan } from "./trim-drag.js";
 import { gapBefore, spaceBeside, spaceNow, spaceStart } from "./space-drag.js";
 import { changesAudio } from "./edit-effects.js";
-import { apiGet, apiPost, ApiError } from "./api.js";
+import { apiGet, apiPost, ApiError, PAGE_ID } from "./api.js";
 import { trackById } from "../lib/id-types.js";
 import { NO_TRACK } from "./source-frame.js";
 
 export interface EditsDeps {
   /** GET /doc, resolved for the composition on screen — main.ts */
   fetchDoc: () => Promise<{ project: string; held: Held<ResolvedProject> }>;
+  /** the copy of the document this browser has, when there is one that can be edited — main.ts */
+  savedCopy: () => Promise<Held<ResolvedProject> | null>;
+  /** an edit made while the server cannot be reached waits here for it */
+  offlineEdits: boolean;
   /** derive the view from the store's document and paint it; `touched`: what of the audio is new — main.ts */
   redraw: (touched: Touched) => Promise<unknown>;
   /** the project's first document did not come — main.ts */
@@ -97,6 +102,10 @@ export interface EditsDeps {
   /** re-render the Problems table body (problems widget) */
   renderProbs: () => void;
   rowChanged: () => void;
+  /** ask for the Problems rows again (problems widget) */
+  loadLint: () => void;
+  /** put the playhead there, in sight — main.ts */
+  goTo: (comp: string, t: CompT) => void;
   /** rebuild the Problems filter chips (problems widget) */
   buildChips: () => void;
   /** the "re-check as A/B" hint appended to a track-edit confirm (preview widget) */
@@ -124,29 +133,44 @@ export interface EditsController {
   setHealth: (h: { ok?: boolean; reason?: string; why?: string } | null | undefined) => void;
   /** the last redraw, done */
   drawn: () => Promise<unknown>;
+  /** Edits wait here for the server when it cannot be reached (lib/fst/outbox.ts); null: this server does not
+   *  want that, and an edit is made now or not at all. */
+  waits: Waits | null;
   /** mark a row queued + disable its buttons while an edit is in flight (into problems) */
   queueRow: (tr: HTMLElement | null) => void;
   /** the session optimistic-confirm tally, exposed on window from main.ts */
   optimisticStats: Record<string, number>;
 }
 
-/** The edits this client can make itself, with the builder the server runs: `op` is the write's
- *  name, the rest is what the builder takes. */
-type LocalEdit =
-  | Extract<FstEdit, { op: "trim" | "cut" | "redact" | "restore" | "remove-taus" | "space" | "split" }>
-  | ({ op: "delete-range" } & CompRangeDeleteSpec)
-  | ({ op: "silence-range" } & TrackRedactRangeSpec);
-function buildLocal(w: ResolvedProject, e: LocalEdit): Edit[] {
-  if(e.op==="delete-range") return buildCompRangeDeleteEdits(w,e);
-  if(e.op==="silence-range") return trackSilenceEdits(w,e);   // the call the lane's preview reads back (silence-preview.ts)
-  return buildFstEdits(w,e);
+/** What main.ts tells of the line. */
+export interface Waits {
+  connected: (health: { ok?: boolean; reason?: string } | null | undefined) => void;
+  cut: () => void;
+  /** try now */
+  poke: () => void;
+  saved: (ids: readonly string[]) => void;
+  notSaved: (why: string) => void;
+  /** every edit so far is on the disk */
+  stored: () => Promise<void>;
+  /** the server does not answer, or cannot save */
+  down: () => boolean;
 }
 
-/** How long an edit shown here may go without an answer before it is taken back. */
+/** How long an answer to an edit is waited for before it is asked for again. */
 const GIVE_UP_MS = 12_000;
+/** How often an edit is asked after, where none is kept to be sent later. */
+const TRIES = 3;
+/** ms — the timeline is copied into the browser when edits have been quiet for so long. */
+const COPY_AFTER_MS = 5_000;
 
 /** What was mended with a write, for the end of its line. */
 const alsoMended=(w: { mended?: string[] } | null): string => w?.mended?.length ? " · also: "+w.mended.join(", ") : "";
+
+/** Did the server say no? What stands before it, or nothing at all, is no answer. */
+const answeredBy=(err: unknown): boolean => err instanceof ApiError&&err.payload.error!==undefined;
+const timedOut=(err: unknown): boolean => err instanceof DOMException&&err.name==="TimeoutError";
+/** ms — before an edit is asked after again when the line itself failed. */
+const ASK_AGAIN_MS = 1_500;
 
 /** The head a refusal carries. */
 function headOf(err: unknown): HeadRef | undefined {
@@ -156,7 +180,7 @@ function headOf(err: unknown): HeadRef | undefined {
 }
 
 export function createEditsController(deps: EditsDeps): EditsController {
-  const { fetchDoc, redraw, neverLoaded, block, renderWarnings, EDIT,
+  const { fetchDoc, savedCopy, offlineEdits, loadLint, goTo, redraw, neverLoaded, block, renderWarnings, EDIT,
     clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
     dropAudioWindows, renderProbs, rowChanged, buildChips, pvRecheckHint } = deps;
   const SY = store.state.sync;
@@ -206,8 +230,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
       SY.redoPlan=d.avail.redoPlan??null;
       SY.planSeq=typeof d.avail.planSeq==="number"?d.avail.planSeq:-1; }
     const ub=A("#undoBtn"), rb=A("#redoBtn");
-    if(ub){ ub.style.display="inline-block"; ub.disabled=!SY.editAvail.undo; }
-    if(rb){ rb.style.display="inline-block"; rb.disabled=!SY.editAvail.redo; } }
+    if(ub){ ub.style.display="inline-block"; ub.disabled=!SY.editAvail.undo&&!mine(); }
+    if(rb){ rb.style.display="inline-block"; rb.disabled=!SY.editAvail.redo&&!canRedo(); } }
   // Descript-session health: while the server can't persist (JWT expired / app
   // closed) it 503s all writes — mirror that here by disabling the edit
   // affordances, so the freeze is visible BEFORE a click. Ignore buttons stay
@@ -215,13 +239,16 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // the verdict current even when no edits are flowing.
   // The session's health is one of the two things that turn edits off; the other is a page that has to be
   // loaded again. `SY.frozen` is both (body.frozen, the #fold/#src mousedown guards, the row actions).
-  function repaint(page: Page){ const off=page.at==="forked"||page.at==="elsewhere", f=SY.healthFrozen||off;
+  function repaint(page: Page){ copySoon(); const off=page.at==="forked"||page.at==="elsewhere", f=SY.healthFrozen||off;
     if(f!==SY.frozen){ SY.frozen=f; document.body.classList.toggle("frozen",f); }
     const fetching=page.at==="behind"&&page.fetch!=="failed";
     const rb=A("#relintBtn"); if(rb){ rb.disabled=fetching; rb.textContent=fetching?"↻ refreshing…":"↻ refresh"; }
     if(!fetching&&resume){ const go=resume; resume=null; if(!off) void drawn.then(go); }
-    block(page); }
-  function setHealth(h: { ok?: boolean; reason?: string; why?: string } | null | undefined){ if(!h||!EDIT) return; const was=SY.healthFrozen; SY.healthFrozen=(h.ok===false);
+    block(page);
+    box?.replay(); }   // the edits that wait, on the document that is here now
+  function setHealth(h: { ok?: boolean; reason?: string; why?: string } | null | undefined){ if(!h||!EDIT) return;
+    if(box){ box.health(h); return; }   // edits wait for it, and the badge says so
+    const was=SY.healthFrozen; SY.healthFrozen=(h.ok===false);
     if(SY.healthFrozen===was) return; repaint(SY.page);
     showHint(SY.healthFrozen?"editing frozen — "+(h.reason||"Descript session unavailable")
             :"editing re-enabled",SY.healthFrozen,h.why); }
@@ -245,13 +272,16 @@ export function createEditsController(deps: EditsDeps): EditsController {
   function carryOut(e: Effect<ResolvedProject>): void {
     switch(e.do){
       case "draw": drawn=redraw(e.touched); return;
-      case "send": out.get(e.id)?.send(e.base); return;
+      case "send": if(!box?.send(e.id)) out.get(e.id)?.send(e.base); return;
       case "fetch":
         if(!resume&&shown(SY.page)){ clearSel(); resume=audioIsOld(); }   // a structural change invalidates a marquee's times
-        fetchDoc().then(function(d){ dispatch({ev:"doc",n:e.n,...d}); },function(err){ dispatch({ev:"no-doc",n:e.n,error:errText(err)}); });
+        fetchDoc().then(function(d){ box?.alive(); dispatch({ev:"doc",n:e.n,...d}); },async function(err){
+          const { page }=SY, held=box&&page.at==="behind"&&!page.base ? await savedCopy().catch(()=>null) : null;
+          if(!answeredBy(err)) box?.cut();
+          dispatch({ev:"no-doc",n:e.n,error:errText(err),...(held?{held}:{})}); });
         return;
       case "no-doc":   // the view on screen is older than the document: the ↻ button retries
-        if(shown(SY.page)) showHint("refresh failed: "+e.error+" — the view may be stale",true); else neverLoaded(e.error);
+        if(shown(SY.page)){ if(!box||box.state.up) showHint("refresh failed: "+e.error+" — the view may be stale",true); } else neverLoaded(e.error);
         return;
       case "confirmed": {
         const w=e.write, o=out.get(w.id); out.delete(w.id); tally(w.op,"match"); o?.made?.();
@@ -260,23 +290,79 @@ export function createEditsController(deps: EditsDeps): EditsController {
         audioIsOld()();   // a play still loading starts over on the new audio
         return; }
       case "dropped": {
-        for(const id of e.ids){ out.get(id)?.failed?.(); out.delete(id); tally("write "+id,"dropped"); }
-        const also=e.ids.length>1 ? " (and "+(e.ids.length-1)+" more made after it)" : "";
+        const kept=new Set(e.ids), ids=box ? box.letGo(e.ids) : e.ids;
+        for(const id of ids) kept.delete(id);
+        for(const id of kept) out.delete(id);   // they stay, and go again
+        if(!ids.length) return;
+        for(const id of ids){ out.get(id)?.failed?.(); out.delete(id); tally("write "+id,"dropped"); }
+        const also=ids.length>1 ? " (and "+(ids.length-1)+" more made after it)" : "";
         showHint(e.text+also,true);
         if(e.moved) renderWarnings([{message:"the project moved on the server — your last edit lost the race. Refreshed to the latest; re-check before editing, "
           +"and run track-sync lint if speakers drifted. Your unconfirmed edit was dropped"+also+" — re-check and re-apply."}]);
         return; }
-      case "held": return;   // no edit made here is kept yet
+      case "held": out.get(e.write.id)?.failed?.(); out.delete(e.write.id); tally(e.write.op,"held"); showHint("not made: "+e.text,true); return;
       case "diverged":
         store.update("sync",function(s){ s.optimistic[e.op]=false; });
         tally(e.op,"mismatch"); tripwireBanner(e.op); return; } }
   carriedOutBy({ carryOut, repaint });
+
+  // ── edits that wait for the server ──
+
+  /** ignore marks the server has not been told of */
+  const notes: Note[]=[];
+  let telling=false;
+  /** what the server answered to a kept edit, until it is confirmed */
+  const answers=new Map<string, EditConfirmed>();
+  /** Where in the composition an edit is, for "go there": a track's is where the person was listening. */
+  function placeOf(e: MadeHere): number {
+    const clip=(id: string, at: (s: KeptSegment) => number)=>{ const s=clipNow(id); return s ? at(s) : PB.headC; };
+    switch(e.op){
+      case "delete-range": return e.t0;
+      case "trim": return clip(e.tauId,(s)=>e.edge==="start"?s.outStart:s.outEnd);
+      case "cut": return e.tauId===undefined ? PB.headC : clip(e.tauId,(s)=>s.outStart+Math.max(0,e.s0-s.sourceStart));
+      case "split": return clip(e.tauId,(s)=>s.outStart+Math.max(0,e.toSrcTime-s.sourceStart));
+      case "space": return spaceStart(V.segs,e.at)??PB.headC;
+      case "remove-taus": return e.tauIds[0]===undefined ? PB.headC : clip(e.tauIds[0],(s)=>s.outStart);
+      case "redact": case "restore": case "silence-range": case "undo": case "redo": return PB.headC; } }
+  /** Keep the timeline in the browser, to open the page on with no server: the one the first waiting edit was
+   *  made on, or the one on the screen. */
+  let copied="", copying: ReturnType<typeof setTimeout> | undefined;
+  function copySoon(){ if(!box) return; clearTimeout(copying); copying=setTimeout(function(){ whenIdle(copyNow,0); },box.state.up?COPY_AFTER_MS:200); }
+  function copyNow(){ const { page }=SY, first=box?.waiting.find((k)=>k.project===page.project);
+    if(!box||!("base" in page)||!page.base||page.base.seq<0) return;
+    const hash=first ? first.base : page.base.hash, doc=hash&&box.docOf(hash);
+    if(!doc||copied===hash) return;
+    void writeCachedDoc(page.project,hash,doc.doc).then(function(){ copied=hash; }); }
+  function onLine(){ badge?.paint(); setEditDepths(); copySoon(); if(box?.state.up) sendNotes(); }
+  const box: Outbox<ResolvedProject, MadeHere> | null=!EDIT||!offlineEdits ? null : new Outbox<ResolvedProject, MadeHere>({
+    page: ()=>SY.page, dispatch, make: makeHere, capture: tapeOf, hash: (d)=>hashDocAsync(d.doc), keep,
+    post: async function(e,body){
+      try{
+        const r: EditReply=await apiPost(WRITES[e.op].path as "/undo",body,GIVE_UP_MS);
+        if(!("hash" in r)) throw new Error("the server queued the edit instead of confirming it");
+        answers.set(e.id,r);
+        return r;
+      } catch(err){
+        const said=err instanceof ApiError ? { status:err.status, payload:err.payload } : {};
+        throw Object.assign(new Error(errText(err)),said) satisfies PostFailed; } },
+    later: function(ms,run){ const t=setTimeout(run,ms); return function(){ clearTimeout(t); }; },
+    now: ()=>Date.now(), newId: ()=>++ids, pageId: PAGE_ID, get tab(){ return tabName(); }, changed: onLine,
+    probe: ()=>apiGet("/edit-state",{}).then(()=>true,answeredBy),
+  });
+  const badge=box&&createWaiting(()=>({ line:box.state, waiting:box.waiting, held:box.heldBack, notes:notes.length, unstored:box.unstored, project:SY.page.project, on:(id)=>box.on(id) }),{
+    goThere:function(k){ if(k.says.at!==undefined) goTo(k.says.comp,asComp(k.says.at)); },
+    drop:function(id){ box.drop(id); } });
+  if(box) takeUp().then(function(had){ notes.push(...had.notes); box.load(had.edits); },function(err: unknown){ box.unstored=true; box.load([]); showHint("edits cannot be kept in this browser: "+errText(err),true); });
+  const waits: Waits | null=box&&{ connected:(h)=>{ box.connected(h); sendNotes(); if(PR.lintError) loadLint(); }, cut:()=>{ box.cut(); }, poke:()=>{ box.poke(); }, saved:(x)=>{ box.saved(x); }, notSaved:(why)=>{ box.notSaved(why); }, stored:()=>box.stored(), down:()=>!box.state.up };
 
   // A write the server works out. It is answered at once with a ticket, and /edit-state tells what became of
   // that ticket once it is applied: a refusal is not an accepted write (⌘Z on a row the document has moved
   // under once said "undone" and changed nothing). `okMsg` shows once it is accepted or, as a function of
   // what the write did, once it is applied. Resolves when the page shows it, or with why not said.
   function roundTrip<O extends WriteName>(op: O, body: PageWrite<O>, okMsg?: string | ((did: LastWrite | null) => string)): Promise<{ refused: boolean; did: LastWrite | null }> {
+    if(box&&!box.state.up){
+      showHint(op+" not made: there is no connection, and "+(NEEDS_SERVER[op]??"this one has to be worked out on the server"),true,box.state.why??undefined);
+      return Promise.resolve({refused:true,did:null}); }
     const id=++ids;
     return new Promise(function(resolve){
       const refused=function(text: string, head?: HeadRef){ dispatch({ev:"refused",id,why:"failed",text,head}); };
@@ -303,10 +389,11 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // when this kind is off (a mismatch) or edits are (it says why). `touched`: the audio it changes, when that
   // is less than all of it. `after` runs on the edited timeline either way.
   function commitEdit<E extends LocalEdit>(edit: E, body: PageWrite<E["op"]>, okMsg: string, tell: Outcome = {}, touched?: Touched){
-    const op: E["op"]=edit.op, why=whyNotNow(SY.page);
+    const op: E["op"]=edit.op, why=whyNotNow(SY.page,box!==null);
     if(why!==null){ showHint(op+" not made: "+why,true); tell.failed?.(); return; }
     if(SY.frozen||!SY.optimistic[op]){ logSkip(op,SY.frozen?"write-frozen":"op disabled for the session (tripwire latched after a mismatch)"); tellRoundTrip(op,body,okMsg,tell); return; }
-    editHere(op,function(w){ return buildLocal(w,edit); },body,okMsg,tell,touched); }
+    redos.length=0;
+    editHere(op,edit,body,okMsg,tell,touched); }
   // Make a planned write (lib/fst/row-command.ts): a Problems row's action, a trim drag's commit or a
   // deleted range. The four this client can build itself go the optimistic way; the server owns the
   // rest — an absorb is two coupled edits, a merge re-derives its run, a spread moves everything after it.
@@ -428,26 +515,38 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // Apply one edit here through the same builder and engine the server runs, on the document on screen: same
   // key order, same new ids, so the two hashes match. Shown at once; the page's sync state says when it is
   // sent. A track edit's tiles stay until the server has the audio (`confirmed`).
-  function editHere<O extends WriteName>(op: O, build: (w: ResolvedProject) => Edit[], params: PageWrite<O>, okMsg: string, tell: Outcome = {}, touched?: Touched){
+  function editHere<O extends WriteName>(op: O, edit: MadeHere, params: PageWrite<O>, okMsg: string, tell: Outcome = {}, touched?: Touched, undoes?: string){
     const id=++ids, on=shown(SY.page);
     let doc: ResolvedProject;
-    try{ if(!on) throw new Error("no document"); doc=applyEdits(on,build(on),{share:true}); }
+    try{ if(!on) throw new Error("no document"); doc=makeHere(on,edit,function(h){ return box?.docOf(h); }); }
     catch(err){ // the builder rejected it here — the server may differ, and says why
       logSkip(op,"builder: "+errText(err));
+      if(box&&!box.state.up){ showHint(op+" not made: "+errText(err),true); tell.failed?.(); return; }
       tellRoundTrip(op,params,okMsg,tell); return; }
     __optimisticStats.applied++;
-    let answer: EditConfirmed | null=null;
+    let answer: EditConfirmed | null=null, kept: string | null=null;
+    // It has a name, by which the server knows it for the same when it is asked for again: an answer that did
+    // not come is asked for, not taken for a no.
+    const ask=(base: number | null, left=TRIES): Promise<EditConfirmed>=>postEdit(WRITES[op].path as (typeof WRITES)[O]["path"],{baseSeq:base??undefined,id:PAGE_ID+":"+id,...params}).catch(function(err: unknown){
+      if(left<=1||answeredBy(err)) throw err;
+      showHint("no answer yet — asking again whether the "+op+" was made");
+      return timedOut(err) ? ask(base,left-1) : new Promise(function(r){ setTimeout(r,ASK_AGAIN_MS); }).then(function(){ return ask(base,left-1); }); });
     const send=function(base: number | null){
-      Promise.all([postEdit(WRITES[op].path as (typeof WRITES)[O]["path"],{baseSeq:base??undefined,...params}),hashDocAsync(doc.doc)]).then(function([r,ours]){
-        answer=r; dispatch({ev:"made",id,seq:r.seq,hash:r.hash,ours,mended:!!r.mended}); },function(err: unknown){
+      Promise.all([ask(base),hashDocAsync(doc.doc)]).then(function([r,ours]){
+        answer=r; dispatch({ev:"made",id,seq:r.seq,hash:r.hash,ours,mended:!!r.mended,moved:!!r.moved}); },function(err: unknown){
         const status=err instanceof ApiError?err.status:undefined;
-        const text=err instanceof DOMException&&err.name==="TimeoutError" ? "the server took over "+GIVE_UP_MS/1000+"s to answer — this edit may still have been made: wait a few seconds, or reload, before making it again" : "edit didn’t apply ("+errText(err)+") — reverted";
+        const text=timedOut(err) ? "the server took over "+TRIES*GIVE_UP_MS/1000+"s to answer — this edit may still have been made: wait a few seconds, or reload, before making it again" : "edit didn’t apply ("+errText(err)+") — reverted";
         dispatch({ev:"refused",id,why:status===409||status===OTHER_PROJECT?"moved":status===422?"cannot":"failed",text,head:headOf(err)}); }); };
-    out.set(id,{ send, failed:tell.failed, made:function(){ showHint(okMsg+alsoMended(answer)+pvRecheckHint(op)); setEditDepths(answer);
+    out.set(id,{ send, failed:tell.failed, made:function(){ if(kept!==null){ answer=answers.get(kept)??null; answers.delete(kept); }
+      showHint(okMsg+alsoMended(answer)+pvRecheckHint(op)); setEditDepths(answer);
       // Its History row comes after the relint, seconds later, and `avail` with it. An undo sent before that
       // waits for the row in the server's line, so there is one to have from now on.
       if(op!=="undo"&&op!=="redo") setEditDepths({avail:{undo:true,redo:SY.editAvail.redo}}); } });
-    dispatch({ev:"edit",write:{id,op,doc,touched:changesAudio(op) ? (touched??"all") : null}});
+    const changes: Touched=changesAudio(op) ? (touched??"all") : null;
+    if(box&&on){
+      kept=box.add({id,project:SY.page.project,op,edit,body:{...params},touched:changes,doc,on,says:{what:okMsg,comp:V.comp,at:placeOf(edit)},...(undoes===undefined?{}:{undoes})});
+      if(!box.state.up) showHint(okMsg+" — saved when the connection is back");
+    } else dispatch({ev:"edit",write:{id,op,doc,touched:changes}});
     if(tell.after) void drawn.then(function(){ tell.after?.(null); }); }
   // ↩ unresolve (edit-history slice 3): server-computed compensating edit for one
   // action-log entry. Round-trip only (the guard+builder consult the server's live head;
@@ -463,10 +562,19 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
   /** One dismissal for each finding the row stands for (lib/fst/cut-rows.ts). */
+  /** Tell the server of the rows set aside while it was away, one after the other. Twice is as good as once. */
+  function sendNotes(){ const n=notes[0]; if(!n||telling||n.body.projectId!==SY.page.project) return; telling=true;
+    const over=function(){ telling=false; notes.shift(); void keepNote.drop(n.id).catch(()=>{}); if(notes.length) sendNotes(); else loadLint(); badge?.paint(); };
+    apiPost(n.on?"/ignore":"/unignore",n.body,GIVE_UP_MS).then(function(){ over(); box?.alive(); },function(err: unknown){
+      if(answeredBy(err)){ over(); showHint("ignore failed: "+errText(err),true); return; }
+      telling=false; box?.cut(); }); }
+  function noteIgnore(on: boolean, body: Note["body"]){ const n: Note={id:PAGE_ID+":i"+(++ids),tab:tabName(),on,body}; notes.push(n); return keepNote.put(n).catch(()=>{}); }
   function doIgnore({i,on,done}: IgnoreArg){
     const bodies: IgnoreBody[]=[];
     for(const r of i.mark?[]:reasons(i)){ const body=ignoreBody(r,PANEL); if("refused" in body){ showHint(body.why,true); return; } bodies.push(body); }
-    bodies.reduce<Promise<unknown>>((sent,body)=>sent.then(()=>apiPost(on?"/ignore":"/unignore",{...body,comp:V.comp,projectId:SY.page.project})),Promise.resolve())
+    bodies.reduce<Promise<unknown>>((sent,b)=>sent.then(()=>{ const body={...b,comp:V.comp,projectId:SY.page.project};
+        if(box&&(!box.state.up||notes.length)) return noteIgnore(on,body);
+        return apiPost(on?"/ignore":"/unignore",body,box?GIVE_UP_MS:undefined).catch(function(err: unknown){ if(!box||answeredBy(err)) throw err; box.cut(); return noteIgnore(on,body); }); }),Promise.resolve())
       .then(function(){ for(const r of reasons(i)) setIgnored(r,on); PR.ignored+=on?1:-1;
         showHint(on?"ignored — it is under Done":"unignored — back in the list"); buildChips(); renderProbs(); rowChanged(); done?.(); })
       .catch(function(err){ showHint("ignore failed: "+err.message,true); }); }
@@ -495,7 +603,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // is used only while `planSeq` still names the head this client holds; a keypress against a
   // moved head round-trips, as does a plan the server refused to compute or judged too big.
   function doUndoRedo(dir: "undo"|"redo"){
-    if(dir==="undo"?!SY.editAvail.undo&&SY.page.at!=="ahead":!SY.editAvail.redo) return;
+    if(dir==="undo"?!SY.editAvail.undo&&SY.page.at!=="ahead"&&!mine():!SY.editAvail.redo&&!canRedo()) return;
     showHint(dir==="undo"?"undoing…":"redoing…");
     // pre-undo layout + lane spans for the ⌘Z re-arm diff (a redraw replaces both wholesale,
     // so holding the references keeps the pre-undo values)
@@ -503,10 +611,40 @@ export function createEditsController(deps: EditsDeps): EditsController {
     PR.pendingCleared.clear(); PR.recheck=true;
     const okMsg=dir==="undo"?"undone":"redone";
     const tell: Outcome={ after:function(){ rearmChanged(before,beforeClips); }, failed:function(){ PR.recheck=false; renderProbs(); } };
+    if(box&&!SY.frozen&&(dir==="undo"?undoMine(okMsg,tell):redoMine(okMsg,tell))) return;
     const got=planFor(SY.page,dir==="undo"?SY.undoPlan:SY.redoPlan,SY.planSeq);
-    if("plan" in got && !SY.frozen && SY.optimistic[dir]){ editHere(dir,function(){ return got.plan; },{},okMsg,tell); return; }
+    if("plan" in got && !SY.frozen && SY.optimistic[dir]){ editHere(dir,{op:dir,edits:got.plan},{},okMsg,tell); return; }
     logSkip(dir,"wait" in got ? got.wait : SY.frozen ? "write-frozen" : "op disabled for the session");
     void roundTrip(dir,{}).then(function(r){ if(r.refused){ tell.failed?.(); return; } showHint(okMsg); tell.after?.(r.did); }); }
+  /** The newest edit of this page that is not saved yet, which it can take back by itself. */
+  const mine=()=>box?.last(SY.page.project)??null;
+  /** What was taken back here, to be made again: good while what is on the screen is what that left. */
+  const redos: { was: Kept<MadeHere>; undo: string | null; on: ResolvedProject | null }[]=[];
+  const canRedo=()=>redos.length>0&&redos[redos.length-1].on===shown(SY.page);
+  function undoMine(okMsg: string, tell: Outcome): boolean {
+    const last=mine(), was=box?.kept.find((k)=>k.id===last?.id);
+    if(!box||!last||!was||whyNotNow(SY.page,true)!==null) return false;
+    if(last.sent&&last.base===""){ void box.stored().then(doUndo); return true; }   // sent a moment ago, and not hashed yet
+    let undo: string | null=null;
+    if(!last.sent&&box.takeOff(last.id)){ showHint(okMsg); if(tell.after) void drawn.then(function(){ tell.after?.(null); }); }
+    else {
+      const before=box.kept.length;
+      editHere("undo",{op:"undo",to:last.base},{},okMsg,tell,undefined,last.id);
+      if(box.kept.length===before) return true;   // it went another way, or was refused, and said so
+      undo=box.kept[before].id; }
+    if(was.op!=="undo"&&was.op!=="redo") redos.push({was,undo,on:shown(SY.page)});
+    setEditDepths();
+    return true; }
+  function redoMine(okMsg: string, tell: Outcome): boolean {
+    if(!box||!canRedo()||whyNotNow(SY.page,true)!==null) return false;
+    const r=redos.pop();
+    if(!r) return false;
+    if(r.undo!==null&&box.takeOff(r.undo)){ showHint(okMsg); if(tell.after) void drawn.then(function(){ tell.after?.(null); }); }
+    else editHere(r.was.op,r.was.edit,r.was.body as never,r.was.says.what,tell,r.was.touched??undefined);
+    const next=redos[redos.length-1];
+    if(next) next.on=shown(SY.page);   // the same timeline as the one it was taken back from, made anew
+    setEditDepths();
+    return true; }
   function doUndo(){ doUndoRedo("undo"); }
   // Stays a cheap silent no-op when there is nothing to redo — ⌘⇧Z is a keystroke, not a request.
   function doRedo(){ doUndoRedo("redo"); }
@@ -598,5 +736,5 @@ export function createEditsController(deps: EditsDeps): EditsController {
           deleteRange(g.outStart,g.outEnd); } },
     ],
   };
-  return { widget, setEditDepths, setHealth, queueRow, drawn: function(){ return drawn; }, optimisticStats: __optimisticStats };
+  return { widget, setEditDepths, setHealth, queueRow, waits, drawn: function(){ return drawn; }, optimisticStats: __optimisticStats };
 }

@@ -17,7 +17,7 @@ import { test, expect, inject } from "./fst-offline-server.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
 import { COMP, SETTLE, getLintRows, freeFillers, postBody } from "./fst-e2e-helpers.js";
 
-type FstWin = Window & typeof globalThis & { __fst(): { segs: unknown[] } };
+type FstWin = Window & typeof globalThis & { __optimisticStats: Record<string, number>; __fst(): { segs: unknown[] } };
 
 async function openEditor(page: Page): Promise<void> {
   await page.goto("/");
@@ -97,5 +97,23 @@ test.describe("FST under backend failures (offline injection)", () => {
     expect(st.last?.ok, "both saves landed").not.toBe(false);
     expect(settled, `settled (${settled}ms) waited for two serial 3s saves; applied at ${applied}ms`).toBeGreaterThanOrEqual(6_000);
     expect(st.avail?.undo, "both edits are undoable").toBe(true);
+  });
+
+  test("an answer that is lost on the way is asked for by the edit's name: nothing is taken back", async ({ page, request }) => {
+    await openEditor(page);
+    const { head } = await (await request.get("/edit-state")).json();
+    let asked = 0;
+    await page.route("**/edit/cut", async (route) => {
+      if (asked++ > 0) return route.continue();
+      await route.fetch();
+      await route.abort();
+    });
+    await page.locator('#probbody tr[data-rule="tau-filler"][data-cat="free"]').first().getByRole("button", { name: /^Remove / }).click();
+    await expect.poll(() => asked, { timeout: SETTLE }).toBe(2);
+    await expect.poll(() => page.evaluate(() => (window as FstWin).__optimisticStats.match), { timeout: SETTLE }).toBe(1);
+    const st = await (await request.get("/edit-state?settled=1", { timeout: SETTLE })).json();
+    expect([st.undo, st.head.seq - head.seq], "made once").toEqual([1, 1]);
+    expect(await page.evaluate(() => (window as FstWin).__optimisticStats.dropped)).toBe(0);
+    await expect(page.locator("#waiting"), "no edit waits without --offline-edits").toHaveCount(0);
   });
 });

@@ -23,6 +23,9 @@
  * an edit whose command did not come to the same. `FST_TEST_HEADS=<file>` gets a line for each test with
  * the hash of the document it left: two runs, with the shadow and without, are held to each other by it.
  *
+ * `test.use({ offlineEdits: true })`, or `FST_TEST_OFFLINE_EDITS=1` for every test, starts it with
+ * --offline-edits: the pages keep the edits they cannot send.
+ *
  * Each server listens on a free port found when it starts, so runs in several worktrees at once do
  * not meet. `FST_TEST_BASE_PORT=<n>` pins them instead: worker i gets n + i.
  */
@@ -45,6 +48,7 @@ const FIXTURE = "test/fixtures/ui-edit/document.json.gz";
 const BASE_PORT = process.env.FST_TEST_BASE_PORT ? Number(process.env.FST_TEST_BASE_PORT) : undefined;
 
 const SHADOW = !!process.env.FST_TEST_SHADOW;
+const OFFLINE_EDITS = !!process.env.FST_TEST_OFFLINE_EDITS;
 const HEADS = process.env.FST_TEST_HEADS;
 
 const isFree = (port: number): Promise<boolean> =>
@@ -80,13 +84,14 @@ async function waitUp(url: string, proc: ChildProcess, log: () => string, ms = 2
   throw new Error(`offline fst-serve did not come up in ${ms}ms:\n${log()}`);
 }
 
-export const test = base.extend<{ fstReset: void }, { fstServer: { url: string; state: string }; bleeds: boolean; twins: boolean; damaged: boolean; sections: boolean }>({
+export const test = base.extend<{ fstReset: void }, { fstServer: { url: string; state: string }; bleeds: boolean; twins: boolean; damaged: boolean; sections: boolean; offlineEdits: boolean }>({
   bleeds: [false, { scope: "worker", option: true }],
   twins: [false, { scope: "worker", option: true }],
   damaged: [false, { scope: "worker", option: true }],
   sections: [false, { scope: "worker", option: true }],
+  offlineEdits: [OFFLINE_EDITS, { scope: "worker", option: true }],
   fstServer: [
-    async ({ bleeds, twins, damaged, sections }, use, workerInfo) => {
+    async ({ bleeds, twins, damaged, sections, offlineEdits }, use, workerInfo) => {
       const env = { ...process.env };
       delete env.NODE_OPTIONS; // the harness preload breaks child node processes
       delete env.FST_STATE_DIR; // the server makes its own temp dir under --offline
@@ -104,7 +109,7 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string; 
         const proc = spawn(
           "npx",
           ["tsx", "cli/fst-serve.ts", "--offline", fixture, "--comp", "ui-edit-fixture", "--allow-write",
-            "--no-open", "--labels-dir", "test/fixtures/ui-edit/labels", "--port", String(port), "--state-dir", state, ...(SHADOW ? ["--shadow"] : [])],
+            "--no-open", "--labels-dir", "test/fixtures/ui-edit/labels", "--port", String(port), "--state-dir", state, ...(SHADOW ? ["--shadow"] : []), ...(offlineEdits ? ["--offline-edits"] : [])],
           { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
         );
         const keep = (b: Buffer): void => {

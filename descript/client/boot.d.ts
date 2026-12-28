@@ -11,6 +11,10 @@ interface FstBoot {
   srcNames: string[];
   defaultComp: string;
   allowWrite: boolean;
+  /** edits made while the server cannot be reached are kept in the browser, and sent when it is back */
+  offlineEdits: boolean;
+  /** which process sent the page: another one may not speak alike */
+  serverSession: string;
   warnings: { id: string; message: string }[];
   /** Data-quality notices (truncated labelings) — same banner, no dismiss. */
   notices: { id: string; message: string }[];

@@ -13,6 +13,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // so both share client/util.ts, preview-player.ts and preview-schedule.ts.
 export const ENTRIES = {
   app: { entry: ["client", "main.ts"], out: "app.js" },
+  worker: { entry: ["client", "page-worker.ts"], out: "page-worker.js" },
   chain: { entry: ["client", "chain", "main.ts"], out: "chain.js" },
 } as const;
 

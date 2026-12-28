@@ -149,10 +149,10 @@ export class Tab {
   constructor(readonly world: World, pageId: string) {
     const later = (ms: number, run: () => void) => { const t = { at: world.now + ms, run }; this.timers.push(t); return () => { this.timers = this.timers.filter((x) => x !== t); }; };
     this.box = new Outbox<Doc, MadeHere>({
-      page: () => this.page, dispatch: (e) => this.hear(e), make: makeHere, capture: tapeOf, later, now: () => world.now, changed: () => {}, newId: () => ++this.ids, pageId, tab: "t",
+      page: () => this.page, dispatch: (e) => this.hear(e), make: makeHere, capture: tapeOf, later, now: () => world.now, changed: () => this.keepsCopy(), newId: () => ++this.ids, pageId, tab: "t",
       hash: async (d) => hashDoc(d.doc),
       keep: {
-        put: async (e, on) => { if (this.closed) return; world.store.set(e.id, JSON.stringify(e)); if (on) world.bases.set(e.base, JSON.stringify(on.doc)); },
+        put: async (e) => { if (!this.closed) world.store.set(e.id, JSON.stringify(e)); },
         drop: async (ids) => { if (!this.closed) for (const id of ids) world.store.delete(id); },
       },
       post: (e, body) => new Promise((done, failed) => {
@@ -170,7 +170,7 @@ export class Tab {
     for (const f of effects) this.act(f);
     const now = shown(state);
     if (now !== null && this.screen !== now) throw new Error(`the screen is not what the state says, after ${e.ev}`);
-    if (this.page.at === "level") this.box.replay();
+    if (this.page.at === "level" || (this.page.at === "behind" && this.page.fetch === "failed")) this.box.replay();
   }
   private act(f: Effect<Doc>): void {
     if (f.do === "draw") this.screen = f.doc;
@@ -185,7 +185,7 @@ export class Tab {
     const on = shown(this.page);
     if (!on || whyNotNow(this.page, true) !== null) return null;
     let doc: Doc;
-    try { doc = makeHere(on, e, (h) => this.docAt(h)); } catch { return null; }
+    try { doc = makeHere(on, e, (h) => this.box.docOf(h)); } catch { return null; }
     const { op } = e as { op: WriteName };
     return this.box.add({ id: ++this.ids, project: PROJECT, op, edit: e, body, touched: null, doc, on, says: { what: op, comp: "" }, ...(undoes === undefined ? {} : { undoes }) });
   }
@@ -196,14 +196,21 @@ export class Tab {
     if (!last.sent) return this.box.takeOff(last.id) ? "taken off" : null;
     return this.edit({ op: "undo", to: last.base }, {}, last.id) ? "undone" : null;
   }
-  private docAt(hash: string): Doc | undefined {
-    const text = this.world.bases.get(hash);
-    return text === undefined ? undefined : resolveProject(JSON.parse(text) as DescriptDocument);
+  /** With no line, the browser keeps the document its first waiting edit was made on, or the one it shows. */
+  private keepsCopy(): void {
+    const first = this.box.waiting[0]?.base, { page } = this;
+    if (this.box.state.up || this.closed) return;
+    if (first) { const doc = this.box.docOf(first); if (doc) this.world.copy = { hash: first, doc: JSON.stringify(doc.doc) }; }
+    else if (first === undefined && "base" in page && page.base) this.world.copy = { hash: page.base.hash, doc: JSON.stringify(page.base.doc.doc) };
   }
   fetchArrives(): boolean {
     const n = this.fetches.shift(), { server, up } = this.world;
     if (n === undefined) return false;
-    if (!up || !server) { this.hear({ ev: "no-doc", n, error: "offline" }); this.box.cut(); }
+    if (!up || !server) {
+      const { copy } = this.world;
+      this.hear({ ev: "no-doc", n, error: "offline", ...(copy ? { held: { seq: -1, hash: copy.hash, doc: resolveProject(JSON.parse(copy.doc) as DescriptDocument) } } : {}) });
+      this.box.cut();
+    }
     else this.hear({ ev: "doc", n, project: PROJECT, held: { seq: server.head.seq, hash: server.head.hash, doc: server.project } });
     return true;
   }
@@ -244,7 +251,7 @@ export class World {
   /** posts that are out, and those given up that may still arrive */
   wire: Post[] = [];
   readonly store = new Map<string, string>();
-  readonly bases = new Map<string, string>();
+  copy: { hash: string; doc: string } | null = null;
   private pages = 0;
   /** what a load makes of a document: another order of its keys, say */
   constructor(readonly remote: Remote, private readonly fresh?: (doc: DescriptDocument) => DescriptDocument) {

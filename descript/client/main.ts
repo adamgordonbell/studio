@@ -107,6 +107,16 @@ function loadDoc(): Promise<{ project: string; held: Held<ResolvedProject> }> {
       return { project, held: { seq: dd.seq, hash: dd.hash, doc: rp } };
     });
 }
+/** The copy this browser has, for a page opened with no server. Over sequence twins the server says which one is
+ *  played, and an edit on the wrong one would be on other people's words: there is none then. */
+async function savedCopy(): Promise<Held<ResolvedProject> | null> {
+  const cached=readCachedDoc(SY.page.project), hash=await cached.hash, text=hash===null?null:await cached.text();
+  if(hash===null||text===null) return null;
+  const doc=JSON.parse(text) as DescriptDocument;
+  return twinGroups(doc).length>0 ? null : { seq:-1, hash, doc:resolveProject(doc) };
+}
+/** Load the page again, with every edit that waits on the disk. */
+function reloadPage(){ void (edits.waits?.stored()??Promise.resolve()).then(()=>{ location.reload(); }); }
 /** Have the document fetched (again) and wait until it is on the screen; false: it did not come. */
 async function fetched(e: SyncEvent<ResolvedProject>): Promise<boolean> {
   dispatch(e);
@@ -137,7 +147,7 @@ function switchComp(){
   try{ fetch(apiUrl("/last-comp",{comp:V.comp}),{method:"POST"}).catch(()=>{}); }catch(e){}
   const rp=store.state.doc.resolved, rc=rp?pickCompByName(rp.compositions,V.comp):null;
   // over sequence twins the comp may play the other twin: refetch so the server re-scopes and says which
-  if(rp&&rp.doc&&(twinGroups(rp.doc).length>0||(rc&&compNeedsSourcing(rc)))) return fetched({ev:"refetch"});
+  if(!edits.waits?.down()&&rp&&rp.doc&&(twinGroups(rp.doc).length>0||(rc&&compNeedsSourcing(rc)))) return fetched({ev:"refetch"});
   return loadSegs();
 }
 window.addEventListener("error",e=>{ showHint("JS error: "+(e.message||e.error)+" @"+(e.lineno||"?"),true); });
@@ -362,6 +372,12 @@ function compToX(t: CompT){ return fold.compToX(t); }
 function segAtBiasAfter(t: CompT){ return fold.segAtBiasAfter(t); }
 function ensureVisible(t: CompT){ fold.ensureVisible(t); }
 function jumpTo(t: CompT){ fold.jumpTo(t); }
+/** To a place of any composition: `t` of `comp`. */
+function goTo(comp: string, t: CompT){
+  if(comp===""||comp===V.comp){ jumpTo(t); return; }
+  if(![...pick.options].some((o)=>o.value===comp)){ showHint("the composition \""+comp+"\" is not here any more",true); return; }
+  V.comp=comp; for(const o of pick.options) o.selected=(o.value===comp);
+  void Promise.resolve(switchComp()).then(()=>{ jumpTo(t); }); }
 function relayout(){ fold.relayout(); }
 function clampScroll(){ fold.clampScroll(); }
 function draw(){ fold.draw(); }
@@ -620,7 +636,7 @@ const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc,
 // binding closures — the same trick fold uses for sourceFrame (only invoked during gestures/edits, well
 // after boot). Its main-resident deps are hoisted functions (loadDoc/renderWarnings/blockPage) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
 const edits = createEditsController({
-  fetchDoc: loadDoc, redraw: (touched) => loadSegs(drawnFor===viewOf(), touched), neverLoaded, block: blockPage, renderWarnings, EDIT,
+  fetchDoc: loadDoc, savedCopy, offlineEdits: BOOT.offlineEdits, loadLint: () => { problems.loadLint(); }, goTo, redraw: (touched) => loadSegs(drawnFor===viewOf(), touched), neverLoaded, block: blockPage, renderWarnings, EDIT,
   clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
   dropAudioWindows,
   renderProbs: () => problems.renderProbs(),
@@ -792,6 +808,9 @@ syncChainLink();   // boot: V.projName is seeded from the boot constants above
 function syncHash(){ try{ history.replaceState(null,"","#project="+encodeURIComponent(SY.page.project)+"&comp="+encodeURIComponent(V.comp)); }catch(e){} }
 // The picker's project switch, callable — the #project= deep link routes here too.
 function loadProjectById(id: string): Promise<void>{
+  if(edits.waits?.down()&&id!==SY.page.project){   // the edits that wait would be waited for first
+    for(const o of ppick.options) o.selected=(o.value===SY.page.project);
+    showHint("no connection: another project opens when it is back",true); return Promise.resolve(); }
   ppick.disabled=true; pick.disabled=true;
   for(const o of ppick.options){ o.selected=(o.value===id); }   // deep-link entry: keep the dropdown honest
   setBusy("loading project \u2014 fetching doc + decoding audio\u2026");
@@ -812,7 +831,8 @@ function loadProjectById(id: string): Promise<void>{
 
 // refresh: re-fetch the edited doc + re-run lint. Retries through a server restart
 // (tsx watch bounces the process on rule-code saves), so this also picks up rule edits.
-A("#relintBtn").onclick=async ()=>{ await once(answered); const b=A("#relintBtn"); b.disabled=true; b.textContent="\u21bb refreshing\u2026";
+A("#relintBtn").onclick=async ()=>{ if(edits.waits?.down()){ showHint("no connection: trying again"); edits.waits.poke(); return; }
+  await once(answered); const b=A("#relintBtn"); b.disabled=true; b.textContent="\u21bb refreshing\u2026";
   // POST /reload re-fetches the edited doc + re-runs lint server-side; its `reload` SSE
   // poke hard-reloads every tab. If SSE is unavailable, fall back to an in-place re-derive.
   // The old 30x400ms restart-retry loop is gone: EventSource auto-reconnect + the hello
@@ -899,18 +919,19 @@ let leaving=false;
 const onEvent: SseHandlers = {
   hello(d){
     // Another process: the page and it may not speak alike any more.
-    if(SY.serverSession!==null&&d.serverSession!==SY.serverSession){ leaving=true; location.reload(); return; }
+    if(SY.serverSession!==null&&d.serverSession!==SY.serverSession){ leaving=true; reloadPage(); return; }
     SY.serverSession=d.serverSession;
     setEditDepths({...d.stackDepths,avail:d.avail}); setHealth(d.health);
     renderStale(d.stale);   // a page that connected AFTER the change missed the one-shot poke
-    heard(d,"server",true); },
+    heard(d,"server",true); edits.waits?.connected(d.health); },
   applied(d){ setEditDepths(d.stackDepths); heard(d,"server",changesAudio(d.op)); },
   // its own event: it is known only once the write's History row is there, after `applied`
   avail(d){ setEditDepths({avail:d}); },
-  settled(){},   // saved; the view has it already, and a save that fails is persist-failed
+  settled(d){ if(d.ids) edits.waits?.saved(d.ids); },   // the view has it already; a save that fails is persist-failed
   "persist-failed"(d){
     setEditDepths({undo:0,avail:d.avail});
     heard(d,"server",true);
+    edits.waits?.notSaved(d.error||"the save to Descript failed");
     showHint(d.error||"save to Descript failed — timeline reverted",true,d.why); },
   // The write landed in the document but its History row did not: ⌘Z and ↩ cannot reach it. A sticky
   // line; the fix is human.
@@ -924,7 +945,7 @@ const onEvent: SseHandlers = {
   // reload costs the selection, scroll, armed range and cursor, and none of it is in the hash. An idle tab
   // reloads; one touched in the last two minutes offers it. Writes out are answered first.
   "client-changed"(){
-    const go=function(){ void once(answered).then(()=>{ location.reload(); }); };
+    const go=function(){ if(edits.waits) reloadPage(); else void once(answered).then(()=>{ location.reload(); }); };
     if(Date.now()-lastInteractionAt<RELOAD_QUIET_MS) renderClientStale(go); else go(); },
   // This page's own load is told to it too, and may come with merge warnings: it is already on it.
   "head-moved"(d){ heard(d,d.by===PAGE_ID?"me":d.source==="external"?"descript":"server",true,d.changed); },
@@ -936,7 +957,7 @@ const onEvent: SseHandlers = {
     if(d.projectId!==SY.page.project){ said(); return; }
     history.replaceState(null,"",gotoHash(d));
     applyHash().then(()=>{ said(V.comp===d.comp?"1":undefined); },(e: unknown)=>{ said(); A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:String(e)); }); },
-  reload(){ location.reload(); },
+  reload(){ reloadPage(); },
 };
 /** What a page that has to be loaded again says, and the ways out of it: no ✕, no click-through, no Escape,
  *  because everything behind it works on a document that is not the one being edited. Amber, not red. */
@@ -951,7 +972,7 @@ function blockPage(p: Page){
       +(p.changed==="tracks-or-sequence"?say("<b>What changed: the tracks or the sequence.</b> The app re-rolls the sequence text from the tracks; on reload the return gate resets it to ours (History rows) if so.")
         :p.changed==="compositions-only"?say("<b>What changed: compositions only.</b> The tracks and the sequence are as they were.")
         :p.changed==="unknown"?say("What changed could not be read from the log.",true):"")
-      +say("Any unconfirmed edit of yours was not saved. Reload to pick up the current document.",true),
+      +say((edits.waits?"Edits of yours that wait are kept, and go in after it. ":"Any unconfirmed edit of yours was not saved. ")+"Reload to pick up the current document.",true),
       // The SERVER has to fetch the live head: reloading only the page shows the old document again, with
       // the server's divergence flag set so that it never warns a second time.
       [["Reload",()=>fetch(apiUrl("/reload",{by:PAGE_ID}),{method:"POST"}).then(()=>{ location.reload(); },()=>{ location.reload(); })]]]
@@ -970,10 +991,23 @@ function blockPage(p: Page){
   o.querySelectorAll("button").forEach((b,i)=>{ b.onclick=()=>{ b.textContent="Loading…"; o.querySelectorAll("button").forEach(x=>{ x.disabled=true; }); void ways[i][1](); }; });
 }
 function neverLoaded(error: string){ clearBusy(); A("#hdr").textContent="doc load failed: "+error; }
-try{ listen(new EventSource(u("/events")),onEvent); }catch(_){}   // no EventSource (old browser): the ↻ button is what there is
+/** The browser connects again by itself, but not when something before the server answered for it (502). */
+const EVENTS_AGAIN_MS=5_000;
+function hearEvents(){
+  const es=new EventSource(u("/events"));
+  listen(es,onEvent);
+  es.onerror=()=>{ edits.waits?.cut(); if(es.readyState===EventSource.CLOSED) setTimeout(hearEvents,EVENTS_AGAIN_MS); }; }
+try{ hearEvents(); }catch(_){}   // no EventSource (old browser): the ↻ button is what there is
+window.addEventListener("offline",()=>{ edits.waits?.cut(); });
+window.addEventListener("online",()=>{ edits.waits?.poke(); });
+// The page itself, for when it is opened with no server (client/page-worker.ts): https or localhost only.
+if("serviceWorker" in navigator){ const at=u("/page-worker.js"), sw=navigator.serviceWorker;
+  if(BOOT.offlineEdits){ if(BOOT.serverSession) SY.serverSession=BOOT.serverSession;   // a kept page knows which server it is of
+    void sw.register(at).then(()=>sw.ready).then(()=>caches.open("fst-page")).then(async(c)=>{ if((await c.keys()).length<2) await c.addAll([u("/"),u("/app.js")]); }).catch((e: unknown)=>{ console.log("[offline] the page is not kept: "+String(e)); }); }
+  else void sw.getRegistrations().then((all)=>{ for(const r of all) if(r.active?.scriptURL.endsWith(at)) void r.unregister(); }); }
 // Boot: fetch the whole doc once (A2), then derive the first view locally. Everything downstream (loadSegs,
 // applyHash) renders from the client-held doc.
-void fetched({ev:"opened",project:PROJECTID}).then(async(ok)=>{ if(!ok) return; if(location.hash) await applyHash(); else syncHash(); backToPlace(); });
+void fetched({ev:"opened",project:PROJECTID}).then(async(ok)=>{ if(!ok&&!V.segs.length) return; if(location.hash) await applyHash(); else syncHash(); backToPlace(); });
 // ── where the playhead was (client/place.ts) ──
 // Loaded again, the page goes back to where it was: also from an address with a time in it, which said where to
 // go the first time. Opened from a link with a time, it goes to that. Kept as it moves, once it is back there.

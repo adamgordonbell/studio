@@ -12,6 +12,7 @@ import { defineConfig } from "@playwright/test";
 //   fst-server-http.spec.ts   — the server over a port (no page); its routes are tested in node, fst-server-api.test.ts
 //   fst-reality-audio.spec.ts — the browser's audio matches /audio (read-only)
 //   fst-offline-hooks.spec.ts — failure injection: lost race, slow persist, foreign head
+//   fst-offline-edits.spec.ts — edits with no connection: kept, sent once when it is back, asked about in a conflict
 //   fst-questions.spec.ts     — questions on Problems rows: record-only checkboxes, filter, clear
 //   fst-problems-panel.spec.ts — the Problems panel: a failed /lint, and what each row offers
 //   fst-sped-clips.spec.ts    — a clip played at another speed is shown but not editable
@@ -21,7 +22,7 @@ import { defineConfig } from "@playwright/test";
 //   fst-repair.spec.ts        — a project whose damage stops every save: the notice on opening, and its Repair
 export default defineConfig({
   testDir: "test",
-  testMatch: ["fst-edit-ui.spec.ts", "fst-no-drag.spec.ts", "fst-space.spec.ts", "fst-sections.spec.ts", "fst-play-ahead.spec.ts", "fst-server-http.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts", "fst-problems-panel.spec.ts", "fst-sped-clips.spec.ts", "fst-lane-gaps.spec.ts", "fst-lane-words.spec.ts", "fst-goto.spec.ts", "fst-repair.spec.ts"],
+  testMatch: ["fst-edit-ui.spec.ts", "fst-no-drag.spec.ts", "fst-space.spec.ts", "fst-sections.spec.ts", "fst-play-ahead.spec.ts", "fst-server-http.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-offline-edits.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts", "fst-problems-panel.spec.ts", "fst-sped-clips.spec.ts", "fst-lane-gaps.spec.ts", "fst-lane-words.spec.ts", "fst-goto.spec.ts", "fst-repair.spec.ts"],
   fullyParallel: true,
   // ~750 MB per server (the decoded fixture audio); 4 is comfortable on this machine.
   workers: process.env.FST_WORKERS ? Number(process.env.FST_WORKERS) : 4,

@@ -85,7 +85,8 @@ export type SyncEvent<D> =
   | { ev: "start-over" }
   | { ev: "head"; head: HeadRef; origin: Origin; audio: boolean; changed?: string }
   | { ev: "doc"; n: number; project: string; held: Held<D> }
-  | { ev: "no-doc"; n: number; error: string }
+  /** `held`: a copy the browser had, of a page that has shown nothing yet */
+  | { ev: "no-doc"; n: number; error: string; held?: Held<D> }
   /** the document is wanted again: another composition needs other files, or somebody pressed refresh */
   | { ev: "refetch" };
 
@@ -249,6 +250,7 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
       return { state: { ...common, at: "level", base: e.held, asks: s.asks }, effects: [draw] };
     }
     case "no-doc":
+      if (s.at === "behind" && e.n === s.asked && e.held && !s.base) return { state: { ...s, fetch: "failed", base: e.held }, effects: [{ do: "draw", doc: e.held.doc, touched: "all" }, { do: "no-doc", error: e.error }] };
       return s.at === "behind" && e.n === s.asked ? { state: { ...s, fetch: "failed" }, effects: [{ do: "no-doc", error: e.error }] } : same;
     case "refetch":
       if (s.at === "ahead") return { state: { ...s, again: true }, effects: [] };

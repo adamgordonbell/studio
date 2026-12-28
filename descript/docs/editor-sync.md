@@ -17,6 +17,10 @@ A head is `{projectId, seq, hash}` (`HeadRef`, `lib/fst/routes.ts`). Two facts c
 An edit made on the page names the number it was made on (`baseSeq`). The server makes it only if that is
 still the head, and answers with the number and hash it got: compare-and-set. The page compares hashes.
 
+It also has a name of its own (`id`), and the server keeps what became of each name
+(`cli/fst/command-ledger.ts`, on disk). So a page that got no answer asks again under the same name: an edit
+that was made is answered, not made a second time, also by a server started since. It asks three times.
+
 ## The states
 
 | State | The page | On the screen |
@@ -61,6 +65,60 @@ Three things are kept beside the machine because they are not about the head: th
 (`healthFrozen`, writes off while Descript cannot save), whether the audio that is sounding is an old render
 (`audioStale`), and the server process the page first spoke to (`serverSession`; another one means reload).
 
+## With no connection
+
+`descript fst --allow-write --offline-edits`. **Off by default.** Without it an edit that gets no answer is
+dropped, as in the table. With it, an edit is kept in the browser until Descript has it, and a line that is
+down is a long wait and not another way of working: `lib/fst/outbox.ts` applies, stores, sends and confirms
+each edit alike.
+
+An edit is in IndexedDB (`client/kept-edits.ts`) a moment after it is on the screen, and leaves it when the
+server says that it is **saved** (`settled`), not merely made. They go out one at a time, in order. Tries are
+2, 4, 8, 15 and then 30 s apart, and at once when the stream is back. A failed save, or a server started
+again, sends them all again; the names make that safe.
+
+An edit goes out with the hash of the document it was made on:
+
+| The server's document | What it does |
+|---|---|
+| is that one | makes it as it makes any edit |
+| is another | puts it where its recorded audio is now (`lib/fst/commands/place.ts`), or refuses for good, and says why |
+
+| The edit | No connection | …and the project was changed meanwhile |
+|---|---|---|
+| trim, cut, mute, unmute, a deleted range or clip | waits | goes to its own audio, or is asked about |
+| a space, a split, a range over a space, a batch of clips | waits | is asked about |
+| undo, redo | waits; an edit that never left is only taken off | goes to the edit it names, by its History row; one planned by the server is asked about |
+| ignore, unignore | waits | the same: a finding is named by its place on the recording |
+| a merge, a spread, a "remove all", trimming silences, a repair, ↩ on a row | refused at once, with the reason (`NEEDS_SERVER`, `lib/fst/made-here.ts`) | |
+
+"Asked about": the edit is off the timeline and in the window behind the badge, with where it was and why it
+has no place. **go there** shows the place, **drop it** forgets the edit and what was made on top of it.
+Nothing is guessed. `unsure` is a server that ended in the middle of a save of a project that has changed
+since: the edit may be there already.
+
+The badge is beside the clock: `◌ offline · 3` (orange), `⇡ 3` (blue: the line is there and they are late),
+`⚠ 1` (to be decided). Descript not saving, as when its session has run out, is `offline` too: with the
+switch, edits are not frozen for it.
+
+**Loaded again with no connection**, the page opens where the browser lets a service worker keep it
+(`client/page-worker.ts`): over https or on localhost. Over plain http on any other name it cannot, and the
+edits wait in the browser until the page opens. It opens on the copy of the document in `client/doc-cache.ts`
+with the waiting edits on it. It has no findings, and only sound that is still loaded. A project with sequence
+twins does not open so: only the server says which twin plays.
+
+A tab sends its own edits. One that is closed leaves them to the next tab that opens, which first asks the
+others whether they are still there.
+
+What the machine above does for them: a kept edit can be made while `behind` with a failed fetch; no answer
+leaves it in front of the line; a refusal for good takes it off and lets the ones after it go (law 6 is for
+edits that are not kept: these name their audio); and once the server has placed one elsewhere (`apart`), its
+document is asked for when the last is answered.
+
+`test/outbox.test.ts` runs all of it over a line that loses, doubles and delays, with saves that fail or land
+unheard and both ends started again (`test/outbox-harness.ts`). Alone, the document is the one the same edits
+leave online; with others, each edit is in it or asked about.
+
 ## The laws
 
 `test/page-sync.test.ts` checks these over generated runs in which requests and answers overtake each other,
@@ -71,7 +129,7 @@ events are lost, saves fail and projects are switched.
 2. **The label is right.** The document held under number N is the one the server had at N.
 3. **The screen is the head the page holds, with its own unanswered edits on top**, and nothing else.
    An edit that the server mended stays on top until the mended document arrives.
-4. **Every write is answered once**: made, or not made and why.
+4. **Every write is answered once**: made, or not made and why. One that is kept is answered in the end.
 5. **Writes reach the server in the order they were made.**
 6. **A refused edit takes with it everything after it.** The later ones were made on the sight of it. There is
    no replaying: an edit's times are read off the screen, and mean something else on another document.

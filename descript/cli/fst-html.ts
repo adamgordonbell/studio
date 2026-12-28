@@ -16,6 +16,8 @@ export interface FstHtmlOptions {
   srcNames: string[];
   defaultComp: string;
   allowWrite?: boolean;
+  offlineEdits?: boolean;
+  serverSession?: string;
   // Load-time alarms (server-merge desync risk) — rendered as a banner with a
   // dismiss that POSTs /ack-merges once the owner has verified the project.
   warnings?: { id: string; message: string }[];
@@ -70,6 +72,13 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   .sectip b{display:block;overflow-wrap:anywhere} .sectip span{color:#98a2b5}
   #src.focused{box-shadow:inset 0 0 0 2px #ffd24e}
   #srcfoc{color:#ffd24e;font-size:11px;margin-left:8px}
+  .waitbadge{font-size:12px;font-weight:600;border:0;border-radius:9px;padding:2px 9px;cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .waitbadge[data-tone=blue]{background:#1c3f6e;color:#bcd9ff} .waitbadge[data-tone=orange]{background:#d08b2c;color:#12161e}
+  .waitbox{position:fixed;z-index:9000;top:52px;left:50%;transform:translateX(-50%);width:460px;max-width:92vw;max-height:70vh;overflow-y:auto;background:#12161e;border:1px solid #3d4658;border-radius:9px;box-shadow:0 10px 40px #000a;color:#e6e8ec;font-size:13px;line-height:1.45;outline:none}
+  .waithead{display:flex;padding:12px 16px;font-weight:600;color:#f0b357} .waithead[data-tone=blue]{color:#bcd9ff} .waitx{margin-left:auto;background:none;border:0;color:#98a2b5;font-size:16px;line-height:1;cursor:pointer}
+  .waitrow{padding:10px 16px;border-top:1px solid #252b38} .waitwhat{padding:0 0 2px;display:flex;gap:10px} .waitbox>.waitwhat{padding:5px 16px} .waitbox>.waitwhat:last-child{padding-bottom:14px}
+  .waitat{margin-left:auto;color:#98a2b5;white-space:nowrap;font-variant-numeric:tabular-nums} .waitwhy{color:#b9c2d3}
+  .waitways{display:flex;gap:8px;margin-top:8px} .waitways button{background:#1c3f6e;color:#dbeaff;border:0;border-radius:6px;padding:5px 12px;cursor:pointer} .waitways button:last-child{background:#2a3040;color:#d5dae5} .waitways button:disabled{opacity:.4;cursor:default}
   #hint{margin-left:auto;color:var(--mut);font-size:11px}
   #hint.bad::before{content:"⚠ "}
   kbd{background:#222631;border:1px solid #333949;border-radius:3px;padding:0 4px}
@@ -306,6 +315,8 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
     srcNames: opts.srcNames,
     defaultComp: opts.defaultComp,
     allowWrite: !!opts.allowWrite,
+    offlineEdits: !!opts.offlineEdits,
+    serverSession: opts.serverSession ?? "",
     warnings: opts.warnings ?? [],
     notices: opts.notices ?? [],
     returnGate: opts.returnGate ?? null,

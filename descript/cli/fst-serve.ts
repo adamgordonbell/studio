@@ -6,10 +6,13 @@
  * Usage:
  *   descript fst [<project>] [--comp <name>] [--port <n>] [--source <wav,wav>] [--labels-dir <dir>]
  *     [--allow-write] [--no-open] [--no-resume] [--no-client-build] [--offline <fixture>] [--state-dir <dir>]
- *     [--no-lint-cache] [--no-return-gate] [--full] [--shadow]
+ *     [--no-lint-cache] [--no-return-gate] [--full] [--shadow] [--offline-edits]
  *
  * `--shadow` makes each edit again as a command on a copy, and logs where that does not come to the same
  * (cli/fst/shadow.ts); it changes nothing that is saved.
+ *
+ * `--offline-edits` (with --allow-write): an edit made while this server cannot be reached is kept in the browser
+ * and sent when it is back (docs/editor-sync.md). Without it such an edit is taken back.
  *
  * `--source` takes one list, separated by commas. With no project it opens the one open last. The port is --port, else $FST_PORT, else 8772.
  *
@@ -25,7 +28,7 @@ const { positional, options } = commandFlags(
   "fst",
   {
     values: ["comp", "port"], reads: ["labels-dir", "offline"], writes: ["state-dir"], readLists: ["source"],
-    booleans: ["allow-write", "no-open", "no-resume", "no-client-build", "no-lint-cache", "shadow", ...GATE_FLAGS],
+    booleans: ["allow-write", "no-open", "no-resume", "no-client-build", "no-lint-cache", "shadow", "offline-edits", ...GATE_FLAGS],
   },
   argv,
 );
@@ -55,6 +58,7 @@ startServer({
   returnGate: !("no-return-gate" in options),
   fullGate: "full" in options,
   shadow: "shadow" in options,
+  offlineEdits: "offline-edits" in options,
 }).catch((err: Error) => {
   console.error(`Fatal: ${err.message}`);
   process.exit(EXIT.error);

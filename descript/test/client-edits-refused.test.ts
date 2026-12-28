@@ -30,7 +30,7 @@ vi.stubGlobal("fetch", (url: string) => {
 });
 const nothing = (): void => {};
 const deps: EditsDeps = {
-  fetchDoc: () => new Promise(nothing), redraw: () => Promise.resolve(), neverLoaded: nothing, block: nothing, renderWarnings: () => { warned++; }, EDIT: true,
+  fetchDoc: () => new Promise(nothing), savedCopy: () => Promise.resolve(null), offlineEdits: false, loadLint: nothing, goTo: nothing, redraw: () => Promise.resolve(), neverLoaded: nothing, block: nothing, renderWarnings: () => { warned++; }, EDIT: true,
   clearSel: nothing, draw: nothing, drawSrc: nothing, segAtBiasAfter: () => 0, ensureVisible: moved,
   dropAudioWindows: () => nothing, renderProbs: nothing, rowChanged: nothing, buildChips: nothing, pvRecheckHint: () => "",
 };

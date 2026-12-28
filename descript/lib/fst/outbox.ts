@@ -14,7 +14,7 @@
  * is how the page asks what became of it.
  */
 import type { Command, Deed } from "./commands/command.js";
-import { shown, type PageSync, type SyncEvent, type Touched } from "./page-sync.js";
+import { shown, whyNotNow, type PageSync, type SyncEvent, type Touched } from "./page-sync.js";
 import type { ApiErrorBody, EditConfirmed, Refusal } from "./routes.js";
 import type { WriteName } from "./write-request.js";
 
@@ -61,13 +61,14 @@ export interface OutboxDeps<D extends object, E> {
   hash: (doc: D) => Promise<string>;
   /** the edit by its tape, when it has one */
   capture: (doc: D, edit: E, made: { page: string; n: number }, before: readonly Command[]) => Command | null;
-  /** `on`: the document it was made on, the first time */
-  keep: { put: (e: Kept<E>, on?: D) => Promise<void>; drop: (ids: string[]) => Promise<void> };
+  keep: { put: (e: Kept<E>) => Promise<void>; drop: (ids: string[]) => Promise<void> };
   /** Rejects with a `PostFailed`. */
   post: (e: Kept<E>, body: Record<string, unknown>) => Promise<EditConfirmed>;
   /** run it later; call what comes back to not */
   later: (ms: number, run: () => void) => () => void;
   now: () => number;
+  /** Does the server answer? Asked when nothing waits to be sent, which would show it. */
+  probe?: () => Promise<boolean>;
   /** something the badge shows is another now */
   changed: () => void;
   /** a number for the sync state, which no other write of the page has */
@@ -117,6 +118,9 @@ export class Outbox<D extends object, E> {
   /** every number of ours the sync state was given */
   private readonly numbers = new Set<number>();
 
+  /** the documents the kept edits were made on and left, by hash */
+  private readonly docs = new Map<string, D>();
+
   constructor(private readonly o: OutboxDeps<D, E>) {}
 
   // ── what others may read ──
@@ -138,6 +142,14 @@ export class Outbox<D extends object, E> {
     const out = new Set([id]);
     for (const k of this.kept) if (k.needs.some((n) => out.has(n))) out.add(k.id);
     return this.kept.filter((k) => k.id !== id && out.has(k.id));
+  }
+  /** A document one of the kept edits was made on, or left. */
+  docOf(hash: string): D | undefined {
+    const { page } = this, held = "base" in page ? page.base : null;
+    return held?.hash === hash ? held.doc : this.docs.get(hash);
+  }
+  private get page(): PageSync<D> {
+    return this.o.page();
   }
   /** Every edit so far is hashed and stored. */
   async stored(): Promise<void> {
@@ -178,16 +190,17 @@ export class Outbox<D extends object, E> {
     const { kept } = l;
     await new Promise<void>((go) => void this.o.later(0, go)); // it is painted first
     [kept.base, kept.left] = await Promise.all([this.o.hash(on), this.o.hash(doc)]);
+    this.docs.set(kept.base, on).set(kept.left, doc);
     if (kept.undoes === undefined) {
       const before = this.list.flatMap((x): Command[] => (x !== l && x.kept.order < kept.order && x.kept.does && !x.kept.held && x.kept.project === kept.project ? [{ id: x.kept.id, page: x.kept.page, n: x.kept.n, needs: x.kept.needs, does: x.kept.does }] : []));
       const c = this.o.capture(on, kept.edit, kept, before);
       if (c) { kept.does = c.does; kept.needs = c.needs; }
     }
-    if (this.list.includes(l)) await this.store(l, on);
+    if (this.list.includes(l)) await this.store(l);
   }
-  private async store(l: Live<E>, on?: D): Promise<void> {
+  private async store(l: Live<E>): Promise<void> {
     try {
-      await this.o.keep.put(l.kept, on);
+      await this.o.keep.put(l.kept);
     } catch {
       this.unstored = true;
       this.o.changed();
@@ -212,6 +225,8 @@ export class Outbox<D extends object, E> {
 
   private remove(ids: string[]): void {
     this.list = this.list.filter((l) => !ids.includes(l.kept.id));
+    const named = new Set(this.list.flatMap((l) => [l.kept.base, l.kept.left]));
+    for (const h of this.docs.keys()) if (!named.has(h)) this.docs.delete(h);
     const after = this.tail; // one that is still being stored is dropped after that
     void after.then(() => this.o.keep.drop(ids)).catch(() => {});
     this.o.changed();
@@ -296,14 +311,14 @@ export class Outbox<D extends object, E> {
    *  state go there, in order. One made on this document is shown; any other the server has to place. */
   replay(): void {
     const page = this.o.page();
-    if (!this.loaded || page.at !== "level" || page.asks.length > 0) return;
+    if (!this.loaded || (page.at !== "level" && page.at !== "behind") || !page.base || page.asks.length > 0 || whyNotNow(page, true) !== null) return;
     if (this.list.some((l) => l.laid === null && l.kept.left === "")) { // made a moment ago, and not hashed yet
       void this.tail.then(() => this.replay());
       return;
     }
     const all = this.list.filter((l) => l.laid === null && l.made === null && !l.kept.held && l.kept.project === page.project);
     if (all.length === 0) return;
-    const docs = new Map<string, D>([[page.base.hash, page.base.doc]]);
+    this.docs.set(page.base.hash, page.base.doc);
     const inIt = all.map((l) => l.kept.left).lastIndexOf(page.base.hash);
     let at: { doc: D; hash: string } | null = page.base;
     for (const [i, l] of all.entries()) {
@@ -311,11 +326,11 @@ export class Outbox<D extends object, E> {
       let doc: D | null = null;
       if (i > inIt && at?.hash === kept.base) {
         try {
-          doc = this.o.make(at.doc, kept.edit, (h) => docs.get(h));
+          doc = this.o.make(at.doc, kept.edit, (h) => this.docs.get(h));
         } catch { /* made by an older page, perhaps: the server places it */ }
       }
       if (i > inIt) at = doc && { doc, hash: kept.left };
-      if (doc) docs.set(kept.left, doc);
+      if (doc) this.docs.set(kept.left, doc);
       const now = shown(this.o.page());
       if (!now) return;
       l.laid = this.o.newId();
@@ -377,6 +392,11 @@ export class Outbox<D extends object, E> {
     this.startOver();
   }
 
+  /** The server answered something else. */
+  alive(): void {
+    if (this.line.why === NO_ANSWER) this.up();
+  }
+
   private up(): void {
     const was = this.line.up;
     this.line = { up: true, why: null };
@@ -410,6 +430,7 @@ export class Outbox<D extends object, E> {
     if (page.at === "behind" && page.fetch === "failed") this.o.dispatch({ ev: "refetch" });
     else if (page.at === "ahead") this.o.dispatch({ ev: "resend" });
     else this.replay();
+    if (this.line.why === NO_ANSWER && this.page.at !== "ahead") void this.o.probe?.().then((ok) => (ok ? this.alive() : this.cut()));
   }
   /** `settled` can be missed: an edit made long ago is asked after. */
   private askLater(): void {

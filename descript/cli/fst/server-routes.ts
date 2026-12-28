@@ -37,6 +37,7 @@ export interface ServerDeps {
   remember: ((projectId: string, comp: string) => void) | null;
   rememberedComp: (projectId: string) => string | undefined;
   allowWrite: boolean;
+  offlineEdits: boolean;
   /** this process: a page that sees another one after a reconnect loads itself again */
   self: { session: string; engineVersion: string; bootedAt: number; port: () => number };
 }
@@ -67,6 +68,8 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
           srcNames: s.srcNames,
           defaultComp: shown.name,
           allowWrite: o.allowWrite,
+          offlineEdits: o.offlineEdits,
+          serverSession: self.session,
           warnings: s.warnings,
           notices: bannerNotices(o.labels, s, shown),
           returnGate: shown.view.gate.block,

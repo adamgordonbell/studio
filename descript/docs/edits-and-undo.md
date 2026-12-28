@@ -172,8 +172,9 @@ Refused, with the reason:
 ## Edits as commands, and their shadow
 
 An edit as asked for names a clip or a time, which holds for one version of the document. A **command**
-(`lib/fst/commands/`) names the recorded audio instead, so it can be made on a newer version. Nothing is
-saved by way of commands yet. `descript fst --shadow` tries them on real work: once an edit is made,
+(`lib/fst/commands/`) names the recorded audio instead, so it can be made on a newer version. One is
+saved by way of its command only when it was made with no connection and the project has changed since
+([editor-sync.md](editor-sync.md)). `descript fst --shadow` tries them on real work: once an edit is made,
 answered and recorded, a worker thread makes it again as a command on a copy and compares what is heard and
 said (`cli/fst/shadow.ts`). Each edit leaves a line in `.fst-shadow/<project>.jsonl`:
 

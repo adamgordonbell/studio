@@ -4,5 +4,5 @@ import { expect, it } from "vitest";
 import { buildClientBundle, ENTRIES, type BundleName } from "../scripts/build-client.js";
 
 it.each(Object.keys(ENTRIES) as BundleName[])("%s", async (name) => {
-  expect((await buildClientBundle(name)).js.length).toBeGreaterThan(1000);
+  expect((await buildClientBundle(name)).js.length).toBeGreaterThan(500);
 });

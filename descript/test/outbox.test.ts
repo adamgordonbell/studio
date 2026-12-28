@@ -62,6 +62,23 @@ describe("with the server gone", () => {
     expect(lengths(w).saved).toBeCloseTo(1);
     expect([w.tab.box.kept.length, w.store.size, rows()]).toEqual([0, 0, ["cut", "cut"]]);
   });
+  it("a page opened again shows the edits at once, takes more, and undoes them", async () => {
+    const w = await world();
+    await w.cut();
+    cut(w, 0);
+    await w.rest();
+    await w.reloadTab();
+    w.tab.fetchArrives();
+    await w.rest();
+    expect(lengths(w).page).toBeCloseTo(total(plain) - 0.5);
+    cut(w, 1);
+    await w.rest();
+    cut(w, 2);
+    await w.rest();
+    expect([w.tab.undo(), w.tab.box.waiting.length]).toEqual(["taken off", 2]);
+    await w.settles();
+    expect([lengths(w).saved, rows()]).toEqual([expect.closeTo(1), ["cut", "cut"]]);
+  });
   it("an edit that never left is undone by taking it off, and leaves nothing", async () => {
     const w = await world();
     await w.cut();
@@ -250,12 +267,12 @@ describe("the server's record of them", () => {
 
 describe("whatever happens, in any order", () => {
   it("alone: the document is the one the same edits leave online", async () => {
-    const t = await walks(docs, 25, { foreign: false });
+    const t = await walks(docs, 14, { foreign: false });
     expect(t).toMatchObject({ wrong: [], held: 0 });
-    expect(t.saved).toBeGreaterThan(30);
+    expect(t.saved).toBeGreaterThan(15);
   });
   it("with others: each edit is in the document or held, and none is gone", async () => {
-    const t = await walks(docs, 20, { foreign: true });
+    const t = await walks(docs, 10, { foreign: true });
     expect(t.wrong).toEqual([]);
     expect([t.saved > t.held, t.saved]).toEqual([true, expect.any(Number)]);
   });

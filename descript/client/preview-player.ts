@@ -41,10 +41,13 @@ export class PreviewPlayer {
     this.ctx = ctx;
   }
 
-  /** Schedule + start every node. buffers: bufferKey → decoded AudioBuffer. */
-  play(schedule: PreviewSchedule, buffers: Map<string, AudioBuffer>, when = 0): void {
+  /** Schedule + start every node. buffers: bufferKey → decoded AudioBuffer. Gives the context time its first
+   *  sample sounds at: read afterwards, the clock can have gone on. */
+  play(schedule: PreviewSchedule, buffers: Map<string, AudioBuffer>, when = 0): number {
     this.stop();
-    this.add(schedule, buffers, this.ctx.currentTime + Math.max(0, when) + PLAY_LEAD_IN); // small lead-in
+    const base = this.ctx.currentTime + Math.max(0, when) + PLAY_LEAD_IN; // small lead-in
+    this.add(schedule, buffers, base);
+    return base;
   }
 
   /** Put `schedule` behind what is playing, its first sample at context time `at`. What is playing is left to

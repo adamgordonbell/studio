@@ -300,8 +300,8 @@ export function createTransport(deps: TransportDeps): TransportWidget {
           rp.active = { startHeadC: c, startCtx: end, dur: schedule.duration, behind: true };
         } else {
           if (end !== null) stutter("late", (now - end) * 1000);
-          mixer.player.play(schedule, bufs);
-          rp.active = { startHeadC: c, startCtx: mixer.ctx.currentTime + PLAY_LEAD_IN, dur: schedule.duration, behind: false };
+          const startCtx = mixer.player.play(schedule, bufs);
+          rp.active = { startHeadC: c, startCtx, dur: schedule.duration, behind: false };
         }
         rp.lastPath = "client";
         SY.audioStale = false; // the schedule just derived from the current head

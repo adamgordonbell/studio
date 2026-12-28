@@ -19,7 +19,7 @@
  * REFUSED with a message rather than approximated — see `unsupported()` callers.
  */
 
-import type { DescriptDocument, Composition, MediaRef, SequenceScene, Tau } from "./types.js";
+import type { AudioSegment, DescriptDocument, Composition, Effect, MediaRef, SequenceScene, Tau } from "./types.js";
 import { isTimedTau } from "./types.js";
 import { isSpedSegment, renderedDuration } from "./coordinate-clock.js";
 
@@ -101,11 +101,25 @@ function unsupported(what: string): never {
 type SequenceRef = MediaRef & { audio: { trackSceneIds: string[] } };
 const isSequenceRef = (m: MediaRef | undefined): m is SequenceRef => Array.isArray(m?.audio?.trackSceneIds);
 
+/** What a clip effect multiplies the clip's gain by, where that is one number for the whole clip: a
+ *  volume with a single keyframe (the app holds it on both sides), or an effect that is off. Any
+ *  other effect is undefined, and is refused. */
+function constantVolume(e: Effect): number | undefined {
+  if (e.isDisabled) return 1;
+  if (e.type !== "volume" || e.keyframes.length !== 1) return undefined;
+  const { value } = e.keyframes[0] as { value: unknown };
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** The clip's own gain, with its constant volume in it. `checkTau` has refused every other effect. */
+const clipGain = (a: AudioSegment): number =>
+  (a.effects ?? []).reduce((g, e) => g * (constantVolume(e) ?? 1), a.gain ?? 1);
+
 function checkTau(t: Tau, where: string): void {
   const a = t.audioSegment;
   if (!a) return;
   if (isSpedSegment(a)) unsupported(`speed-changed clip in ${where} (tau ${t.id}, speed ${a.speed}) — the app time-stretches with its Kali WSOLA`);
-  if (a.effects && a.effects.length > 0) unsupported(`clip effects in ${where} (tau ${t.id})`);
+  if (a.effects?.some((e) => constantVolume(e) === undefined)) unsupported(`clip effects in ${where} (tau ${t.id})`);
   if (t.ignoreAlignment) unsupported(`ignoreAlignment tau in ${where} (tau ${t.id}) — the app merges these`);
   if ((a as unknown as Record<string, unknown>).enableRoomtone) unsupported(`room tone in ${where}`);
 }
@@ -125,7 +139,7 @@ function sceneSegments(scene: SequenceScene, refs: Map<string, MediaRef>): Seg[]
       const fades = (a.audioFades ?? {}) as { fadeInDuration?: number; fadeOutDuration?: number };
       segs.push({
         type: "Clip", id: t.id, offset: 0, duration: u, ref,
-        moff: a.offset, mdur: u * (a.speed ?? 1), gain: a.gain ?? 1, speed: a.speed ?? 1,
+        moff: a.offset, mdur: u * (a.speed ?? 1), gain: clipGain(a), speed: a.speed ?? 1,
         fin: fades.fadeInDuration, fout: fades.fadeOutDuration,
       });
     } else {
@@ -287,13 +301,13 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
       const ref = a.mediaRefId ? refs.get(a.mediaRefId) : undefined;
       if (track && ref && ref.id === track.seqRefId) {
         // 34065.js `de`: a = muted / soloed-out track → 0, else the tau's gain
-        const g = track.scene.isMuted || (track.soloGate && !track.scene.isSoloed) ? 0 : muted ? 0 : (a.gain ?? 1);
+        const g = track.scene.isMuted || (track.soloGate && !track.scene.isSoloed) ? 0 : muted ? 0 : clipGain(a);
         segs.push(...sliceTrack(track.segs, a.offset, u * (a.speed ?? 1), g));
       } else if (!track && ref && ref.audio && !isSequenceRef(ref)) {
         // loose media straight on the composition
         segs.push({
           type: "Clip", id: t.id, offset: 0, duration: u, ref,
-          moff: a.offset, mdur: u * (a.speed ?? 1), gain: muted ? 0 : (a.gain ?? 1), speed: a.speed ?? 1,
+          moff: a.offset, mdur: u * (a.speed ?? 1), gain: muted ? 0 : clipGain(a), speed: a.speed ?? 1,
         });
       } else {
         segs.push({ type: "Gap", id: t.id, offset: 0, duration: u });

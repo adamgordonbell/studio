@@ -34,7 +34,8 @@ import {
   type MediaSource,
 } from "../lib/audio/mixdown-render.js";
 import { OriginalMedia, prepareOriginal, readWavFrames, readWavLayout } from "../lib/audio/mixdown-media.js";
-import type { MixClip, MixTimeline } from "../lib/mixdown.js";
+import { buildMixTimeline, UnsupportedMix, type MixClip, type MixTimeline } from "../lib/mixdown.js";
+import type { Composition, DescriptDocument, Effect } from "../lib/types.js";
 
 const DIR = path.join(import.meta.dirname, "fixtures", "wav-export");
 
@@ -316,5 +317,35 @@ describe("original media", () => {
     const lo = Math.round(0.995 * SR);
     const hi = Math.round(1.005 * SR);
     for (let n = lo - 10; n < hi + 10; n++) expect(Math.abs(out[n] - 16384)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("a volume set on one clip", () => {
+  /** One recording, played by one clip of the composition with `effects` on it. */
+  const gainOf = (effects: Effect[], gain?: number) => {
+    const taus = [{ id: "a", text: { string: "one" }, audioSegment: { mediaRefId: "R", offset: 4, duration: 2, gain, speed: 1, effects } }];
+    const comp = { id: "c", name: "comp", timeline: { superTau: { taus } } } as unknown as Composition;
+    const doc = {
+      documentVersion: 1, projectId: "t", transcripts: [], sequenceScenes: [], compositions: [comp],
+      mediaLibrary: { mediaRefs: [{ id: "R", assetGuid: "G", audio: {} }] },
+    } as unknown as DescriptDocument;
+    return buildMixTimeline(doc, comp).tracks.flatMap((t) => t.clips.map((c) => c.gain));
+  };
+  const volume = (values: number[], isDisabled = false) =>
+    ({ id: "v", type: "volume", isDisabled, keyframes: values.map((value, i) => ({ offset: 4 + i, value })) }) as unknown as Effect;
+
+  it("with one keyframe is the level of the whole clip, times the clip's own gain", () => {
+    expect(gainOf([volume([2.5])])).toEqual([2.5]);
+    expect(gainOf([volume([2.5])], 0.5)).toEqual([1.25]);
+    expect(gainOf([])).toEqual([1]);
+  });
+
+  it("switched off changes nothing", () => {
+    expect(gainOf([volume([2.5], true)])).toEqual([1]);
+  });
+
+  it("that moves, or any other effect, is still refused", () => {
+    expect(() => gainOf([volume([1, 2])])).toThrow(UnsupportedMix);
+    expect(() => gainOf([{ ...volume([1]), type: "compressor" }])).toThrow(/clip effects/);
   });
 });

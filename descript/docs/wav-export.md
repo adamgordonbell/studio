@@ -146,7 +146,8 @@ not imitated. In those 7 stretches our default render is one frame later than th
 which is the intended position (see Verification).
 ## Not ported (refused, with a message)
 
-Speed changes (the app time-stretches), clip/track/composition effects (Studio Sound, EQ, …),
+Speed changes (the app time-stretches), clip/track/composition effects (Studio Sound, EQ, a volume
+curve, …; a volume that is one level for the whole clip is applied, as gain),
 pins/layers, ducking, room tone, explicit `audioFades`, blocked taus, `ignoreAlignment` taus,
 soloed composition, composition or script gain ≠ 1. Track-scene gain and clip gain are ported
 from the code but the fixture only has gain 1. Normalize-on and output rates other than 48 kHz are not ported. (A non-48 kHz *original* is resampled, see Sources.)

@@ -8,6 +8,7 @@ import { pieceOf } from "../lib/clip-piece.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
+import { undoRows } from "../lib/fst/undo-rows.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { rowsForWrite } from "../lib/fst/write-record.js";
 import { asTrackRefId, trackById } from "../lib/id-types.js";
@@ -215,4 +216,18 @@ describe("the places a wide sweep of seeds found", () => {
   it("a card on a clip with no words left has one place in it", () => history(on("struck"), "struck 5351", 4));
   it("a card on a word the track's clip starts inside", () => history(halvesOf("cards"), "cards 6176", 4));
   it("a silence and the clip beside it that have each other's ids get their own back", () => void one(settled(uneven(on("plain"))), "redact a batch", 36, "command"));
+});
+
+// A pause that was all of a clip is a silence and a sliver both, and its cut clears both rows. A piece's id comes from the clip it
+// was cut from: where that clip is cut again by the same write, its new piece has the id of the one that went, which came back twice.
+it("a clip taken out whole that cleared two findings comes back once", () => {
+  const begun = on("plain"), comp = must(begun.compositions[0].composition.name, "a name"), first = clips(begun)[0], a = must(first.audioSegment, "audio");
+  const cuts = (...pieces: [number, number][]): Edit[] => [{ type: "replaceTau", tauId: first.id, newTaus: pieces.map(([at, long]) => pieceOf(a, asRef(a.offset + at), long, first)) }];
+  const start = settled(applyEdits(begun, cuts([0, 3], [3.85, 0.3]))), pause = clips(start)[1];
+  const whole: Edit[] = [{ type: "replaceTau", tauId: pause.id, newTaus: [] }], split = cuts([0, 0.9], [1.1, 1.9]);
+  const row = (edits: Edit[]) => manualEntriesForEdits(start, edits, { op: "trim-silence", comp }), log: ActionEntry[] = [...row(whole), ...row(split), ...row(whole)];
+  const after = applyEdits(start, [...whole, ...split]); // the last clip first, as a trim plans them
+  expect(clips(after)[1].id).toBe(pause.id);
+  const { project } = undoRows(after, log, { live: new Set(log.map((r) => r.id)), log });
+  expect(clips(project).map((t) => t.audioSegment?.duration)).toEqual(clips(start).map((t) => t.audioSegment?.duration));
 });

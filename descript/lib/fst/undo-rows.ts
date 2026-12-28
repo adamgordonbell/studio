@@ -65,6 +65,8 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
   let from = start, batch = begin(start);
   /** the silences the batch has undone, whose clips are still in pieces */
   let undone: AppliedLane[] = [];
+  /** the cuts given back: two findings that one cut cleared have a row each, and a clip taken out whole would come back twice */
+  const given = new Set<string>();
   /** The project with the batch done: joined first, so the rebuild sees the tracks as they were laid out. */
   const joined = () => batch.run(undone.length > 0 ? joinsOf(batch.sketch, undone, join) : []);
   /** … and the next one begun on it. Shared: a run is hundreds of rows, and a clone each was most of the undo. */
@@ -83,6 +85,11 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
     const own = opts.refuse?.(row);
     if (own) {
       refused.push({ row, why: own });
+      continue;
+    }
+    const cuts = (row.applied ?? []).flatMap((l) => (l.kind === "cut" && l.clip ? [`${l.comp ?? ""} ${l.clip.id} ${JSON.stringify(l.bands)}`] : []));
+    if (cuts.length > 0 && cuts.length === row.applied?.length && cuts.every((c) => given.has(c))) {
+      refused.push({ row, why: "another row of this undo gave it back" });
       continue;
     }
     // a row that holds its clips as they were compares them with those there, and a sketch's have not their words yet
@@ -113,6 +120,7 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
       refused.push({ row, why: `could not be applied: ${(e as Error).message}` });
       continue;
     }
+    for (const c of cuts) given.add(c);
     // the reverting row, shaped as FST writes it, so History shows the pair and can redo it
     done.push({ row, entry: reversingRow(row, { pre, edits: plan.edits, after: batch.sketch }, { at, comp: row.comp, sequence: start.scope?.sequenceRefIds }) });
   }

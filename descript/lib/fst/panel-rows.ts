@@ -24,8 +24,9 @@ import { tightSeamInComp } from "../tight-seam-in-comp.js";
 import { turnDirection } from "../turn-direction.js";
 import type { ResolvedComposition, ResolvedProject } from "../types.js";
 import type { LabelsByRef } from "../label-lift.js";
+import { groupBy } from "../maps.js";
 import { deriveViewSegments } from "./derive-segments.js";
-import { durableSpans, probeOfRow, recordedSeqSpan, sameFinding, stamped, type FindingId } from "./finding-id.js";
+import { durableSpans, probeOfRow, recordedSeqSpan, sameFinding, stamped, type FindingId, type FindingProbe } from "./finding-id.js";
 import { sequenceOfFinding } from "./finding-stamp.js";
 import type { IgnoreEntry } from "./ignores.js";
 import { isAnswered, isPointMark, rowQuestion, type MarkSet, type PointMark, type readFeedback } from "./marks.js";
@@ -93,6 +94,12 @@ function recordedOn(clocks: Clocks<CompT>, sm: SeqMappers): (f: FindingId) => St
     return was && start !== null ? { start, end: later(start, toComp(was[1]) ?? start) } : null;
   };
 }
+
+const pushTo = <K, V>(by: Map<K, V[]>, key: K, v: V): void => {
+  const had = by.get(key);
+  if (had) had.push(v);
+  else by.set(key, [v]);
+};
 
 /** The Problems panel: every finding of this composition (or of the whole document), each at the
  *  composition time it plays at where it has one; the log's resolved findings; the questions. */
@@ -246,10 +253,15 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
   // Mark findings the editor dismissed (persisted per project in .fst-ignores/).
   // Marked, not dropped — the panel hides them behind an "ignored" chip so they
   // stay reviewable/un-ignorable in the UI.
+  // Only findings of one rule can be the same (sameFinding), so each list is searched by rule: the log and the
+  // dismissals run to thousands, and every one against every row took most of a minute.
   let ignoredCount = 0;
+  const ignoresOf = groupBy(ignores, (e) => currentRule(e.rule));
+  const openOf = new Map<RuleName, FindingProbe[]>();
   for (const r of rows) {
     const probe = probeOf(r);
-    const hit = probe ? ignores.find((e) => sameFinding(e, probe)) : undefined;
+    if (probe) pushTo(openOf, currentRule(probe.rule), probe);
+    const hit = probe ? ignoresOf.get(currentRule(probe.rule))?.find((e) => sameFinding(e, probe)) : undefined;
     setIgnored(r, !!hit, hit?.at); // when the dismissal was recorded — the "by time" sort key (slice 1)
     if (hit) ignoredCount++;
   }
@@ -266,21 +278,19 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // addResolved, which also deleted revert rows and 38 of 40 fixture runs' rows (see
     // the append-only note in lib/fst/resolved.ts). The loop runs newest-first, so the
     // newest row wins — the same row "latest op/date wins" used to keep.
-    const shown: FindingId[] = [];
+    const shown = new Map<RuleName, FindingProbe[]>();
     const verdict = revertVerdicts(log, revertPlan);
     for (const e of [...log].reverse()) {
       if (!isResolvedEntry(e)) continue; // manual action rows are History's (slice 2), not the resolved chip's
       if (!e.id) continue; // pre-slice-0 entries: going-forward only (owner call, 2026-07-18)
       if (e.comp && e.comp !== compName) continue; // comp-tagged rows stay in their comp
-      if (rows.some((r) => {
-        const probe = r.resolved ? null : probeOf(r);
-        return probe !== null && sameFinding(e, probe);
-      })) continue;
-      if (shown.some((k) => sameFinding(k, e))) continue; // an older resolve of the same finding — the newest one is already drawn
-      shown.push(e);
+      const rule = currentRule(e.rule);
+      if (openOf.get(rule)?.some((probe) => sameFinding(e, probe))) continue;
+      if (shown.get(rule)?.some((k) => sameFinding(k, e))) continue; // an older resolve of the same finding — the newest one is already drawn
+      pushTo(shown, rule, e);
       const on = whereNow(e);
       rows.push({
-        rule: currentRule(e.rule),
+        rule,
         category: storedCategory(e),
         severity: "warn",
         message: resolvedText(e, on?.start ?? null),

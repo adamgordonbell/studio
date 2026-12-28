@@ -33,6 +33,9 @@ class Answer extends Error {
   }
 }
 
+/** An editor server on this machine is asked as it is: it is no part of Descript. */
+const onThisMachine = globalThis.fetch;
+
 export class MemoryDescript {
   private readonly projects = new Map<string, Project>();
 
@@ -64,6 +67,7 @@ export class MemoryDescript {
   fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = input instanceof Request ? input.url : String(input), method = init?.method ?? "GET";
     if (url.startsWith(SOUND)) return Promise.resolve(new Response(this.sound(url.slice(SOUND.length)), { headers: { "content-type": "audio/wav" } }));
+    if (url.startsWith("http://127.0.0.1:")) return onThisMachine(input, init);
     if (!url.startsWith(API)) return Promise.reject(new Error(`no network in this test: ${method} ${url}`));
     const at = url.slice(API.length);
     try {

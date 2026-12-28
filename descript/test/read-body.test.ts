@@ -27,6 +27,7 @@ const GOOD: Record<EditBodyPath, [body: Record<string, unknown>, request: object
   "/edit/spread": [{ first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 }, { kind: "spread", spread: { first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 } }],
   "/edit/delete-range": [{ kind: "comp", comp: "c", t0: 0, t1: 3 }, { kind: "delete-range", range: { comp: "c", t0: 0, t1: 3 } }],
   "/edit/revert": [{ id: "row" }, { kind: "revert", id: "row" }],
+  "/edit/comp": [{ comp: "c", edits: [{ op: "remove", clip: "aaaaaaaa" }, { op: "trim", clip: "aaaaaaaa", edge: "end", to: "0:01.50" }], byIndex: true }, { kind: "edit-comp", comp: "c", byIndex: true, specs: [{ op: "remove", clip: ["aaaaaaaa"] }, { op: "trim", clip: "aaaaaaaa", edge: "end", to: 1.5 }] }],
   "/edit/repair": [{ comp: "c" }, { kind: "repair" }],
   "/edit/resolve-slivers": [{ comp: "c" }, { kind: "resolve-slivers", comp: "c" }],
   "/edit/trim-silence": [{ comp: "c", scope: "span", s0: 1, s1: 2, raw: { adam: [1, 2], don: "x" } }, { kind: "trim-silence", comp: "c", gaps: { scope: "span", s0: 1, s1: 2, raw: { adam: [1, 2] } } }],

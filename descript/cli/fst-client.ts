@@ -14,7 +14,7 @@ import type { Lbl, Level } from "../lib/edit-points.js";
 import type { ApiErrorBody, EditPath, EditStateResponse, HeadRef, LastWrite, ProjectNamed, StatusResponse } from "../lib/fst/routes.js";
 import { DEFAULT_FST_PORT } from "../lib/fst/port.js";
 import { commandLine, type Rest } from "../lib/command-line.js";
-import { needsProject, type EditorCommand } from "../lib/command-table.js";
+import { needsProject, type CommandName, type EditorCommand } from "../lib/command-table.js";
 import { missingFlags, otherProject, sayProject } from "../lib/editor-project.js";
 import { isEditPath } from "../lib/fst/read-body.js";
 import { newActionId } from "../lib/fst/resolved.js";
@@ -79,6 +79,8 @@ export async function post<T>(path: string, body: object): Promise<T> {
   refuseOther(r.status, text);
   // the server's no: it wrote nothing, and would say so again
   if (r.status >= 400 && r.status < 500) throw new Refused(saidNo(text)?.error ?? `${path}: ${r.status} ${text.slice(0, 400)}`);
+  const { error } = saidNo(text) ?? {};
+  if (r.status === 503 && error !== undefined) throw new Error(`nothing was done: the editor server takes no edits now (${error})`);
   if (!r.ok) throw new Error(`${path}: ${r.status} ${text.slice(0, 400)}`);
   begun ||= path !== "/goto";
   return (text ? JSON.parse(text) : {}) as T;
@@ -120,7 +122,7 @@ function isMine(id: string | undefined): void {
   if (id && id !== mine().id) throw other(mine(), { id });
 }
 /** The command as typed, less the words that say its project otherwise than by `--project`. */
-let typed: { name: EditorCommand; argv: readonly string[] } | undefined;
+let typed: { name: CommandName; argv: readonly string[] } | undefined;
 const typedNow = () => {
   if (!typed) throw new Error("the editor was asked before `onProject`");
   return typed;
@@ -143,11 +145,7 @@ export type Standing = Pick<StatusResponse, "projectId"> & Partial<StatusRespons
  *    comp   it works in one composition, so `--comp` is needed
  *    wait   for a server that does not answer (it may be restarting) */
 export async function onProject(name: EditorCommand, options: { project?: string; comp?: string }, o: { doing?: string; comp: boolean; argv?: readonly string[]; wait?: boolean }): Promise<Standing> {
-  typed = { name, argv: o.argv ?? runningCommand()?.argv ?? [] };
-  project = undefined;
-  begun = false;
-  run = newActionId();
-  forgetClips();
+  begin(name, o.argv);
   const id = options.project === undefined ? undefined : (parseProjectId(options.project) ?? options.project);
   const required = needsProject(name, o.doing);
   const missing = { project: required && id === undefined, comp: o.comp && !options.comp };
@@ -159,10 +157,23 @@ export async function onProject(name: EditorCommand, options: { project?: string
   }
   const loaded = now && { id: now.projectId, name: now.project, compositions: now.compositions };
   if (id !== undefined && loaded && loaded.id !== id) throw other({ id }, loaded);
-  if (!now || !loaded || missing.project || missing.comp) throw new FlagError(missingFlags(typed, missing, loaded));
+  if (!now || !loaded || missing.project || missing.comp) throw new FlagError(missingFlags(typedNow(), missing, loaded));
   project = { id: loaded.id, name: loaded.name };
   if (!required) (asJson() ? console.error : console.log)(`project ${sayProject(project)}`);
   return now;
+}
+
+function begin(name: CommandName, argv: readonly string[] = runningCommand()?.argv ?? []): void {
+  typed = { name, argv };
+  project = undefined;
+  begun = false;
+  run = newActionId();
+  forgetClips();
+}
+/** The same for a command that was given its project and found it open in the editor (cli/editor-or-direct.ts). */
+export function onOpenProject(name: CommandName, now: Standing): void {
+  begin(name);
+  project = { id: now.projectId, name: now.project };
 }
 
 /** The head the next write is to be made on, and no other (`--if-head`): each write moves it to its own. */

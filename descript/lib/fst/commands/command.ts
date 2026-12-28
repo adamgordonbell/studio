@@ -73,6 +73,7 @@ export const COMMAND_OF = {
   spread: { why: "how much silence goes in where is worked out from the labels when it is made" },
   "resolve-slivers": { why: "which slivers it takes is worked out when it is made" },
   "trim-silence": { why: "which gaps it shortens is worked out from the sound when it is made" },
+  "edit-comp": { why: "it names clips only by id, and is many edits that must all be made or none" },
   repair: { why: "it mends what one document has wrong" },
 } as const satisfies Record<WriteName, Deed["kind"] | { why: string }>;
 

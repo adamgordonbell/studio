@@ -76,6 +76,8 @@ export interface LiveEdit {
   /** why no undo is named, and the way back where `descript revert` is not it */
   noUndo?: string;
   wayBack?: string;
+  /** said by a command that goes through the editor when that has the project open */
+  way?: "direct";
   /** the episode whose files follow the save, and the compositions whose drafts said what they play */
   follow?: { dataToml: string; inStep: string[] };
 }
@@ -167,7 +169,7 @@ export async function saveLiveEdit(e: LiveEdit): Promise<boolean> {
   return true;
 }
 
-type Saved = Pick<LiveEdit, "projectId" | "project" | "history" | "wholeOnly" | "inPlace" | "notDone" | "noUndo" | "wayBack" | "follow">;
+type Saved = Pick<LiveEdit, "projectId" | "project" | "history" | "wholeOnly" | "inPlace" | "notDone" | "noUndo" | "wayBack" | "way" | "follow">;
 
 /** What the edits from `from` to the edited project did, and those edits. */
 function didInSteps(e: Pick<LiveEdit, "project" | "inPlace">, from: DescriptDocument): { did: Did; steps: AppliedWrite[] } {
@@ -193,7 +195,7 @@ export function afterSave(e: Saved, before: ReturnType<ProjectStore["loaded"]>, 
     const noUndo = e.noUndo ?? (lost ? `its History rows were not recorded (${lost})` : half ? `not in History (${half})` : runs.length ? noWayBack(kept) : undefined);
     const wayBack = e.wayBack ?? (e.noUndo ? undefined : "the pre-save backup named above has the project as it was");
     sayReceipt(receiptOf({
-      project: { id: projectId, name: before.name }, head: { before: before.headRef, after: saved.headRef }, saved: true,
+      project: { id: projectId, name: before.name }, head: { before: before.headRef, after: saved.headRef }, saved: true, ...(e.way ? { way: e.way } : {}),
       runs, did, left: [...new Set(left)], noUndo, wayBack, notDone: e.notDone, then: carrySteps(did.heard, episodeOf(projectId), carried),
     }));
   } catch (err) {

@@ -163,3 +163,29 @@ a deleted range ~0.3 s and ~0.26 s; the next write waits for all of it. The row 
 it names the findings that went away, which is what Done lists and what ↩ on a row reverses, and only the
 findings of this very head can say. On the page the wait does not show: edits made during it are on screen at
 once, and an undo sent before the row is there waits for it in the line.
+
+## A command beside an open page
+
+`edge`, `mute`, `cut`, `spread`, `problems resolve` and `revert --open` post to the server, so the page follows
+them like any other write. A command that saves to Descript itself moves the project behind the server, and every
+page of it goes to `forked`.
+
+`edit-comp --apply` does either. It asks `/status` first (`cli/editor-or-direct.ts`):
+
+| What answers | It |
+|---|---|
+| a server with this project open | posts its whole list to `/edit/comp` |
+| a server with another project, or nothing on the port | saves to Descript itself |
+| nothing, and the last server had this project open | waits 30 s for it to come back, then saves itself |
+| a server that is slow, ill, starting again for more than 30 s, trying to load this project, or started without `--allow-write` | stops, with the reason |
+
+A refusal after that stops it too; it never saves behind a server that is there. It asks again just before a save of
+its own, since a page can have opened the project meanwhile. The receipt says which way it went (`way`).
+
+The list is one write: planned on the head with the command's own planner, applied, relinted once, saved once, and
+recorded as one run with the rows the command would have written. Nothing is mended with it, so that both ways
+leave the same document (`test/edit-comp-way-exact.test.ts`); what the save gate refuses is refused here as well.
+Twenty cuts on the fixture's whole episode (2026-12-28) take 2.0–2.4 s to apply and ~0.65 s of relint and record.
+The server answers nothing else while it applies them.
+
+`tidy --apply` still saves to Descript itself: use it with the project closed in the editor.

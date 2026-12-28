@@ -70,7 +70,7 @@ function setup(o: { findings?: Partial<Findings>; doc?: typeof start } = {}) {
   const session = newSession("p", o.doc);
   const p = new WritePipeline(opened(session), {
     saver,
-    findings: { found: async () => ({ issues: [], notRun: [] }), cached: () => null, mix: async () => new Map() as never, tiles: async () => ({}), ...o.findings },
+    findings: { found: async () => ({ issues: [], notRun: [] }), cached: () => null, mix: async () => new Map() as never, tracks: async () => [], tiles: async () => ({}), ...o.findings },
     labelsFor: () => () => null,
     tell: (event, data) => void told.push({ event, data: data as Record<string, unknown> }),
     watched: () => true,

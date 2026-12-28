@@ -32,7 +32,7 @@ import { place } from "../../lib/fst/commands/place.js";
 import { describeSelfCheck, selfCheckRun } from "../../lib/fst/run-check.js";
 import { WriteChain } from "../../lib/fst/write-chain.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type SlowInputs, type WritePlan } from "../../lib/fst/write-plan.js";
-import { rowsForWrite, rowsOfSpans, type RecordedWrite } from "../../lib/fst/write-record.js";
+import { rowsForWrite, rowsOfList, rowsOfSpans, type RecordedWrite } from "../../lib/fst/write-record.js";
 import type { Issue } from "../../lib/lint/types.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/fst/write-request.js";
 import { applyEdits } from "../../lib/store/apply-edits.js";
@@ -42,7 +42,7 @@ import type { DescriptDocument, ResolvedProject } from "../../lib/types.js";
 import { dropOldest } from "../../lib/maps.js";
 
 /** What the pipeline asks of the lint (cli/fst/lint-plane.ts). */
-export type Findings = Pick<LintPlane, "found" | "cached" | "mix" | "tiles">;
+export type Findings = Pick<LintPlane, "found" | "cached" | "mix" | "tracks" | "tiles">;
 
 export interface WriteOrder {
   request: WriteRequest;
@@ -414,7 +414,7 @@ export class WritePipeline {
       did = plan.did;
       if (did) {
         const after = plan.steps?.at(-1)?.after ?? applyEdits(pre, plan.edits, { share: true });
-        const mend = plan.mends ? null : this.mend(pre, after);
+        const mend = plan.mends || plan.asAsked ? null : this.mend(pre, after);
         this.apply(view, mend?.project ?? after);
         mended = mend?.mended ?? plan.stats.mended;
         made = { before, write: { ...recorded(plan, { pre, after: view.project, comp: w.comp }), ...(w.maker ? { maker: typeof w.maker === "object" ? { command: w.maker.command } : w.maker } : {}), ...(mended ? { mended } : {}) }, steps: [...(plan.steps ?? [{ pre, edits: plan.edits, after }]), ...(mend ? [{ pre: after, edits: mend.edits, after: mend.project }] : [])] };
@@ -501,6 +501,7 @@ export class WritePipeline {
   private async slowInputs(r: WriteRequest, view: View): Promise<SlowInputs> {
     const slow = slowInputOf(r);
     if (slow === "tiles") return { tiles: await this.o.findings.tiles(view) };
+    if (slow === "tracks") return { tracks: await this.o.findings.tracks(view) };
     if (slow === "mix") return { mix: await this.o.findings.mix(view) };
     return {};
   }
@@ -515,7 +516,7 @@ export class WritePipeline {
       // Only a forward write's rows read the findings after it. That lint failing is not the rows' failure:
       // the write is then one that resolved nothing.
       let after: Issue[] | undefined;
-      if (write && before && !write.reversed) {
+      if (write && before && !write.reversed && !write.parts) {
         try {
           after = (await this.o.findings.found(view)).issues;
           relinted = true;
@@ -524,11 +525,12 @@ export class WritePipeline {
         }
       }
       if (write && !rev.lost) {
-        const rows = rowsForWrite(write, before && after ? { before, after } : undefined);
+        const list = write.parts && rowsOfList(write, write.parts, (typeof w.maker === "object" && w.maker.run) || newActionId());
+        const rows = list?.rows ?? rowsForWrite(write, before && after ? { before, after } : undefined);
         // One write can leave several rows, and one command makes several writes. They are one run: neighbours in time are not, and an undo of
         // "the last run" took back the edit before it too.
-        const run = rows.length === 0 ? undefined : (typeof w.maker === "object" && w.maker.run) || (write.reversed && rows.length === 1 ? undefined : newActionId());
-        if (run) for (const r of rows) r.runStamp = { id: run };
+        const run = rows.length === 0 ? undefined : list ? rows[0].runStamp?.id : (typeof w.maker === "object" && w.maker.run) || (write.reversed && rows.length === 1 ? undefined : newActionId());
+        if (run && !list) for (const r of rows) r.runStamp = { id: run };
         this.record(view, rev, rows, write.reversed);
         made.rows = rows;
         const last = this.outcomes.get(rev.ticket)?.last;
@@ -540,7 +542,7 @@ export class WritePipeline {
           }
           const noUndo = write.reversed ? UNDONE : noWayBack(rows);
           const did = together(steps.map(didOf)), edits = steps.flatMap((s) => s.edits);
-          last.receipt = { did: { ...did, also: [...did.also, ...(write.mended ?? [])] }, left: notHeld(edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: reversedBy(rows[0]) }), ...(noUndo ? { noUndo } : {}) };
+          last.receipt = { did: { ...did, also: [...did.also, ...(write.mended ?? [])] }, left: list?.left ?? notHeld(edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: reversedBy(rows[0]) }), ...(noUndo ? { noUndo } : {}) };
         }
       }
     } catch (err) {
@@ -709,4 +711,5 @@ const recorded = (p: WritePlan, w: Pick<RecordedWrite, "pre" | "after" | "comp">
   reversed: p.reversed,
   via: p.via,
   rows: p.rows,
+  parts: p.parts,
 });

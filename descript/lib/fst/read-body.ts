@@ -9,6 +9,7 @@
  * Pure: the bytes and the JSON.parse are the server's.
  */
 
+import { parseCompEditSpecs } from "../comp-edits.js";
 import { pieceIn } from "./layout.js";
 import { srcOf } from "../coordinate-clock.js";
 import { asComp, asRef, asSeq, asTrack, type Clocked, type CompT, type SeqT } from "../clock-types.js";
@@ -23,6 +24,7 @@ import type {
   AbsorbBody,
   CutBody,
   CompEdit,
+  CompEditsBody,
   DeleteRangeBody,
   EditCommon,
   EditPath,
@@ -252,6 +254,17 @@ const readRemovePool = (b: Raw<RemovePoolBody>): WriteRequest | Refusal => {
   return { kind: "remove-pool", comp, pool, conf };
 };
 
+/** /edit/comp: the list is read as the command reads its file, and refused whole. */
+const readCompEdits = (b: Raw<CompEditsBody>): WriteRequest | Refusal => {
+  const comp = nonEmpty(b.comp);
+  if (!comp || !Array.isArray(b.edits) || b.edits.length === 0) return { error: "edit-comp needs {comp, edits: [{op, …}, …]}" };
+  try {
+    return { kind: "edit-comp", comp, specs: parseCompEditSpecs(b.edits), ...(b.byIndex === true ? { byIndex: true } : {}) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
+
 /** /edit/silence-fillers: each span names its track and is on that track's own clock. */
 const readSilenceFillers = (b: Raw<SilenceFillersBody>): WriteRequest | Refusal => {
   const list: unknown[] = Array.isArray(b.spans) ? b.spans : [];
@@ -349,6 +362,7 @@ export const EDIT_READERS: Record<
   "/edit/spread": readSpread,
   "/edit/delete-range": readDeleteRange,
   "/edit/revert": readRevert,
+  "/edit/comp": readCompEdits,
   "/edit/repair": () => ({ kind: "repair" }),
   "/edit/resolve-slivers": (b: Raw<CompEdit>) => {
     const comp = nonEmpty(b.comp);

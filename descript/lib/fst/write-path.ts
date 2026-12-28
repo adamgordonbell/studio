@@ -25,6 +25,7 @@ export const WRITES = {
   "silence-fillers": { path: "/edit/silence-fillers", fail: "silence fillers failed" },
   "resolve-slivers": { path: "/edit/resolve-slivers", fail: "resolve slivers failed" },
   "trim-silence": { path: "/edit/trim-silence", fail: "trim silence failed" },
+  "edit-comp": { path: "/edit/comp", fail: "edit-comp failed" },
   repair: { path: "/edit/repair", fail: "repair failed" },
   revert: { path: "/edit/revert", fail: "revert failed" },
   undo: { path: "/undo", fail: "undo failed" },

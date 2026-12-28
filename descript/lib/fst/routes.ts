@@ -135,6 +135,8 @@ export interface LastWrite {
   /** silence-fillers outcome, one for each span asked for and in that order: why it was left as it is, or, once the
    *  rows are written, the History row that takes it back (two spans that touch are one silence, and share theirs). */
   fillers?: { left?: string; row?: string }[];
+  /** edit-comp outcome: what each edit came to and the clips around it, as its dry run says it */
+  report?: string[];
   /** a revert of several rows: those that could not be undone, and why */
   notUndone?: { id: string; why: string }[];
 }
@@ -547,6 +549,13 @@ export interface SpreadBody extends EditCommon {
   gap?: number;
 }
 
+/** A list of clip edits as `descript edit-comp` has it in its file (lib/comp-edits.ts). */
+export interface CompEditsBody extends CompEdit {
+  edits: unknown[];
+  /** a number names a clip by its place in the list, from 0 */
+  byIndex?: boolean;
+}
+
 /** Delete a composition-time range (a fold selection). */
 export interface DeleteRangeCompBody extends CompEdit {
   kind: "comp";
@@ -803,6 +812,7 @@ export interface Routes {
   "/edit/delete-range": Write<DeleteRangeBody>;
   "/edit/revert": Write<RevertBody>;
   "/edit/resolve-slivers": Write<CompEdit>;
+  "/edit/comp": Write<CompEditsBody>;
   "/edit/repair": Write<EditCommon>;
   "/edit/trim-silence": Write<TrimSilenceBody>;
   "/undo": Write<UndoBody>;

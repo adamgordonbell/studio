@@ -62,6 +62,7 @@ export const NEEDS_SERVER = {
   "silence-fillers": "it is many silences the server makes as one",
   "resolve-slivers": "which slivers it takes is worked out on the server",
   "trim-silence": "which gaps it shortens is worked out from the sound, on the server",
+  "edit-comp": "it is a command's list of edits the server makes as one",
   repair: "the server works out what is mended",
   revert: "how a row of History is taken back is worked out from the log, on the server",
 } as const satisfies Record<WriteName, string | null>;

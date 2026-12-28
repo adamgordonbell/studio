@@ -10,6 +10,7 @@
  * write-plan.ts's, applying them cli/fst/write-pipeline.ts's.
  */
 
+import type { CompEditSpec } from "../comp-edits.js";
 import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 import type { SpreadSpec } from "../spread-edits.js";
 import type { CompRangeDeleteSpec, FstEdit, TrackRedactRangeSpec, TrackRedactSpan } from "./edits.js";
@@ -40,6 +41,8 @@ export type WriteRequest =
   | { kind: "resolve-slivers"; comp: string }
   /** one planned gap, named as its tau-silence row is, or every un-dismissed gap in the comp as one commit */
   | { kind: "trim-silence"; comp: string; gaps: SilenceScope }
+  /** a list of clip edits (`descript edit-comp`), each on what the one before it left; the clips are named as they were before any */
+  | { kind: "edit-comp"; comp: string; specs: CompEditSpec[]; byIndex?: true }
   /** every repair the project's own damage has (lib/mend.ts), as one write */
   | { kind: "repair" };
 
@@ -78,6 +81,7 @@ export function opLabel(r: WriteRequest): OpLabel {
     case "revert":
     case "resolve-slivers":
     case "trim-silence":
+    case "edit-comp":
     case "repair":
       return r.kind;
   }

@@ -19,6 +19,7 @@ const CHANGES: Record<WriteName, "comp" | "track"> = {
   "remove-pool": "comp",
   "resolve-slivers": "comp",
   "trim-silence": "comp",
+  "edit-comp": "comp",
   repair: "comp",
   redact: "track",
   restore: "track",

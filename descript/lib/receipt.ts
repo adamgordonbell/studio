@@ -52,6 +52,8 @@ export interface Receipt extends Did {
   head: { before: string; after: string };
   /** false: something changed and is not known to be saved */
   saved: boolean;
+  /** how it was saved, by a command that can do either: by the editor server, which has the project open, or by itself */
+  way?: "editor" | "direct";
   /** the History runs it left, oldest first */
   runs: string[];
   rows?: RowsAfter;
@@ -74,7 +76,7 @@ export interface Receipt extends Did {
 export const UNDONE = "an undo is taken back in the editor (redo, or its row in History)";
 
 /** What is known of a command's writes when it ends. */
-export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "runs" | "rows" | "rowsUnread" | "notDone"> {
+export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "way" | "runs" | "rows" | "rowsUnread" | "notDone"> {
   did: Did;
   /** through the editor, whose undo it then is */
   open?: boolean;
@@ -160,6 +162,7 @@ export function receiptLines(r: Receipt): string[] {
   return [
     `${r.applied ? "receipt" : "plan (nothing written)"} · ${r.project.name ? `"${r.project.name}" ` : ""}${r.project.id}`,
     ...head("head", [r.head.before === r.head.after ? `${r.head.after}${r.applied ? " (nothing changed)" : ""}` : `${r.head.before} → ${r.head.after}${r.saved ? "" : "  NOT known to be saved"}`]),
+    ...head("way", r.way ? [{ editor: "through the editor, which has the project open", direct: "straight to Descript: the editor does not have it open" }[r.way]] : []),
     ...head("run", r.runs.length ? [r.runs.join(" ")] : []),
     ...head("heard", r.heard.length ? r.heard.flatMap(changeLines) : r.applied && r.head.before !== r.head.after && !r.also.length ? ["nothing plays differently"] : []),
     ...head("also", few(r.also, "changes")),

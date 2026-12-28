@@ -19,7 +19,8 @@
  * make one is left out. Slivers are listed with what `edit resolve-slivers` would do, and not touched: the undo of that is
  * not proven exact (lib/fst/fix-ops.ts).
  *
- * It opens the project itself, not through the editor, so any episode can be done while the editor has another. Each step
+ * It opens the project itself, not through the editor, so any episode can be done while the editor has another; one that is open
+ * there is left behind by the save, and its page has to be loaded again. Each step
  * is planned on what the one before it left; a step whose undo does not give everything back is not made.
  *
  * Exit codes: 0 done, or nothing to do; 1 refused (a dry run: the save would be); 2 the command could not be read, or

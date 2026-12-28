@@ -11,6 +11,8 @@ import { planSilence, buildWordTimingMap } from "../audio/silence-plan.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackName } from "../id-types.js";
 import type { Labeling } from "../labels.js";
+import { applyCompEditPlan, describeCompEdits, planCompEdits } from "../comp-edits.js";
+import type { TrackEnergy } from "../audio/resolve-energy.js";
 import { repairProject } from "../mend.js";
 import { pickCompByName } from "../pick-comp.js";
 import { computeRemoveFillerEdits } from "../remove-fillers-edits.js";
@@ -31,6 +33,7 @@ import { undoRows } from "./undo-rows.js";
 import { holding, selfChecks } from "./runs.js";
 import { describeSelfCheck, rowsOfRun } from "./run-check.js";
 import type { AppliedWrite } from "./recorded-row.js";
+import type { WritePart } from "./write-record.js";
 import { opLabel, type OpLabel, type WriteRequest } from "./write-request.js";
 
 /** What takes a while to work out and only some writes read. */
@@ -38,6 +41,8 @@ export interface SlowInputs {
   /** where each ref is silent, by its labels */
   tiles?: LabelsByRef;
   mix?: EnergyMap | null;
+  /** how loud each track is */
+  tracks?: readonly TrackEnergy[];
 }
 
 export interface PlanInputs extends SlowInputs {
@@ -52,7 +57,7 @@ export interface PlanInputs extends SlowInputs {
 }
 
 /** What the write did, in numbers, for the reader (`LastWrite`). */
-export type WriteStats = Pick<LastWrite, "removed" | "seconds" | "spread" | "slivers" | "silence" | "mended" | "fillers" | "notUndone">;
+export type WriteStats = Pick<LastWrite, "removed" | "seconds" | "spread" | "slivers" | "silence" | "mended" | "fillers" | "notUndone" | "report">;
 
 export interface WritePlan {
   op: OpLabel;
@@ -61,6 +66,8 @@ export interface WritePlan {
   edits: Edit[];
   /** made already, one on another: `edits` are then all of theirs, and the last one's `after` is the document */
   steps?: AppliedWrite[];
+  /** the edits are several of one list: each has rows of its own, under its own name */
+  parts?: WritePart[];
   /** what the row is made from: the edits, less the re-joins of a reversal (editor-revert.ts) */
   rowEdits: Edit[];
   stats: WriteStats;
@@ -73,6 +80,8 @@ export interface WritePlan {
   /** it mends what the project had, or takes such a mend back: the project's own damage does not stop it, and
    *  nothing is mended with it */
   mends?: true;
+  /** made as it is asked for or not at all: nothing is mended with it */
+  asAsked?: true;
   /** harmless silences to dismiss, as the panel's Ignore does */
   dismiss: IgnoreEntry[];
 }
@@ -89,7 +98,7 @@ export class NotPlanned extends Error {
 
 /** Which slow input the write reads: fetched before its plan, never during it. */
 export function slowInputOf(r: WriteRequest): keyof SlowInputs | null {
-  return r.kind === "resolve-slivers" ? "tiles" : r.kind === "trim-silence" ? "mix" : null;
+  return r.kind === "resolve-slivers" ? "tiles" : r.kind === "trim-silence" ? "mix" : r.kind === "edit-comp" && r.specs.some((s) => s.op === "pause") ? "tracks" : null;
 }
 
 export function planWrite(r: WriteRequest, at: PlanInputs): WritePlan {
@@ -179,6 +188,17 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan {
       if (r.gaps.scope === "all") return sweep(all.edits, { silence: { applied: all.items.filter((it) => !it.ignored).length, saved: all.saved } });
       const one = plannedGapOf(project, all.items, r.gaps);
       return sweep(one.edits, { silence: { applied: 1, saved: one.saved } });
+    }
+    case "edit-comp": {
+      // planned and applied as the command does when it saves to Descript itself (cli/edit-comp.ts): the two must leave the same document
+      try {
+        const list = planCompEdits(project, r.comp, r.specs, { byIndex: r.byIndex, energy: at.tracks }), { applied, project: last, touched } = applyCompEditPlan(project, list, { share: true });
+        const steps = applied.map(({ pre, edits }, i) => ({ pre, edits, after: applied[i + 1]?.pre ?? last }));
+        const parts = applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp: list.comp, pre, edits }));
+        return plan(steps.flatMap((s) => s.edits), { report: describeCompEdits(list, { applied, project: last, touched }) }, { steps, parts, asAsked: true });
+      } catch (e) {
+        throw new NotPlanned(`${(e as Error).message}`, op);
+      }
     }
     case "repair": {
       const r = repairProject(project);

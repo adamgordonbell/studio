@@ -51,13 +51,18 @@
  * (2 ms). `--comp` may be omitted when the project has one composition. `--force` loads a document
  * that fails structural validation (warnings instead of an abort) — it does NOT force the save.
  *
+ * `--apply` goes through the editor server when that has the project open (cli/editor-or-direct.ts), as one write:
+ * the page follows, and the whole list is one line in its History. Otherwise it saves to Descript itself. Either way
+ * the document is the same, and the receipt says which (`way`). A server that is there but ill, busy or
+ * refusing ends the command: it never saves behind one.
+ *
  * All edits are live once --apply is given. Work on `descript clone` first when unsure. On save, the
  * removals are recorded to FST History (revertible there) like every other CLI edit.
  */
 
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, nowAbout } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { cname } from "../lib/pick-comp.js";
@@ -74,10 +79,15 @@ import {
 } from "../lib/comp-edits.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import { resolveTrackEnergyAsync } from "../lib/audio/resolve-energy.js";
-import { finishLiveEdit } from "./live-edit.js";
+import { acting } from "./acting.js";
+import { editorHolding } from "./editor-or-direct.js";
+import { compClips, onOpenProject, OtherProject, type Standing } from "./fst-client.js";
+import { make } from "./fst-ops.js";
+import { gateLiveEdit, saveLiveEdit, type LiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { EXIT, runMain } from "./exit.js";
-import { orRefused } from "../lib/refused.js";
+import { orRefused, Refused } from "../lib/refused.js";
+import type { ResolvedProject } from "../lib/types.js";
 
 const USAGE =
   "Usage: descript edit-comp <project> --comp <name> <edits.json> [--by-index] [--expect <comp.json>] [--apply] [--force]\n" +
@@ -88,6 +98,43 @@ function parseRange(s: string | undefined): [number, number] | undefined {
   const m = /^(\d+)-(\d+)$/.exec(s);
   if (!m) throw new Error(`--range wants a-b (places in the list), got "${s}"`);
   return [Number(m[1]), Number(m[2])];
+}
+
+/** `--expect`: the composition against a list of clips. */
+function sayExpected(file: string, project: ResolvedProject, comp: string): void {
+  const want = (JSON.parse(readFileSync(file, "utf8")) as { taus: { offset: number; duration: number }[] }).taus;
+  const got = audioTaus(findComp(project, comp));
+  const { extra, mismatches } = compareCompTaus(got, want);
+  console.log(`\n   vs ${file}: ${want.length} expected, ${got.length} got — ${mismatches.length} differ${extra ? `, ${extra} extra` : ""}`);
+  for (const m of mismatches.slice(0, 10)) {
+    console.log(`     #${m.index} want ${m.want.offset.toFixed(3)}+${m.want.duration.toFixed(3)} got ${m.got ? `${m.got.offset.toFixed(3)}+${m.got.duration.toFixed(3)}` : "—"}`);
+  }
+  if (mismatches.length > 10) console.log(`     … and ${mismatches.length - 10} more`);
+}
+
+function sayClips(project: ResolvedProject, comp: string, range: [number, number] | undefined): void {
+  const rc = findComp(project, comp);
+  console.log(`\n   #     clip      comp time  source span        dur     words   (the clip is what edits.json names)`);
+  // [sequence] column only when the comp plays from more than one (a cut's "ref" names it)
+  for (const line of listCompTaus(rc, range, sequenceTagger(project, rc))) console.log(`   ${line}`);
+}
+
+/** The list as one write of the editor server, which has the project open: planned there, on the document it holds. */
+async function throughEditor(now: Standing, o: { edits: unknown[]; comp?: string; byIndex: boolean; list: boolean; range?: [number, number]; expect?: string }): Promise<void> {
+  onOpenProject("edit-comp", now);
+  nowAbout({ project: now.projectId });
+  console.log(`\nProject "${now.project ?? now.projectId}" is open in the editor: the edits go through it.`);
+  const comp = compositionOrExit((now.compositions ?? []).map((name) => ({ name })), o.comp, now.project).name;
+  if (o.list) sayClips((await compClips(comp)).project, comp, o.range);
+  if (o.edits.length === 0) return console.log("\nNothing to change — no edit given.");
+  await acting(comp, {}, async () => {
+    const { report = [] } = await make("edit-comp", { comp, edits: o.edits, ...(o.byIndex ? { byIndex: true } : {}) }, "edit-comp");
+    for (const line of report) console.log(`   ${line}`);
+    if (o.expect) sayExpected(o.expect, (await compClips(comp)).project, comp);
+    return { way: "editor" };
+  }).catch((e: unknown) => {
+    throw e instanceof OtherProject ? new Refused("Nothing was done: the editor has loaded another project since this began. Run it again") : e;
+  });
 }
 
 export async function main(): Promise<void> {
@@ -103,10 +150,18 @@ export async function main(): Promise<void> {
   }
 
   // Parse the file before touching the network — a typo in the spec should fail in a millisecond.
-  const specs = editsPath ? parseCompEditSpecs(JSON.parse(readFileSync(editsPath, "utf8"))) : [];
+  const raw: unknown = editsPath ? JSON.parse(readFileSync(editsPath, "utf8")) : [];
+  const specs = parseCompEditSpecs(raw);
   const range = parseRange(options.range);
 
+  const saves = apply && !!editsPath;
+  const here = (now: Standing) => throughEditor(now, { edits: raw as unknown[], comp: options.comp, byIndex: "by-index" in options, list, range, expect: options.expect });
+  const open = saves ? await editorHolding(input) : null;
+  if (open) return here(open);
   const { jwt, projectId } = await resolveProjectId(input);
+  // named by its name, it is only known now; and else this looks again at the last moment before the return gate, which may save
+  const openNow = saves ? await editorHolding(projectId) : null;
+  if (openNow) return here(openNow);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   // share: true — every step goes through applyEdits' immer path (replaceTau), so the diff on save
   // is the structural-sharing fast path (see ProjectStore.load).
@@ -125,9 +180,7 @@ export async function main(): Promise<void> {
   console.log(`   Composition: "${comp}" (${audioTaus(rc).length} audio taus)`);
 
   if (list) {
-    console.log(`\n   #     clip      comp time  source span        dur     words   (the clip is what edits.json names)`);
-    // [sequence] column only when the comp plays from more than one (a cut's "ref" names it)
-    for (const line of listCompTaus(rc, range, sequenceTagger(loaded, rc))) console.log(`   ${line}`);
+    sayClips(loaded, comp, range);
     if (!editsPath) {
       store.discard(projectId);
       return;
@@ -138,25 +191,18 @@ export async function main(): Promise<void> {
   const result = applyCompEditPlan(loaded, plan, { share: true });
   for (const line of describeCompEdits(plan, result)) console.log(`   ${line}`);
 
-  if (options.expect) {
-    const want = (JSON.parse(readFileSync(options.expect, "utf8")) as { taus: { offset: number; duration: number }[] }).taus;
-    const got = audioTaus(findComp(result.project, comp));
-    const { extra, mismatches } = compareCompTaus(got, want);
-    console.log(`\n   vs ${options.expect}: ${want.length} expected, ${got.length} got — ${mismatches.length} differ${extra ? `, ${extra} extra` : ""}`);
-    for (const m of mismatches.slice(0, 10)) {
-      console.log(`     #${m.index} want ${m.want.offset.toFixed(3)}+${m.want.duration.toFixed(3)} got ${m.got ? `${m.got.offset.toFixed(3)}+${m.got.duration.toFixed(3)}` : "—"}`);
-    }
-    if (mismatches.length > 10) console.log(`     … and ${mismatches.length - 10} more`);
-  }
+  if (options.expect) sayExpected(options.expect, result.project, comp);
 
-  const saved = await finishLiveEdit({
-    store, projectId, project: result.project, apply, step: 4,
+  const edit: LiveEdit = {
+    store, projectId, project: result.project, apply, step: 4, way: "direct",
     note: { ops: ["edit-comp"] },
     ...(result.applied.length === 0 ? { nothing: "Nothing to change — no edit given." } : {}),
     // rows for every removal, derived per step against the project that step saw
     history: result.applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp, pre, edits })),
-  });
-  if (!saved) return;
+  };
+  if (!gateLiveEdit(edit)) return;
+  if (await editorHolding(projectId)) throw new Refused("Nothing was saved: the editor has opened this project while the edits were worked out. Run it again, and they go through it");
+  if (!(await saveLiveEdit(edit))) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }

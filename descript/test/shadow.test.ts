@@ -64,7 +64,7 @@ function editor(w: Watcher | null, doc: DescriptDocument = start) {
   });
   const pipeline = new WritePipeline({ session, headRef: "h", serverIndex: 0 }, {
     saver,
-    findings: { found: async () => ({ issues: [], notRun: [] }), cached: () => null, mix: async () => new Map() as never, tiles: async () => ({}) },
+    findings: { found: async () => ({ issues: [], notRun: [] }), cached: () => null, mix: async () => new Map() as never, tracks: async () => [], tiles: async () => ({}) },
     labelsFor: () => () => null,
     tell: () => {},
     watched: () => false,

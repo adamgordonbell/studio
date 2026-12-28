@@ -81,7 +81,7 @@ export class Server {
     };
     this.pipeline = new WritePipeline(this.loaded(), {
       saver,
-      findings: { found: async () => ({ issues: [], notRun: [] }), cached: () => null, mix: async () => new Map() as never, tiles: async () => ({}) },
+      findings: { found: async () => ({ issues: [], notRun: [] }), cached: () => null, mix: async () => new Map() as never, tracks: async () => [], tiles: async () => ({}) },
       labelsFor: () => () => null,
       tell: (event, data) => void (this.gone || this.told.push({ event, data: data as Record<string, unknown> })),
       watched: () => true,

@@ -36,6 +36,8 @@ export interface Did {
   rowOf?: ReadonlyMap<string, string>;
   /** the command that takes back what is no edit */
   undo?: string;
+  /** said by a command that could have saved it itself */
+  way?: "editor";
 }
 
 /** The flags every command here takes. */
@@ -112,7 +114,7 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
   const rows = rowsBefore instanceof Error || rowsNow instanceof Error ? undefined : await rowsAfter(rowsBefore, rowsNow, did.rows ?? [], (r) => spotNow(comp, seenOf(r, undefined, 0)));
   sayReceipt(receiptOf({
     project,
-    head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)], undo: did.undo, notDone: did.notDone,
+    head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)], way: did.way, undo: did.undo, notDone: did.notDone,
     noUndo: known ? noUndo : `${UNKNOWN}; ${advice("revert", id, { preview: true })} lists what was recorded`,
     ...(rows ? { rows: {
       asked: rows.asked.map(({ row, state, now }) => ({ id: row.id, state, ...(now ? { now: saidRow(now) } : {}), ...(did.rowOf?.has(row.id) ? { row: did.rowOf.get(row.id)?.slice(0, 8) } : {}) })),

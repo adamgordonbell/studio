@@ -19,9 +19,17 @@ import type { ResolvedProject } from "../types.js";
 import { lanesForFinding, lanesLeft, withBands, type AppliedLane } from "./action-log.js";
 import { delta, knownIssue } from "./delta.js";
 import { findingIdOf } from "./finding-id.js";
-import { recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
-import { attributableLanes, buildActionRow, dedupeFindings, newActionId, type ActionEntry, type Maker, type ResolvedEntry, type Reversal } from "./resolved.js";
+import { notHeld, recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
+import { attributableLanes, buildActionRow, dedupeFindings, newActionId, reversalOf, type ActionEntry, type Maker, type ResolvedEntry, type Reversal } from "./resolved.js";
+import { manualEntriesForEdits } from "./record-edit.js";
+import { stampRun } from "./run-check.js";
 import { isWriteOf, type OpLabel } from "./write-request.js";
+
+/** One edit of a write that was a list of them. */
+export interface WritePart extends Pick<AppliedWrite, "pre" | "edits"> {
+  op: string;
+  comp: string;
+}
 
 export interface RecordedWrite extends AppliedWrite {
   op: OpLabel;
@@ -35,6 +43,8 @@ export interface RecordedWrite extends AppliedWrite {
   /** the rows an undo of several made for itself, one for each it reversed */
   rows?: ActionEntry[];
   via?: "undo" | "redo";
+  /** it was a list of edits: the rows are each one's own (`rowsOfList`) */
+  parts?: WritePart[];
   /** what was mended with it; it is then taken back by its parts (lib/store/swap-parts.ts), as a repair is */
   mended?: string[];
   /** who made it: each of its rows says so */
@@ -42,6 +52,13 @@ export interface RecordedWrite extends AppliedWrite {
 }
 
 export const rowsForWrite = (w: RecordedWrite, findings?: Findings): ActionEntry[] => rowsOf(w, findings).map((r) => (w.maker ? { ...r, maker: w.maker } : r));
+/** The rows of a list of edits, one run, the same as the command leaves when it saves the list itself; and the kinds of
+ *  edit they do not hold. No finding is said to be cleared by one of them. */
+export function rowsOfList(w: RecordedWrite, parts: readonly WritePart[], run: string): { rows: ActionEntry[]; left: string[] } {
+  const each = parts.map((p) => ({ ...p, rows: manualEntriesForEdits(p.pre, p.edits, p) as ActionEntry[] }));
+  const left = each.flatMap(({ edits, rows }) => notHeld(edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: rows.length ? reversalOf(rows[0]) : undefined }));
+  return { rows: stampRun(each.flatMap((p) => p.rows), w.pre, run).map((r) => (w.maker ? { ...r, maker: w.maker } : r)), left: [...new Set(left)] };
+}
 interface Findings { before: readonly Issue[]; after: readonly Issue[] }
 
 /** A forward write is one row per finding it resolved, or one row with no finding when it resolved none

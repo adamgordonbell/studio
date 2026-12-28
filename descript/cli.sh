@@ -220,6 +220,9 @@ case "$command" in
     # A client of the running FST server: its Problems panel rows, one at a time.
     cd "$DESCRIPT_DIR" && npx tsx cli/problems.ts "$@"
     ;;
+  settle)
+    cd "$DESCRIPT_DIR" && npx tsx cli/settle.ts "$@"
+    ;;
   sync)
     cd "$DESCRIPT_DIR" && npx tsx cli/sync-episode.ts "$@"
     ;;

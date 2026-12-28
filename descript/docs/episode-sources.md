@@ -100,6 +100,30 @@ A filler ("um") the draft had then and the composition had cut stays cut, also w
 
 The record may be deleted, or be old, with no harm. An old one only makes the list of edits longer: an edit both sides have is nobody's. With none (an episode from before there were records, a composition not yet in step), `apply` asks for `--restore` before it brings back words the composition does not play, and says so. A `pull` into a draft edited since the build is refused. Run `descript check` once when the two are in step, and there is one.
 
+## Settling a batch of edits
+
+```bash
+descript settle <episode> --dry-run    # what sync and pull would write, what changed, which files would be committed
+descript settle <episode>              # sync, pull, check, finish.json, commit, push (--no-push leaves the last out)
+```
+
+Run it when a batch of edits is done, wherever they were made. It stops before the commit when anything but a clean `check` comes back, refuses while the editor has edits that are not saved, and ends when the project was edited under it. Run again with nothing new, it commits nothing. The commit holds the episode's own files and no others: `data.toml`, the transcripts and drafts it names, `.in-step/`, `finish.json`. Anything else changed in the repository stays as it is, staged or not.
+
+**`finish.json`** says what the composition was then, for a program that cannot read Descript (`lib/episode/finish.ts`). It is about the composition named in `data.toml`:
+
+```toml
+[release]
+composition = "draft6"
+```
+
+| Field | Changes with | Does not change with |
+|---|---|---|
+| `words`, and one for each heading in `sections` | a word heard that was not, or no longer, or elsewhere | a heading, a pause, a level, a comma, and the fillers a mute is for (um, uh, like, right …), which leave the text when they are muted |
+| `sound` | all of the above that is heard: clips, their edges and order, pauses, mutes, levels, effects, music. And whenever `words` does | a heading |
+| `open_fix` | the Fix rows open in Problems; `null` when a rule could not look | |
+
+`sound_at` is when this `sound` was first seen, so a WAV exported after it is still good.
+
 ## Headings
 
 `build` makes a marker of each heading. After that they go both ways: `pull` writes the composition's into the draft, `apply` gives the composition the draft's, and either one adds, takes out, moves and rewords. `check` fails when they differ and names each.

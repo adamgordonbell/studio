@@ -356,6 +356,7 @@ export default tseslint.config(
       "cli/lint-project.ts",
       "cli/check-episode.ts", // reads the project as stored (pre-clamp), as lint does
       "cli/sync-episode.ts", // the same read
+      "cli/settle.ts", // the same read, and what sync, pull and check each read again
       "cli/pull-draft.ts", // the same read
       "cli/pin-repeats.ts", // the same read
       "cli/fst/server.ts", // reads the project id it is given

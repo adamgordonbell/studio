@@ -28,6 +28,7 @@ just descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<
 just descript add-narration <project> --comp <name> [--voice <name|id>] [--limit N] [--dry-run]   # voice text-only narration with Descript's AI speaker (server-side overdub jobs → native, regenerable clips); reuses earlier generations of the same text
 just descript beds <project> --comp <name> <plan.json> [--apply]   # music beds: WAVs as pinned audio layers (fades, volume keyframes, loop repeats), optional gap at a word; DRY RUN + gate (docs/music-beds.md)
 just descript check|sync|pull|apply [<episode>]              # an episode's files against its project: do they agree; transcript follows sequence; draft follows composition; composition follows draft (apply: DRY RUN unless --apply). What a source is, narration, and "in step": docs/episode-sources.md
+just descript settle [<episode>] [--dry-run] [--no-push]      # after a batch of edits: sync, pull, check, write finish.json, commit the episode's own files, push; stops before the commit where check does not pass (docs/episode-sources.md)
 just descript seams <project> [--comp <name>] [--json] [--video export.mp4]   # read-only: where kept pieces meet
 just descript export <project> --comp <name> [--audio] [--res 1080p] [--out f] [--dry-run]  # Descript renders it (official API publish, private) → mp4/m4a
 just descript set-video <project> --from <file.mp4> [--scene <camera>]        # audio→video project; --off strips

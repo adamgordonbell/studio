@@ -90,6 +90,7 @@ const TABLE = {
   check: { first: "episode", saves: "read-only", exits: [0, 1, 2, 3], next: ["pull", "apply", "build", "sync", "replace-sequence-transcript", "pin", "pins", "label", "edit", "lint"] },
 
   // ── transcript round-trip ──
+  settle: { first: "episode", saves: "saves-unless-dry-run", exits: [0, 1, 2, 3], next: ["settle", "check", "sync", "pull", "apply"] },
   sync: { first: "episode", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["check", "pull", "apply"] },
   pull: { first: "episode", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["check", "sync", "apply", "pull", "build", "pin", "pins"] },
   "replace-sequence-transcript": { first: "project", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["edit", "dump", "sync", "apply", "clone", "check", "pull", "revert"] },

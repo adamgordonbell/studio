@@ -34,6 +34,11 @@
  *   project_id = "<uuid>"                 # for the current project
  *   note = "first rebuild"
  *
+ * The composition being finished for release is named in a table of its own, which `descript settle` reads:
+ *
+ *   [release]
+ *   composition = "draft6"                # one of the [[descript.composition]] names
+ *
  * File paths are relative to the folder data.toml is in (absolute and `~/` also work).
  * `descript check` reads this and holds each link to its rule.
  */
@@ -78,6 +83,8 @@ export interface EpisodePointers {
    *  Build reads them where it would download (`seedSourceAudio`), checked by size and MD5. */
   sourceAudio: string[];
   retired: { projectId: string; note?: string }[];
+  /** the composition `[release]` names, where there is one */
+  release?: string;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -182,8 +189,9 @@ export function loadEpisodePointers(dataToml: string): EpisodePointers {
     const projectId = str(r.project_id);
     return projectId ? [{ projectId, note: str(r.note) }] : [];
   });
+  const release = str(table(parsed.release).composition);
   const sourceAudio = (Array.isArray(d.source_audio) ? d.source_audio : []).flatMap((f) => pathAt(f) ?? []);
-  return { dataToml: path.resolve(dataToml), episodeDir, projectId, sources, compositions, sourceAudio, retired };
+  return { dataToml: path.resolve(dataToml), episodeDir, projectId, sources, compositions, sourceAudio, retired, ...(release ? { release } : {}) };
 }
 
 /** `[descript.sequence]` (one) or `[[descript.sequence]]` (each with a name and a transcript, one of

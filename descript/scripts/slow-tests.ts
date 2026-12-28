@@ -8,6 +8,7 @@
 export const SLOW: Record<string, string> = {
   // whole commands
   "test/live-edit-commands.test.ts": "38 runs of whole commands, one per dry run and composition rule. Cheap: check the gate and the composition choice once per distinct wiring, the rest on the functions they call",
+  "test/settle.test.ts": "the command over a real git repository with a remote, a copy a case and a dozen runs of git in each. Cheap: ask what is staged and committed of lib/episode/settle-git.ts alone, once each",
   "test/transcript-commands-gate.test.ts": "four commands through the real store and save gate, four cases each. Cheap: one refused save per command here, --force and the dry run on the shared save function",
   "test/pinned-layers-owned.test.ts": "loads whole commands again for each case (vi.resetModules). Cheap: load only the command's own file, as live-edit-commands does",
   "test/media-into-project.test.ts": "one whole create-project run into a project. Cheap: a small built document in place of the fixture",
@@ -58,6 +59,7 @@ export const SLOW_EXACT: Record<string, string> = {
  *  our source goes through test/our-files.ts instead. */
 export const ALWAYS_RUN: Record<string, string> = {
   "test/test-inputs.test.ts": "works out the inputs of this repository's own tests, so any file counts",
+  "test/settle.test.ts": "runs git, in repositories of its own in the temp folder",
   "test/cli-sh.test.ts": "starts cli.sh, which may start any command",
   "test/tile-kept.test.ts": "runs python from python/.venv, whose packages are not hashed",
   "test/tile-word-order.test.ts": "runs python from python/.venv, whose packages are not hashed",

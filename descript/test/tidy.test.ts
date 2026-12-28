@@ -41,6 +41,17 @@ describe("the mutes", () => {
   });
 });
 
+describe("a mute beside one made before", () => {
+  it("whose quiet runs on into the silence is kept to its own clip, not left out", () => {
+    const run = (p: ResolvedProject, s0: number, s1: number) => planWrite({ kind: "silence-fillers", spans: [{ track: planMutes([row("a", "bravo", 1.1, 1.9)], () => words).go[0].span.track, s0: asTrack(s0), s1: asTrack(s1) }] }, { projectId: "p", project: p, comp: COMP, log: () => [], ignores: () => [], labelsFor: () => null });
+    const one = run(start, 2.1, 2.9), first = applyEdits(start, "snapshot" in one ? [] : one.edits, { share: true }), two = run(first, 1.1, 2.12);
+    expect("snapshot" in two ? undefined : two.stats.fillers).toEqual([{}]);
+    const { rows } = made(first, "silence-fillers", "snapshot" in two ? [] : two.edits);
+    expect(rows).not.toHaveLength(0);
+    expect(rows[0].applied?.flatMap((l) => l.bands ?? []).every(([, to]) => to <= 2.1 + 1e-6)).toBe(true);
+  });
+});
+
 describe("the pauses they leave", () => {
   const { go } = planMutes([row("a", "bravo", 1.1, 1.9), row("b", "charlie", 2.1, 2.9)], () => words);
   const plan = planWrite({ kind: "silence-fillers", spans: go.map((g) => g.span) }, { projectId: "p", project: start, comp: COMP, log: () => [], ignores: () => [], labelsFor: () => null });

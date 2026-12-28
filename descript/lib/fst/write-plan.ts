@@ -19,7 +19,7 @@ import { computeSpreadEdits, type SpreadPlan } from "../spread-edits.js";
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
 import type { LabelsByRef } from "../label-lift.js";
-import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits } from "./edits.js";
+import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits, heardPart } from "./edits.js";
 import { dismissalsOf, ignoredIn, type IgnoreEntry } from "./ignores.js";
 import { liveActions, newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, type ActionEntry } from "./resolved.js";
 import { editorRevertPlanOf } from "./revert-memo.js";
@@ -146,10 +146,10 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
     case "silence-range":
       return plan(buildTrackRedactRangeEdits(project, r.range).edits);
     case "silence-fillers": {
-      const { edits, skipped } = buildTrackRedactBatchEdits(project, r.spans);
-      if (skipped.length === r.spans.length) throw new NotPlanned(`silence-fillers: ${skipped[0].reason}`, op);
+      const spans = r.spans.map((s) => heardPart(project, s)), { edits, skipped } = buildTrackRedactBatchEdits(project, spans);
+      if (skipped.length === spans.length) throw new NotPlanned(`silence-fillers: ${skipped[0].reason}`, op);
       const left = new Map(skipped.map((s) => [s.spec, s.reason]));
-      return plan(edits, { fillers: r.spans.map((s) => { const why = left.get(s); return why === undefined ? {} : { left: why }; }) });
+      return plan(edits, { fillers: spans.map((s) => { const why = left.get(s); return why === undefined ? {} : { left: why }; }) });
     }
     case "resolve-slivers": {
       const { edits, stats, keeps } = computeResolveSliverEdits(project, {

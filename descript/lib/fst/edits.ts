@@ -701,6 +701,15 @@ export function buildTrackRemoveSilenceEdit(
 /** A stretch of one track to silence, on that track's own clock. */
 export interface TrackRedactSpan { track: TrackTarget; s0: TrackT; s1: TrackT }
 
+/** A span that runs on into a stretch already silent (the word beside it was muted before), kept to the one clip it is heard in;
+ *  the span as it was where that is no clip, or more than one. */
+export function heardPart(project: ResolvedProject, spec: TrackRedactSpan): TrackRedactSpan {
+  const track = resolveTrack(project, spec.track);
+  if ("reason" in track) return spec;
+  const on = track.scene.timeline.superTau.taus.flatMap(({ audioSegment: a }) => (a && a.offset < spec.s1 && plus(a.offset, a.duration) > spec.s0 ? [a] : []));
+  return on.length === 1 ? { ...spec, s0: later(on[0].offset, spec.s0), s1: earlier(plus(on[0].offset, on[0].duration), spec.s1) } : spec;
+}
+
 /** Batched track-redact: silence MANY source spans in one Edit[] with a single
  *  `rebuildSequenceAlignment` per affected sequence. The sequential path
  *  (`buildTrackRedactEdit` per span) re-runs the full apply pipeline — including

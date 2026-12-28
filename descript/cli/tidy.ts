@@ -97,7 +97,7 @@ const isSliver = (r: IdRow): boolean => r.rule === "tau-suspect-sliver" && !r.pa
 const openRow = (r: IdRow): boolean => !r.ignored && !r.resolved;
 
 /** One step as it will be made: what it changes, and what to say of it. */
-interface Planned { op: OpLabel; edits: Edit[] }
+interface Planned { op: OpLabel; edits: Edit[]; left: (string | undefined)[] }
 interface Step { name: string; note: string; plan: (now: Look) => Promise<{ made?: Planned; said: string[] }> }
 
 /** What stands out in the composition, for the top of the report. */
@@ -165,8 +165,11 @@ export async function main(): Promise<void> {
   // where the mutes made so far play; a mute moves nothing, so these times hold until the trims
   const muted: Stretch[] = [];
   const mute = (name: string, note: string, ids: string[], list: boolean): Step => ({ name, note, plan: async (now) => {
-    const { go, not } = planMutes(rowsOf(ids), saidOn(now.project)), said = not.map((n) => `  left ${n.row.id} “${n.row.text ?? ""}”: ${n.why}`);
-    const made = go.length ? planned({ kind: "silence-fillers", spans: go.map((g) => g.span) }, now) : undefined;
+    const { go: may, not } = planMutes(rowsOf(ids), saidOn(now.project));
+    const made = may.length ? planned({ kind: "silence-fillers", spans: may.map((g) => g.span) }, now) : undefined;
+    const go = made ? may.filter((_, i) => made.left[i] === undefined) : [];
+    const kept = [...not, ...may.flatMap(({ row }, i) => (made && made.left[i] === undefined ? [] : [{ row, why: made?.left[i] ?? "it is silent already" }]))];
+    const said = kept.map((n) => `  left ${n.row.id} “${n.row.text ?? ""}”: ${n.why}`);
     if (!made) return { said };
     muted.push(...go.map(({ row }) => ({ from: row.compTime ?? 0, to: row.compTimeEnd ?? row.compTime ?? 0 })));
     const joined = judge.filter((m) => m.joined && go.some((g) => g.row.id === m.id));
@@ -175,7 +178,7 @@ export async function main(): Promise<void> {
   const planned = (request: WriteRequest, now: Look): Planned | undefined => {
     try {
       const p = planWrite(request, { projectId, project: now.project, comp, log: () => [], ignores: () => ignores, labelsFor: () => null });
-      return "snapshot" in p || !p.did ? undefined : { op: p.op, edits: p.edits };
+      return "snapshot" in p || !p.did ? undefined : { op: p.op, edits: p.edits, left: p.stats.fillers?.map((f) => f.left) ?? [] };
     } catch (e) {
       if (e instanceof NotPlanned) return undefined;
       throw e;
@@ -195,7 +198,7 @@ export async function main(): Promise<void> {
       }
       const said = plan.items.map((it) => `  ${formatTimeTenths(it.region.start)}  ${it.region.duration.toFixed(1)} s → ${it.keep.toFixed(1)} s`);
       if (all > plan.items.length) said.push(`  ${all - plan.items.length} more left as they are: shortened, they would make a new problem`);
-      return { said, ...(plan.edits.length ? { made: { op: "trim-silence" as const, edits: plan.edits } } : {}) };
+      return { said, ...(plan.edits.length ? { made: { op: "trim-silence" as const, edits: plan.edits, left: [] } } : {}) };
     } },
   ];
 
@@ -240,7 +243,7 @@ export async function main(): Promise<void> {
   for (const l of standing(now)) console.log(`  ${l}`);
   const made = madeRows(began, now);
   console.log(`  new Problems rows: ${made.length}${made.length ? "" : ", so no join got worse"}`);
-  for (const r of made) console.log(`    ${r.id}  ${formatTimeTenths(r.compTime ?? 0)}  ${saidOf(r)}`);
+  for (const r of made) console.log(`    ${r.id}  ${formatTimeTenths(r.compTime ?? 0)}  ${saidOf(r)}${r.rule === "tau-tight-seam" || r.rule === "tau-run-on" ? `; add space there: edit-comp {"op":"pause","at":"${formatTimeTenths(r.compTime ?? 0)}","seconds":0.35}` : ""}`);
   const slivers = now.rows.filter((r) => openRow(r) && isSliver(r));
   for (const r of slivers) console.log(`  sliver ${r.id}  ${formatTimeTenths(r.compTime ?? 0)}: ${r.sliverAction ?? "listen"}${r.sliverWhy ? ` (${r.sliverWhy})` : ""}`);
   if (slivers.some((r) => r.sliverAction === "absorb" || r.sliverAction === "delete")) console.log(`  ${commandLine("edit", "resolve-slivers", { more: [projectId], flags: { composition: comp }, preview: true })} does those it can`);

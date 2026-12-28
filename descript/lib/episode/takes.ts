@@ -53,9 +53,10 @@ function voices(tape: Tape): Voices {
     for (const source of tape.sources) {
       const { seq, from } = source;
       if (!seq) continue;
+      // (as many as the tape has: its words are the text's, not the timed ones beside it)
       // each speaker's words, by the voice id the sequence has on them: the most used is theirs
       const ids = new Map<string, Map<string, number>>();
-      seq.formattedWords.flatMap((w) => wordKeys(w.bare).map(() => w.speaker?.speakerId)).forEach((id, i) => {
+      seq.formattedWords.flatMap((w) => wordKeys(w.formatted).map(() => w.speaker?.speakerId)).forEach((id, i) => {
         const of = getOrMake(ids, tape.toks[from + i].spk, () => new Map<string, number>());
         if (id) of.set(id, (of.get(id) ?? 0) + 1);
       });

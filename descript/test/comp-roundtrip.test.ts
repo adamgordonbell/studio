@@ -12,6 +12,8 @@ import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { lintForSave } from "../lib/save-gate.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
 import { pullComp } from "../lib/comp-roundtrip/pull.js";
+import { legalCut } from "../lib/episode/legal-cut.js";
+import { oneSource } from "../lib/episode/sources.js";
 import { timesAcross, seamView, matchAcross, twinCopies } from "../lib/comp-roundtrip/across.js";
 import { planPush, applyPush, newlyDoubled } from "../lib/comp-roundtrip/push.js";
 import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
@@ -109,8 +111,23 @@ function push(edit: (md: string) => string) {
 describe("comp-roundtrip", () => {
   it("pulls every played word into one line with its clip", () => {
     const { markdown, map } = pullComp(buildProject(), "Cut");
-    expect(line(markdown)).toBe("> Unknown: aa bb cc dd gg hh");
+    expect(line(markdown)).toBe("> Unknown: aa bb cc dd ... gg hh");
     expect(map.words.map((w) => w.tau)).toEqual(["tau-1", "tau-1", "tau-2", "tau-2", "tau-3", "tau-3"]);
+  });
+
+  it("says where words are cut out inside a line, so that what it writes is a legal cut", () => {
+    const { markdown } = pullComp(buildProject(), "Cut"), tape = oneSource("> Unknown: aa bb cc dd ee ff gg hh\n");
+    expect(legalCut(markdown, tape)).toMatchObject({ ok: true });
+    expect(legalCut(markdown.replace(" ... ", " "), tape)).toMatchObject({ ok: false });
+  });
+
+  it("another speaker's word in between is no cut", () => {
+    const p = buildProject();
+    const own = p.sequences[0].formattedWords;
+    p.voiceMap.byId.set("v1", "ann");
+    p.voiceMap.byId.set("v2", "bob");
+    own.forEach((w, i) => { w.speaker = { speakerId: i === 4 || i === 5 ? "v2" : "v1" }; });
+    expect(pullComp(p, "Cut").markdown).not.toContain("...");
   });
 
   it("identity: no edit touches nothing", () => {
@@ -123,14 +140,14 @@ describe("comp-roundtrip", () => {
 
   it("deleting a word re-cuts only its clip", () => {
     const { res, gate, repull } = push((md) => md.replace("cc dd", "dd"));
-    expect(line(repull)).toBe("> Unknown: aa bb dd gg hh");
+    expect(line(repull)).toBe("> Unknown: aa bb ... dd ... gg hh");
     expect([...res.touched]).toEqual(["tau-2"]);
     expect(res.verify).toMatchObject({ streamEqual: true, preservedOk: true });
     expect(gate).toEqual([]);
   });
 
   it("reordering moves whole clips, untouched", () => {
-    const { res, gate, repull } = push((md) => md.replace("aa bb cc dd gg hh", "gg hh aa bb cc dd"));
+    const { res, gate, repull } = push((md) => md.replace("aa bb cc dd ... gg hh", "gg hh aa bb cc dd"));
     expect(ids(res.project)).toEqual(["tau-3", "tau-1", "tau-2"]);
     expect(res.touched.size).toBe(0);
     expect(repull).toContain("> Unknown: gg hh");
@@ -139,16 +156,16 @@ describe("comp-roundtrip", () => {
   });
 
   it("splitting a clip to reorder within it", () => {
-    const { res, gate } = push((md) => md.replace("aa bb cc dd gg hh", "bb aa cc dd gg hh"));
+    const { res, gate } = push((md) => md.replace("aa bb cc dd ... gg hh", "bb aa cc dd ... gg hh"));
     expect(res.verify).toMatchObject({ streamEqual: true, preservedOk: true });
     expect(gate).toEqual([]);
   });
 
   it("restores a word from the source gap between its neighbours", () => {
-    const { res, plan, gate, repull } = push((md) => md.replace("dd gg", "dd ee gg"));
+    const { res, plan, gate, repull } = push((md) => md.replace("dd ... gg", "dd ee ... gg"));
     expect(plan.restored).toHaveLength(1);
     expect(plan.restored[0]).toMatchObject({ inGap: true, s: 4, e: 5 });
-    expect(line(repull)).toBe("> Unknown: aa bb cc dd ee gg hh");
+    expect(line(repull)).toBe("> Unknown: aa bb cc dd ee ... gg hh");
     expect(res.verify).toMatchObject({ streamEqual: true, preservedOk: true });
     expect(gate).toEqual([]);
   });
@@ -186,7 +203,7 @@ describe("comp-roundtrip", () => {
   it("refuses a word that is not on tape and keeps the word it replaced", () => {
     const { plan, res, repull } = push((md) => md.replace("cc dd", "zz dd"));
     expect(plan.refusals).toEqual([expect.objectContaining({ words: ["zz"] })]);
-    expect(line(repull)).toBe("> Unknown: aa bb cc dd gg hh");
+    expect(line(repull)).toBe("> Unknown: aa bb cc dd ... gg hh");
     expect(res.touched.size).toBe(0);
     expect(res.verify.streamEqual).toBe(true);
   });
@@ -194,7 +211,7 @@ describe("comp-roundtrip", () => {
   it("restores a line from the recording with a cut word skipped", () => {
     // bb and dd already play; the new line asks for "bb dd ee" again — cc sits between bb and dd
     // in the recording and is skipped, so it comes back as two clips: [bb] and [dd ee]
-    const { plan, res, gate } = push((md) => md.replace("> Unknown: aa bb cc dd gg hh", "> Unknown: aa bb cc dd gg hh\n\n> Unknown: bb dd ee"));
+    const { plan, res, gate } = push((md) => md.replace("> Unknown: aa bb cc dd ... gg hh", "> Unknown: aa bb cc dd ... gg hh\n\n> Unknown: bb dd ee"));
     expect(plan.refusals).toEqual([]);
     expect(plan.restored.map((r) => r.words)).toEqual([["bb"], ["dd", "ee"]]);
     expect(res.verify).toMatchObject({ streamEqual: true, preservedOk: true });
@@ -213,7 +230,7 @@ describe("comp-roundtrip", () => {
     const res = applyPush(project, map, plan);
     expect(res.headings).toMatchObject([{ kind: "moved", text: "Second" }]);
     expect(res.verify).toMatchObject({ streamEqual: true, headingsOk: true });
-    expect(pullComp(res.project, "Cut").markdown).toContain("> Unknown: aa bb cc\n\n## Second\n\n> Unknown: dd gg hh");
+    expect(pullComp(res.project, "Cut").markdown).toContain("> Unknown: aa bb cc\n\n## Second\n\n> Unknown: dd ... gg hh");
   });
 
   it("a heading added between two words of a clip, and taken out again: only its marker comes and goes", () => {
@@ -223,7 +240,7 @@ describe("comp-roundtrip", () => {
     expect(added.headings).toMatchObject([{ kind: "not in composition", text: "New" }]);
     expect([added.touched.size, added.moves, added.verify.headingsOk]).toEqual([0, 0, true]);
     const now = pullComp(added.project, "Cut");
-    expect(now.markdown).toContain("> Unknown: aa bb cc\n\n## New\n\n> Unknown: dd gg hh");
+    expect(now.markdown).toContain("> Unknown: aa bb cc\n\n## New\n\n> Unknown: dd ... gg hh");
     const out = applyPush(added.project, now.map, planPush(added.project, now.map, markdown));
     expect(out.headings).toMatchObject([{ kind: "not in draft", text: "New" }]);
     expect(pullComp(out.project, "Cut").markdown).toBe(markdown);

@@ -42,6 +42,8 @@ export interface MapWord {
   s: RefT;
   e: RefT;
   sp: string;
+  /** words of the recording between the word before it and this one are cut out: ` ... ` in a line */
+  cut?: true;
   /** Comp time the word starts at, at pull time (for mapping ear-note times across edits). */
   c?: number;
 }
@@ -169,6 +171,16 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
     lineStart = -1;
   };
 
+  let lastRef: string | undefined;
+  /** Does this speaker say a word of the recording between these two times? What another says there is no cut of theirs. */
+  const between = (ref: string | undefined, sp: string, from: RefT, to: RefT): boolean => {
+    const said = refToWords.get(ref ?? "") ?? [], mid = (w: FormattedWord): number => (w.startTime + w.endTime) / 2;
+    let lo = 0, hi = said.length; // in time order
+    while (lo < hi) { const m = (lo + hi) >> 1; if (mid(said[m]) <= from) lo = m + 1; else hi = m; }
+    for (; lo < said.length && mid(said[lo]) < to; lo++) if (tokenKey(said[lo].formatted) && speakerOf(project, said[lo]) === sp) return true;
+    return false;
+  };
+
   let pending: TauMarker[] = []; // markers past the last word of their tau: before the next word
   const emitHeads = (hs: TauMarker[]) => {
     if (!hs.length) return;
@@ -197,8 +209,10 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
         lineStart = words.length;
         lineSp = sp;
       }
+      const skipped = !splice && lineStart < words.length && lastRef === seg.mediaRefId && between(seg.mediaRefId, sp, prev.e, w.startTime);
+      lastRef = seg.mediaRefId;
       const c = clipOut(seg, clock, later<RefT>(w.startTime, seg.offset)); // a word its clip starts partway into is heard from the clip's start
-      words.push({ t: w.formatted, n, tau: tau.id, ti, s: w.startTime, e: w.endTime, sp, c: Math.round(c * 100) / 100 });
+      words.push({ t: w.formatted, n, tau: tau.id, ti, s: w.startTime, e: w.endTime, sp, ...(skipped ? { cut: true } : {}), c: Math.round(c * 100) / 100 });
       wordAt.push(c);
     });
     pending.push(...heads);
@@ -223,7 +237,9 @@ export function writePull(map: PullMap, wordAt: readonly number[] = map.words.ma
       return;
     }
     const text = words.slice(l.w[0], l.w[1]).map((x) => x.t).join(" ");
-    md.push(bare[i] ? text : `> ${l.sp}: ${text}`, "");
+    // where words are cut out inside a line, a draft says so: without the mark it is no legal cut
+    const cut = words.slice(l.w[0], l.w[1]).map((x, k) => (k && x.cut ? `... ${x.t}` : x.t)).join(" ");
+    md.push(bare[i] ? cut : `> ${l.sp}: ${cut}`, "");
     timed.push(`[${formatTime(wordAt[l.w[0]])}] ${bare[i] ? "" : `${l.sp}: `}${text}`, "");
   });
   return { markdown: md.join("\n"), timed: timed.join("\n") };

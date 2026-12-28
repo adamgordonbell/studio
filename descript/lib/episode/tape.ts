@@ -19,7 +19,8 @@ import { pickSequence } from "./sequence-markdown.js";
 import { parse, type Parsed, type Tok } from "./sync-text.js";
 
 export interface SeqWord {
-  /** the word as the sequence stores it (any punctuation is ignored) */
+  /** the word as the sequence's text has it, which is what `sync` writes in the transcript: the timed word beside it may
+   *  have lost a hyphen, and be one word where the text has two (any punctuation is ignored) */
   text: string;
   /** sequence clock, seconds */
   t0: number;
@@ -86,7 +87,7 @@ export function readTape(project: ResolvedProject, sources: Sources<string>): Ta
     // the draft's label is looked for under the voice's name, so a bare transcript's one name has to be it
     const [said] = seq.formattedWords.flatMap((w) => project.voiceMap.byId.get(w.speaker?.speakerId ?? "") ?? []);
     if (voice && voice.key !== UNLABELLED && said && said.toLowerCase() !== voice.key) throw new Error(`data.toml says ${source.speakers?.[0]} talks in ${source.sequence ? `"${source.sequence}"` : "the sequence"}, and its voice there is "${said}"`);
-    return { source, seq, words: seq.formattedWords.map((w) => ({ text: w.bare ?? w.formatted ?? "", t0: w.startTime, t1: w.endTime })) };
+    return { source, seq, words: seq.formattedWords.map((w) => ({ text: w.formatted, t0: w.startTime, t1: w.endTime })) };
   }));
 }
 

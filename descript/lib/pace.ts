@@ -10,8 +10,8 @@
  * each begin sooner and end later, by about OVER; and most pauses that a trim leaves are within a tenth of a second of SHORT.
  * So the count hangs on hundredths of a second, and a rate is said to be outside its range only where it still is with
  * OVER a little less and a little more. Checked against the detector on two episodes, one gated and one with its room left in
- * (theirs, then this): 0.92 and 0.91, 0.65 and 0.60 for SHORT; 0.18 and 0.18, 0.07 and 0.05 for LONG; 0.35 and 0.37, 0.38 and
- * 0.40 s for the typical one.
+ * (theirs, then this): 0.92 and 0.91, 0.65 and 0.60 for SHORT; 0.18 and 0.18, 0.07 and 0.05 for LONG; 0.35 and 0.36, 0.38 and
+ * 0.39 s for the typical one.
  *
  * Only the recording that is played most is counted: no narration.
  */
@@ -64,9 +64,11 @@ export function paceOf(regions: readonly { start: number; end: number; duration:
 
 /** s — the shortest pause that is one, by ear */
 const PAUSE = 0.15;
+/** s — how much longer the middle one is by level than by the detector, as checked on two episodes */
+const TYPICAL_OVER = 0.1;
 /** s — the middle one of the pauses inside a turn; undefined where there is none. */
 export function typicalPause(regions: readonly { start: number; end: number; duration: number }[], { words }: Heard): number | undefined {
-  const turns = turnsOf(words), over = OVER[1];
+  const turns = turnsOf(words), over = TYPICAL_OVER;
   const long = regions.filter((r) => r.duration - over >= PAUSE && turns.some((t) => t.start + TURN_EDGE < r.start && r.end < t.end - TURN_EDGE)).map((r) => r.duration - over);
   return long.sort((a, b) => a - b).at(Math.floor(long.length / 2));
 }

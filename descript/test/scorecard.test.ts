@@ -32,7 +32,7 @@ describe("the scorecard", () => {
     expect(said(card({ baseline: null }), /ann/)[0]).toMatch(/nothing to compare with/);
   });
   it("counts the pauses a minute, and the usual one", () => {
-    expect(said(card(), /typical pause/)[0]).toMatch(/0.30 ● in/);
+    expect(said(card(), /typical pause/)[0]).toMatch(/0.28 ● in/);
     expect(said(card(), /inside a turn, a minute/)[0]).toMatch(/0.00 ● in/);
     expect(said(card({ pauses: pauses(28, 1.2) }), /a minute/).slice(0, 2)).toEqual([expect.stringMatching(/2.80 ● in/), expect.stringMatching(/2.80 ▲ over/)]);
   });

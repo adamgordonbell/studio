@@ -58,6 +58,8 @@ The decisions are made as they stand; the result is listened to once, whole.
   does not ask again, and the editor's own trims leave those pauses alone.
 - **`--apply` ends with the close calls**: those named in `close`, and those that went against what the page said of them (a mute of
   a word somebody answers, a pause kept in the middle of a thought). Each has its time now, its words and what was done.
+- **A trim cuts the middle of a pause**, with any breath in it. `descript edit silence --keep-breaths` goes round a quiet breath, and
+  takes a louder one for a sound that ends the pause. It is not the usual way: it changes up to a third of the trims of a whole recording.
 - **Slivers are not on the page**: they cannot be judged from words. They are listed with what `edit resolve-slivers` would do.
 - **Sequence text from an older rule** has to be rebuilt first, or no mute could be undone. `--apply` refuses and names the command.
 - It ends by bringing the transcript and drafts up to date (`--no-sync` leaves them).
@@ -73,7 +75,8 @@ own published two-host episodes (`lib/pace.ts`; other shows are elsewhere):
 | pauses of 0.7 s and more inside one speaker's turn | 0.6–0.9 |
 | pauses of 1 s and more anywhere | up to 0.23 |
 
-They are counted from the level and set to agree with the speech detector the ranges came from. Many pauses are within a few
+They are counted from the level, 30 dB under the local voice, and set to agree with the speech detector the ranges came from.
+`descript lint <project> --composition <name>` prints the same two beside other shows, with the holes and noise in the room. Many pauses are within a few
 hundredths of a second of 0.7 s, so a rate that such a small difference would move across the edge is called too near to call.
 
 They say when to stop, not which pause goes. A result under the range has lost pauses the talk needs.

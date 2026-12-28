@@ -65,13 +65,16 @@ The decisions are made as they stand; the result is listened to once, whole.
 ## The numbers beside it
 
 It prints, before and after, each speaker's filler rate beside their usual (`descript filler-baseline`,
-[filler-removal.md](filler-removal.md#where-they-are-thickest)), and two rates of pauses beside the range that two published
-chat shows and our own episodes gave (`lib/pace.ts`):
+[filler-removal.md](filler-removal.md#where-they-are-thickest)), and two rates of pauses beside the range of three of our
+own published two-host episodes (`lib/pace.ts`; other shows are elsewhere):
 
 | | Usual, a minute |
 |---|---|
 | pauses of 0.7 s and more inside one speaker's turn | 0.6–0.9 |
-| pauses of 1 s and more anywhere | 0.06–0.23 |
+| pauses of 1 s and more anywhere | up to 0.23 |
+
+They are counted from the level and set to agree with the speech detector the ranges came from. Many pauses are within a few
+hundredths of a second of 0.7 s, so a rate that such a small difference would move across the edge is called too near to call.
 
 They say when to stop, not which pause goes. A result under the range has lost pauses the talk needs.
 

@@ -1,7 +1,7 @@
 /** tidy-page.test.ts — the page a judge reads and the marks that come back (lib/tidy-page.ts), and the pace beside it (lib/pace.ts). */
 import { describe, expect, it } from "vitest";
 import type { ToMute } from "../lib/filler-mutes.js";
-import { paceLines, paceOf } from "../lib/pace.js";
+import { paceLines, paceOf, turnsOf } from "../lib/pace.js";
 import type { Heard, HeardWord } from "../lib/plays.js";
 import type { IdRow } from "../lib/problem-loop.js";
 import { besideGap, closeCalls, idsOnPage, judgePage, pauseHints, pausesToJudge, readMarks, spacesToJudge } from "../lib/tidy-page.js";
@@ -81,9 +81,21 @@ describe("the pace", () => {
   it("counts the talk and not the narration, a turn's pauses from 0.7 s and any from 1 s", () => {
     const talk = [clip("a", 0, 60, 0), clip("b", 60, 120, 90), clip("n", 120, 150, 0, "narration")];
     const at = said(["x", "Ann", "a", 1], ["y", "Ann", "a", 10], ["z", "Bob", "b", 70], ["n", "Nan", "n", 125], ["o", "Nan", "n", 140]), quiet = (start: number, duration: number) => ({ start, duration, end: start + duration });
-    expect(paceOf([quiet(5, 0.8), quiet(30, 1.2), quiet(130, 2)], { words: at, clips: talk })).toEqual({ turn: 0.5, anywhere: 0.5 });
+    expect(paceOf([quiet(5, 0.8), quiet(30, 1.2), quiet(130, 2)], { words: at, clips: talk })).toEqual({ turn: [0.5, 0.5, 0], anywhere: [0.5, 0.5, 0.5] });
   });
   it("is said beside its range, and a rate under it is a warning to keep more", () => {
-    expect(paceLines({ turn: 0.7, anywhere: 0.02 })).toEqual([expect.stringMatching(/0\.70 a minute \(usual 0\.6–0\.9: within it/), expect.stringMatching(/0\.02 a minute .*UNDER it.*keep more/)]);
+    const said = (...turn: [number, number, number]) => paceLines({ turn, anywhere: [0, 0, 0] })[0];
+    expect(said(0.8, 0.7, 0.6)).toMatch(/0\.70 a minute \(usual 0\.6–0\.9: within it/);
+    expect(said(0.5, 0.4, 0.3)).toMatch(/UNDER it.*keep more/);
+    expect(said(1.8, 1.5, 1.3)).toMatch(/⚠ over it/);
+  });
+  it("is no warning where a few hundredths of a second decide it, nor where there is no long pause at all", () => {
+    expect(paceLines({ turn: [2.2, 1.1, 0.8], anywhere: [0, 0, 0] })).toEqual([expect.stringMatching(/1\.10 .*too near its edge to call/), expect.stringMatching(/0\.00 a minute \(usual up to 0\.23: within it/)]);
+  });
+  it("a word or two from the other speaker does not end a turn, and a pause at a turn's edge is not in it", () => {
+    const talk = [clip("a", 0, 60, 0)], q = (start: number) => ({ start, end: start + 1, duration: 1 });
+    const at = said(["x", "Ann", "a", 1], ["y", "Ann", "a", 5], ["yeah", "Bob", "a", 7], ["z", "Ann", "a", 9], ["so", "Bob", "a", 20], ["I", "Bob", "a"], ["think", "Bob", "a"], ["not", "Bob", "a"]);
+    expect(turnsOf(at).map((t) => [t.speaker, t.start, t.end])).toEqual([["Ann", 1, 9.5], ["Bob", 20, 23.5]]);
+    expect(paceOf([q(5.8), q(7.7), q(15)], { words: at, clips: talk }).turn[1]).toBe(2);
   });
 });

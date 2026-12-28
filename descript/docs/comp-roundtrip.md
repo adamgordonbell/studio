@@ -83,6 +83,8 @@ A push is correct when all of these hold, checked in memory on every dry run and
 6. **Ear.** The seams the push made play clean (human check; the plan lists them with comp times).
 7. **No doubled audio.** No two clips next to each other play the same stretch of the recording
    unless they already did: a restored span over audio the clip beside it plays is never saved.
+   An overlap that was there before, by as much or more, is told by its audio, whatever ids the
+   clips have now; it is listed, and stops nothing.
 
 **Edge words.** Before any search, a restored stretch is checked against the clip it touches on
 its line: if its words, verbatim (`tokenKey`) and by the same speaker, are the recording's words

@@ -20,7 +20,7 @@
  *                 moved and reworded.
  *   4. VERIFY  in memory: the result's word stream equals the edited markdown's (minus refusals),
  *              every clip the edit didn't reach is unchanged, and no two neighbouring clips newly
- *              play the same audio (`newlyDoubled`).
+ *              play the same audio (`doubledAudio`).
  *
  * Clips are never re-specified unless their kept span changes, so FST micro-edits, blocked spans
  * and auto-ops cuts outside the edit survive. Pure: no I/O; the CLI owns load/gate/save.
@@ -657,38 +657,42 @@ export interface PushResult {
     streamEqual: boolean; firstDiff: number; ctxGot: string; ctxWant: string; preservedOk: boolean; preservedBad: string[]; headingsOk: boolean; headingsBad: string[];
     /** source audio two neighbouring clips of the result both play, that they did not before
      *  (a restored span over audio the clip beside it already plays): never saved */
-    doubled: { ref: string; s: RefT; e: RefT }[];
+    doubled: Doubled[];
+    /** the same, where the composition did so before the push, by as much: said, and no reason not to save */
+    doubledBefore: Doubled[];
   };
 }
 
 /** Overlaps shorter than this (s) are rounding, not audio played twice. */
 const DOUBLE_TOL = 0.002;
 
+/** A stretch of a recording that two clips next to each other both play. */
+export interface Doubled { ref: string; s: RefT; e: RefT }
+
 /**
- * Audio played twice in a row that was not before: two clips next to each other in the result
+ * Audio played twice in a row, what was not before (`now`) and what was (`old`): two clips next to each other in the result
  * that overlap in the recording (a restored span over audio the clip beside it already plays —
  * a stutter). Repeats further apart (a teaser, a line said again on purpose) are not doubling.
  * A struck clip plays nothing. One muted to gain 0 counts all the same: it is a patched word
  * (patch-word-edits.ts), and audio over its span would say the word beside its new take.
  */
-export function newlyDoubled(before: Tau[], after: Tau[]): { ref: string; s: RefT; e: RefT }[] {
-  const playing = (ts: Tau[]) => ts.filter(isAudioTau).filter((t) => !t.isBlocked && t.audioSegment.duration > 0);
-  const overlap = (x: AudioTau, y: AudioTau): [RefT, RefT] | null => {
-    const a = x.audioSegment, b = y.audioSegment;
-    if (a.mediaRefId !== b.mediaRefId) return null;
-    const s0 = later(a.offset, b.offset), s1 = earlier(plus(a.offset, a.duration), plus(b.offset, b.duration));
-    return s1 - s0 > DOUBLE_TOL ? [s0, s1] : null;
+export function doubledAudio(before: Tau[], after: Tau[]): { now: Doubled[]; old: Doubled[] } {
+  const pairs = (ts: Tau[]): Doubled[] => {
+    const playing = ts.filter(isAudioTau).filter((t) => !t.isBlocked && t.audioSegment.duration > 0);
+    return playing.slice(1).flatMap(({ audioSegment: b }, i) => {
+      const a = playing[i].audioSegment;
+      const s = later(a.offset, b.offset), e = earlier(plus(a.offset, a.duration), plus(b.offset, b.duration));
+      return a.mediaRefId === b.mediaRefId && e - s > DOUBLE_TOL ? [{ ref: a.mediaRefId, s, e }] : [];
+    });
   };
-  const was = new Map<string, number>();
-  const b = playing(before);
-  for (let i = 0; i + 1 < b.length; i++) { const o = overlap(b[i], b[i + 1]); if (o) was.set(`${b[i].id}|${b[i + 1].id}`, o[1] - o[0]); }
-  const out: { ref: string; s: RefT; e: RefT }[] = [];
-  const a = playing(after);
-  for (let i = 0; i + 1 < a.length; i++) {
-    const o = overlap(a[i], a[i + 1]);
-    if (o && !((was.get(`${a[i].id}|${a[i + 1].id}`) ?? -1) >= o[1] - o[0] - DOUBLE_TOL)) out.push({ ref: a[i].audioSegment.mediaRefId, s: o[0], e: o[1] });
+  const was = pairs(before), now: Doubled[] = [], old: Doubled[] = [];
+  for (const d of pairs(after)) {
+    // by the audio, not the clips' ids: a clip cut again has a new one. Each stands for one, so a second copy is new
+    const i = was.findIndex((w) => w.ref === d.ref && d.s >= w.s - DOUBLE_TOL && d.e <= w.e + DOUBLE_TOL);
+    if (i >= 0) was.splice(i, 1);
+    (i >= 0 ? old : now).push(d);
   }
-  return out;
+  return { now, old };
 }
 
 const DEL = -1;
@@ -969,9 +973,10 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     listenAt.push({ at: places[i].end, before: bw, after: aw });
   }
 
+  const doubled = doubledAudio(taus, final);
   return {
     project: p1, steps, touched, removed: [...removed, ...dropped], created, moves: moveEdits.length, listenAt, headings, pulled: pullComp(p1, map.comp).map,
-    verify: { streamEqual, firstDiff: fd, ctxGot: ctx(got), ctxWant: ctx(plan.expect), preservedOk: preservedBad.length === 0, preservedBad, headingsOk: headBad.length === 0, headingsBad: headBad, doubled: newlyDoubled(taus, final) },
+    verify: { streamEqual, firstDiff: fd, ctxGot: ctx(got), ctxWant: ctx(plan.expect), preservedOk: preservedBad.length === 0, preservedBad, headingsOk: headBad.length === 0, headingsBad: headBad, doubled: doubled.now, doubledBefore: doubled.old },
   };
 }
 

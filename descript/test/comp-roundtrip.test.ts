@@ -15,7 +15,7 @@ import { pullComp } from "../lib/comp-roundtrip/pull.js";
 import { legalCut } from "../lib/episode/legal-cut.js";
 import { oneSource } from "../lib/episode/sources.js";
 import { timesAcross, seamView, matchAcross, twinCopies } from "../lib/comp-roundtrip/across.js";
-import { planPush, applyPush, newlyDoubled } from "../lib/comp-roundtrip/push.js";
+import { planPush, applyPush, doubledAudio } from "../lib/comp-roundtrip/push.js";
 import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
 import type { AlignmentWord, Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";
 
@@ -326,15 +326,23 @@ describe("apply --restore: edge words from right against the line's clip", () =>
   });
 });
 
-describe("newlyDoubled", () => {
+describe("doubledAudio", () => {
   const clip = (id: string, s: number, e: number) => Object.assign(makeTau({ text: "x\n", mediaRefId: "combined-1", offset: asTrack(s), duration: e - s }), { id });
   it("flags two neighbouring clips that now overlap in the recording, not repeats further apart or overlaps that were there", () => {
     const a = clip("a", 0, 2), b = clip("b", 2, 4), c = clip("c", 6, 8);
-    expect(newlyDoubled([a, b, c], [a, clip("r", 1, 3), b, c])).toEqual([{ ref: "combined-1", s: 1, e: 2 }, { ref: "combined-1", s: 2, e: 3 }]);
-    expect(newlyDoubled([a, b, c], [a, b, c, clip("r", 0, 2)])).toEqual([]); // a repeat, not a stutter
+    expect(doubledAudio([a, b, c], [a, clip("r", 1, 3), b, c]).now).toEqual([{ ref: "combined-1", s: 1, e: 2 }, { ref: "combined-1", s: 2, e: 3 }]);
+    expect(doubledAudio([a, b, c], [a, b, c, clip("r", 0, 2)]).now).toEqual([]); // a repeat, not a stutter
     const o = clip("o", 1.5, 3);
-    expect(newlyDoubled([a, o], [a, o])).toEqual([]);
+    expect(doubledAudio([a, o], [a, o]).now).toEqual([]);
   });
+
+  const a = clip("a", 0, 2), o = clip("o", 1.5, 3), was = { ref: "combined-1", s: 1.5, e: 2 };
+  it.each([
+    ["one of the two is cut again somewhere else, and has a new id", [clip("a2", 1, 2), o], [], [was]],
+    ["it is less than it was", [clip("a2", 0, 1.8), o], [], [{ ...was, e: 1.8 }]],
+    ["it is more than it was", [clip("a2", 0, 2.5), o], [{ ...was, e: 2.5 }], []],
+    ["there is a second one like it", [a, o, clip("a2", 0, 2), clip("o2", 1.5, 3)], [{ ...was, s: 1.5, e: 2 }, was], [was]],
+  ])("an overlap that was there: %s", (_, after, now, old) => expect(doubledAudio([a, o], after)).toEqual({ now, old }));
 });
 
 describe("timesAcross", () => {

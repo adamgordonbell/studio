@@ -76,7 +76,7 @@ import type { ResolvedProject } from "../lib/types.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
 import { planPush, applyPush, firstDiff, type PushPlan, type PushResult } from "../lib/comp-roundtrip/push.js";
 import { timesAcross, seamView, twinCopies } from "../lib/comp-roundtrip/across.js";
-import { formatTimeTenths as fmt } from "../lib/utils.js";
+import { formatTimeHundredths as fmtHundredths, formatTimeTenths as fmt } from "../lib/utils.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { newRoughJoins } from "./rough-joins.js";
@@ -236,7 +236,9 @@ export function pushVerdict(
   const v = res.verify;
   lines.push(`   round trip:   ${v.streamEqual ? "✓ the result reads back as the edited markdown" : `✗ diverges at word ${v.firstDiff}\n     got:  ${v.ctxGot}\n     want: ${v.ctxWant}`}`);
   lines.push(`   preservation: ${v.preservedOk ? "✓ every clip the edit didn't reach is unchanged" : `✗ ${v.preservedBad.length} clip(s) changed outside the edit: ${v.preservedBad.slice(0, 5).join(", ")}`}`);
-  lines.push(`   doubled audio: ${v.doubled.length === 0 ? "✓ no clip replays audio the clip beside it plays" : `✗ ${v.doubled.length} stretch(es) of the recording would play twice in a row — a restored span over audio the clip beside it already plays: ${v.doubled.slice(0, 5).map((d) => `${fmt(d.s)}–${fmt(d.e)}`).join(", ")}`}`);
+  const spans = (ds: typeof v.doubled) => ds.slice(0, 5).map((d) => `${fmtHundredths(d.s)}–${fmtHundredths(d.e)}`).join(", ");
+  lines.push(`   doubled audio: ${v.doubled.length === 0 ? `✓ no clip ${v.doubledBefore.length ? "newly " : ""}replays audio the clip beside it plays` : `✗ ${v.doubled.length} stretch(es) of the recording would play twice in a row — a restored span over audio the clip beside it already plays: ${spans(v.doubled)}`}`);
+  if (v.doubledBefore.length) lines.push(`   ⚠ ${v.doubledBefore.length} stretch(es) of the recording played twice in a row before this edit too, and still do: ${spans(v.doubledBefore)}`);
   lines.push(`   headings:     ${v.headingsOk ? `✓ the composition's are the md's${res.headings.length ? ` (${res.headings.length} put right)` : ""}` : `✗ ${v.headingsBad.join("; ")}`}`);
   if (twins.length) lines.push(`   ⚠ twin copies: ${twins.length} kept run(s) whose identical twin sits right where the tape resumes — check they came from the right sentence: ${twins.slice(0, 5).map((t) => `"${t.words}" (${fmt(t.at)})`).join(", ")}`);
   return {

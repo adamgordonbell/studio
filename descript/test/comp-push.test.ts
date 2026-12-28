@@ -14,7 +14,7 @@ vi.mock("../lib/store/project-store.js", () => ({ ProjectStore: function Project
 import { pullPaths, pushVerdict } from "../cli/comp-roundtrip.js";
 
 type Args = Parameters<typeof pushVerdict>;
-const good: Args[1]["verify"] = { streamEqual: true, firstDiff: 0, ctxGot: "", ctxWant: "", preservedOk: true, preservedBad: [], headingsOk: true, headingsBad: [], doubled: [] };
+const good: Args[1]["verify"] = { streamEqual: true, firstDiff: 0, ctxGot: "", ctxWant: "", preservedOk: true, preservedBad: [], headingsOk: true, headingsBad: [], doubled: [], doubledBefore: [] };
 const refusal = { ln: 1, sp: "Don", words: ["x"], why: "not on tape" } as unknown as Args[0]["refusals"][number];
 const verdict = (verify: Partial<typeof good>, o: { twins?: Args[2]; refusals?: Args[0]["refusals"]; allow?: boolean; moves?: number; touched?: string[] } = {}) =>
   pushVerdict({ refusals: o.refusals ?? [] }, { verify: { ...good, ...verify }, headings: [], moves: o.moves ?? 0, touched: new Set(o.touched) }, o.twins ?? [], o.allow ?? false);
@@ -23,6 +23,7 @@ it.each<[string, ReturnType<typeof verdict>, string[], RegExp]>([
   ["all well", verdict({}), [], /round trip: {3}✓/],
   ["reads back wrong", verdict({ streamEqual: false, firstDiff: 7, ctxGot: "a", ctxWant: "b" }), ["round trip failed"], /✗ diverges at word 7\n {5}got: {2}a\n {5}want: b/],
   ["a clip outside the edit changed", verdict({ preservedOk: false, preservedBad: ["t1"] }), ["preservation failed"], /✗ 1 clip\(s\) changed outside the edit: t1/],
+  ["audio twice before the edit too", verdict({ doubledBefore: [{ ref: "r", s: asRef(1), e: asRef(1.04) }] }), [], /⚠ 1 stretch.*before this edit too.*0:01\.00–0:01\.04/],
   ["audio twice", verdict({ doubled: [{ ref: "r", s: asRef(1), e: asRef(2) }] }), ["audio played twice (see above)"], /✗ 1 stretch/],
   ["a heading out of place", verdict({ headingsOk: false, headingsBad: ["Intro"] }), ["headings misplaced"], /✗ Intro/],
   ["a twin is only a warning", verdict({}, { twins: [{ words: "a b", at: 1 }] }), [], /⚠ twin copies: 1/],

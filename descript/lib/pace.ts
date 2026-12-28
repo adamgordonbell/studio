@@ -1,7 +1,7 @@
 /**
  * pace.ts — how many pauses a composition has a minute, beside the range of our own published episodes.
  *
- *   in      a composition's words and clips as heard, and its silences under QUIET (`planSilence(…).regions`, from SHORT up)
+ *   in      a composition's words and clips as heard, and its pauses, the short ones too (audio/heard-pauses.ts)
  *   out     the two rates, and a line for each with whether it is inside its range
  *   not     which pause to trim (docs/pause-rubric.md): a rate says when to stop, never which one goes
  *
@@ -9,19 +9,16 @@
  * shows are elsewhere: one well-known chat show has 1.7–2.9 a minute of SHORT, another 0–0.4.) A level hears the same pauses and hears
  * each begin sooner and end later, by about OVER; and most pauses that a trim leaves are within a tenth of a second of SHORT.
  * So the count hangs on hundredths of a second, and a rate is said to be outside its range only where it still is with
- * OVER a little less and a little more. Checked against the detector on three cuts, two of them of one episode, and one read
- * just before its last 16 pauses were shortened
- * (theirs, then this): 0.9 and 0.9, 1.9 and 1.6, 0.7 and 0.6 for SHORT; 0.07 and 0.04, 0.32 and 0.31, 0.16 and 0.15 for LONG.
+ * OVER a little less and a little more. Checked against the detector on two episodes, one gated and one with its room left in
+ * (theirs, then this): 0.92 and 0.91, 0.65 and 0.60 for SHORT; 0.18 and 0.18, 0.07 and 0.05 for LONG; 0.35 and 0.37, 0.38 and
+ * 0.40 s for the typical one.
  *
- * Only the recording that is played most is counted: no narration. Quiet is a fixed level: the silence trim's own follows the
- * voice, and hears three times as many.
+ * Only the recording that is played most is counted: no narration.
  */
 import type { Heard, HeardWord } from "./plays.js";
 
 /** s — a pause of this and more inside one speaker's turn is heard as one; anywhere, it takes a longer one */
 export const SHORT = 0.7, LONG = 1;
-/** amplitude, −50 dB */
-export const QUIET = 10 ** (-50 / 20);
 /** s — how much longer a pause is by level than by ear: the least, as a rule, the most */
 const OVER = [0.05, 0.08, 0.12] as const;
 /** a minute. Nothing is too few of the long ones: a whole published hour may have none */
@@ -63,6 +60,15 @@ export function paceOf(regions: readonly { start: number; end: number; duration:
   });
   const rate = (of: typeof pauses, least: number): Rate => { const [a, b, c] = OVER.map((over) => of.filter((p) => p.long - over >= least).length / minutes); return [a, b, c]; };
   return { turn: rate(pauses.filter((p) => p.turn), SHORT), anywhere: rate(pauses, LONG) };
+}
+
+/** s — the shortest pause that is one, by ear */
+const PAUSE = 0.15;
+/** s — the middle one of the pauses inside a turn; undefined where there is none. */
+export function typicalPause(regions: readonly { start: number; end: number; duration: number }[], { words }: Heard): number | undefined {
+  const turns = turnsOf(words), over = OVER[1];
+  const long = regions.filter((r) => r.duration - over >= PAUSE && turns.some((t) => t.start + TURN_EDGE < r.start && r.end < t.end - TURN_EDGE)).map((r) => r.duration - over);
+  return long.sort((a, b) => a - b).at(Math.floor(long.length / 2));
 }
 
 /** The last word before the middle of a stretch, and the first after it. */

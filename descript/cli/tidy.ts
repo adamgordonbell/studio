@@ -37,7 +37,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
-import { buildWordTimingMap, planSilence } from "../lib/audio/silence-plan.js";
+import { heardPauses } from "../lib/audio/heard-pauses.js";
+import { buildWordTimingMap } from "../lib/audio/silence-plan.js";
 import { applyCompEditPlan, asWritten, planCompEdits, type CompEditSpec } from "../lib/comp-edits.js";
 import { pullComp } from "../lib/comp-roundtrip/pull.js";
 import { resolveProjectEnergy, resolveTrackEnergyAsync, trackMeta, type TrackEnergy } from "../lib/audio/resolve-energy.js";
@@ -59,7 +60,7 @@ import { silenceTilesByRef } from "../lib/label-lift.js";
 import { labelNotes, labelsDirFor, labelsToDecide, readTrackLabelsByName } from "../lib/labels.js";
 import { liveRules, runLint } from "../lib/lint/index.js";
 import type { Issue } from "../lib/lint/types.js";
-import { paceLines, paceOf, QUIET, SHORT } from "../lib/pace.js";
+import { paceLines, paceOf } from "../lib/pace.js";
 import { cname, requireComposition } from "../lib/pick-comp.js";
 import { heardIn, type HeardWord } from "../lib/plays.js";
 import { saidOf, severalRows, withIds, type IdRow } from "../lib/problem-loop.js";
@@ -112,12 +113,12 @@ const isSliver = (r: IdRow): boolean => r.rule === "tau-suspect-sliver" && !r.pa
 /** What stands out in the composition, before and after. */
 function standing(look: Look, comp: string): string[] {
   const words = spokenOf(look.words), cast = castOf(words), baseline = readBaseline(), open = look.rows.filter(openRow);
-  const { taus } = requireComposition(look.project.compositions, comp), { regions } = planSilence(taus, look.mix, buildWordTimingMap(look.project), { minSilence: SHORT, silenceThreshold: QUIET });
+  const { taus } = requireComposition(look.project.compositions, comp), pauses = heardPauses(taus, look.mix, buildWordTimingMap(look.project));
   const slivers = open.filter(isSliver), fix = open.filter((r) => r.tier === "fix"), by = new Map<string, number>();
   for (const r of fix) by.set(r.rule, (by.get(r.rule) ?? 0) + 1);
   return [
     ...rateLines(ratesOf(words), (s) => usualFor(baseline, s, cast)),
-    ...paceLines(paceOf(regions, heardIn(look.project, comp))),
+    ...paceLines(paceOf(pauses, heardIn(look.project, comp))),
     `two thoughts run together: ${open.filter((r) => r.rule === "tau-run-on").length}`,
     `slivers: ${slivers.length}`,
     `fix rows: ${fix.length}${fix.length ? ` (${[...by].map(([rule, n]) => `${rule.replace(/^tau-/, "")} ${n}`).join(", ")})` : ""}`,

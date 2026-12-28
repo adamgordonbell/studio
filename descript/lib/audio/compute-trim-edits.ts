@@ -54,6 +54,7 @@ interface ComputeTrimOptions {
   /** A silence the editor dismissed in FST (tau-silence row → Ignore) is listed but never
    *  trimmed — the same veto remove-fillers and resolve-slivers honour. */
   isIgnored?: SilencePlanOptions["isIgnored"];
+  keepBreaths?: boolean;
 }
 
 export async function computeTrimSilenceEdits(
@@ -68,6 +69,7 @@ export async function computeTrimSilenceEdits(
     frontPad = FRONT_PAD,
     backPad = BACK_PAD,
     isIgnored,
+    keepBreaths,
   } = options;
 
   const comp = findComposition(project.compositions, compositionName);
@@ -83,7 +85,7 @@ export async function computeTrimSilenceEdits(
   const wordTimingMap = buildWordTimingMap(project);
 
   // Layers 2+3: one plan — regions, per-region items, and the batch minus dismissals.
-  const plan = planSilence(taus, energyMap, wordTimingMap, { silenceThreshold, minSilence, frontPad, backPad, isIgnored });
+  const plan = planSilence(taus, energyMap, wordTimingMap, { silenceThreshold, minSilence, frontPad, backPad, isIgnored, keepBreaths });
   const { audio, regions, totalSilence, tauEdits, edits } = plan;
   const thrDesc = silenceThreshold != null ? silenceThreshold.toFixed(6) : process.env.TRIM_THRESHOLD === "global" ? "global p90" : "local per-sample";
   console.log(`  Energy: ${audio.sampleRate}hz, ${audio.samples.length} samples (threshold: ${thrDesc})`);

@@ -28,6 +28,7 @@ import { renderedDuration } from "../coordinate-clock.js";
 import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
 import { renderAudio, buildTauMap, findSilentRegions, outsidePauses } from "./render.js";
 import { planEdits, silencesBetweenWords, type WordTimingMap } from "./trim-silence.js";
+import { breathsIn, without, type Breath } from "./breaths.js";
 import { candidates, maxEndTo, valueRange } from "../span-index.js";
 import { trimEditsToStoreEdits } from "./trim-silence-edits.js";
 
@@ -80,6 +81,12 @@ export interface SilencePlanOptions {
   minSilence?: number;
   frontPad?: number;
   backPad?: number;
+  /**
+   * Keep every breath whole (breaths.ts): a trim shortens the quiet around one, and a loud one ends the pause.
+   * Off unless asked. Without it a trim cuts the middle of the pause, breath or not, as every project so far was
+   * trimmed: on whole recordings hundreds of pauses would be planned another way.
+   */
+  keepBreaths?: boolean;
   /** A dismissed region is listed (ignored: true) but left out of the batch. */
   isIgnored?: (gap: Pick<SilenceItem, "refId" | "srcStart" | "srcEnd" | "run">) => boolean;
 }
@@ -173,19 +180,26 @@ export function planSilence(
   words: WordTimingMap,
   options: SilencePlanOptions = {},
 ): SilencePlan {
-  const { minSilence = MIN_SILENCE, frontPad = FRONT_PAD, backPad = BACK_PAD, isIgnored } = options;
+  const { minSilence = MIN_SILENCE, frontPad = FRONT_PAD, backPad = BACK_PAD, isIgnored, keepBreaths = false } = options;
   const audio = renderAudio(taus, energyMap);
   const mapping = buildTauMap(taus, audio.sampleRate);
   const threshold = silenceThresholdFor(audio, options.silenceThreshold);
   // each silence is its own row, so what a row says is silent has no word in it
   // (nor a pause somebody put there: each side of it counts by itself)
-  const regions = silencesBetweenWords(outsidePauses(findSilentRegions(audio, threshold, minSilence), taus, minSilence), taus, words);
+  const found = silencesBetweenWords(outsidePauses(findSilentRegions(audio, threshold, minSilence), taus, minSilence), taus, words);
+  const breaths: Breath[] = [];
+  const regions = !keepBreaths ? found : found.flatMap((region) => {
+    const here = breathsIn(audio, region), loud = here.filter((b) => b.loud);
+    breaths.push(...here);
+    if (loud.length === 0) return [region];
+    return without(region, loud).map((r) => ({ ...r, duration: r.end - r.start })).filter((r) => r.duration >= minSilence);
+  });
   const totalSilence = regions.reduce((s, r) => s + r.duration, 0);
 
   const items: SilenceItem[] = [];
   const batchRegions: SilentRegion[] = [];
   for (const region of regions) {
-    const te = planEdits([region], mapping, audio, words, frontPad, backPad);
+    const te = planEdits([region], mapping, audio, words, frontPad, backPad, breaths);
     if (te.length === 0) continue; // pads consumed it, or the clamped cut is under MIN_REMOVAL
     // Identity from the LARGEST removed span of the first (earliest) clip the region cuts —
     // `planEdits` sorts descending by tau index, so take the last entry.
@@ -217,7 +231,7 @@ export function planSilence(
     if (!ignored) batchRegions.push(region);
   }
 
-  const tauEdits = planEdits(batchRegions, mapping, audio, words, frontPad, backPad);
+  const tauEdits = planEdits(batchRegions, mapping, audio, words, frontPad, backPad, breaths);
   const edits = trimEditsToStoreEdits(tauEdits, taus);
   const saved = tauEdits.reduce((s, e) => s + savedBy(e, audioTauAt(taus, e.tauIndex)), 0);
   return { audio, regions, totalSilence, items, tauEdits, edits, saved, ignored: items.filter((i) => i.ignored).length };

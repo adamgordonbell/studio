@@ -23,6 +23,7 @@ import type {
 } from "../types.js";
 import { tauCompStarts, clipOut, clipSrc, compPlaces, playsFor } from "../coordinate-clock.js";
 import { isHeard } from "../heard.js";
+import { BREATH_PAD, without, type Breath } from "./breaths.js";
 import { candidates } from "../span-index.js";
 import { pushTo } from "../maps.js";
 import { wordsInSpan } from "../word-slice.js";
@@ -233,6 +234,7 @@ export function placeCut(
  *
  * A word the clip keeps is never cut: a region is planned as the silences around the words in it
  * (`silencesBetweenWords`), and keep boundaries are snapped to word edges to prevent straddling.
+ * Nor is one of the `breaths` given: the cut is what is left of it around them.
  */
 export function planEdits(
   regions: SilentRegion[],
@@ -241,6 +243,7 @@ export function planEdits(
   wordTimingMap: WordTimingMap,
   frontPad: PlayDur = FRONT_PAD,
   backPad: PlayDur = BACK_PAD,
+  breaths: readonly Breath[] = [],
 ): TauEdit[] {
   const { tauIndex, taus } = mapping;
   const { sampleRate } = audio;
@@ -253,20 +256,22 @@ export function planEdits(
   for (const region of silencesBetweenWords(regions, taus, wordTimingMap)) {
     const cut = placeCut(region, tauIndex, taus, tauStarts, sampleRate, frontPad, backPad);
     if (!cut) continue; // pad consumed the entire region
-    const { cutStart, cutEnd } = cut;
+    const kept = breaths.flatMap((b) => (b.end > cut.cutStart && b.start < cut.cutEnd ? [{ start: b.start - BREATH_PAD, end: b.end + BREATH_PAD }] : []));
 
-    // Find which taus this cut overlaps
-    const startSample = Math.floor(cutStart * sampleRate);
-    const endSample = Math.floor(cutEnd * sampleRate);
+    for (const { start: cutStart, end: cutEnd } of without({ start: cut.cutStart, end: cut.cutEnd }, kept)) {
+      // Find which taus this cut overlaps
+      const startSample = Math.floor(cutStart * sampleRate);
+      const endSample = Math.floor(cutEnd * sampleRate);
 
-    // Collect unique tau indices touched by this cut
-    const touchedTaus = new Set<number>();
-    for (let s = Math.max(0, startSample); s < Math.min(tauIndex.length, endSample); s++) {
-      touchedTaus.add(tauIndex[s]);
-    }
+      // Collect unique tau indices touched by this cut
+      const touchedTaus = new Set<number>();
+      for (let s = Math.max(0, startSample); s < Math.min(tauIndex.length, endSample); s++) {
+        touchedTaus.add(tauIndex[s]);
+      }
 
-    for (const ti of touchedTaus) {
-      pushTo(editsByTau, ti, { cutStart, cutEnd });
+      for (const ti of touchedTaus) {
+        pushTo(editsByTau, ti, { cutStart, cutEnd });
+      }
     }
   }
 

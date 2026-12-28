@@ -23,6 +23,7 @@
  *                             acts on one: this one, else the one --composition plays; neither
  *                             refuses and lists them (lib/sequence-scope.ts)
  *   --speed <N>               For silence: speed up instead of trim (e.g. 2)
+ *   --keep-breaths            For silence: cut around a breath, never through it (lib/audio/breaths.ts)
  *   --name <name>             Composition name (for create-composition)
  *   --draft <path>            Draft markdown path (for build — use `descript build` instead)
  *   --from <path>             Struck markdown path (for apply-strikes; from dump --strikes)
@@ -224,7 +225,7 @@ export const OPERATIONS: OperationMap = {
     oneComposition: true,
     description: "Trim silence (default) or speed up silent parts (--speed 2)",
     run: async (project, options, ctx) => {
-      const { speed, compositionName } = options;
+      const { speed, compositionName, keepBreaths } = options;
       const { fetchAudio } = ctx;
 
       if (speed > 0) {
@@ -249,6 +250,7 @@ export const OPERATIONS: OperationMap = {
       const trimOpts = {
         compositionName,
         fetchAudio,
+        keepBreaths,
         isIgnored: ignoredIn(project, "tau-silence", silenceIgnores), // the passes cut the composition only: the track clocks stay as they are
       };
       const historyEntries: ManualEntry[] = [];
@@ -531,7 +533,7 @@ export function loadEditDefaults(): Record<string, OptionTexts | undefined> {
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags("edit", {
     values: ["name", "composition", "speed", "sequence", "pool", "only", "max-spread", "range"], reads: ["draft", "from"],
-    booleans: ["dry-run", "apply", "force", "no-sync", ...GATE_FLAGS],
+    booleans: ["keep-breaths", "dry-run", "apply", "force", "no-sync", ...GATE_FLAGS],
     aliases: { "silent-speed": "speed" }, // the flag's old name
   });
   const force = "force" in options;

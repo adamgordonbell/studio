@@ -61,6 +61,7 @@ export interface EditFlags {
   only?: string;
   "max-spread"?: string;
   range?: string;
+  "keep-breaths"?: string;
 }
 
 /** Options as text, under the names the ops go by: from the flags, or from edit-defaults.yaml. */
@@ -75,6 +76,7 @@ export interface OptionTexts {
   only?: string;
   maxSpread?: string;
   range?: string;
+  keepBreaths?: string;
 }
 
 interface InComposition { compositionName?: string }
@@ -95,7 +97,7 @@ export interface OpOptions extends Record<OperationName, object> {
   "apply-effects": object;
   "clear-effects": object;
   /** `speed`: 0 is a trim. */
-  "silence": InComposition & { speed: number };
+  "silence": InComposition & { speed: number; keepBreaths?: true };
   "reset-sequence-words": InSequence & { range?: [SeqT, SeqT] };
   "reset-sequence-breaks": InSequence & { range?: [SeqT, SeqT] };
   "adopt-rollup": InSequence;
@@ -120,7 +122,7 @@ const READ_OPTIONS: { [K in OperationName]: (o: OptionTexts) => OpOptions[K] } =
   "redact-bleeds": inComposition,
   "apply-effects": () => ({}),
   "clear-effects": () => ({}),
-  "silence": (o) => ({ ...inComposition(o), speed: speedFlag(o) }),
+  "silence": (o) => ({ ...inComposition(o), speed: speedFlag(o), ...(o.keepBreaths !== undefined ? { keepBreaths: true as const } : {}) }),
   "reset-sequence-words": inRange,
   "reset-sequence-breaks": inRange,
   "adopt-rollup": (o) => ({ sequenceName: o.sequence }),
@@ -165,9 +167,9 @@ export function planEditRun(positional: readonly string[], flags: EditFlags): { 
   rangeFlag(flags);
   flagAs(flags, "pool", parsePool);
 
-  const { composition, "max-spread": maxSpread, ...same } = flags;
+  const { composition, "max-spread": maxSpread, "keep-breaths": keepBreaths, ...same } = flags;
   // only what was given: an option left out must not hide an alias's or a default
-  const options = given({ ...same, compositionName: composition ?? thirdWord, maxSpread });
+  const options = given({ ...same, compositionName: composition ?? thirdWord, maxSpread, keepBreaths });
 
   const notes: string[] = [];
   const asked = new Set<OperationName>();

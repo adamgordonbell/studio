@@ -28,6 +28,8 @@ export const RULE_NAMES = [
   "track-duration-drift",
   "track-speaker-change-break",
   "tau-pertrack-source",
+  "tau-room-hole",
+  "tau-room-noise",
   "tau-run-on",
   "tau-silence",
   "tau-strike",

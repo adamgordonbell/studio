@@ -1,4 +1,5 @@
 import { currentRule, isGoneRule, storedCategory, type LiveRule, type RuleName } from "../lint/rule-names.js";
+import { ADDED_GAP } from "../lint/added-gap.js";
 /**
  * tier.ts — how urgent a finding is, as one of three tiers the problems panel filters by.
  *
@@ -28,6 +29,8 @@ export interface TierInput {
   pause?: boolean;
   /** the clips that play past an overlong word */
   plays?: readonly unknown[];
+  /** tau-room-hole: a pause put into the composition */
+  addedGap?: boolean;
   /** a ready edge move rides on the row */
   moveEdge?: unknown;
   /** a spread that takes the other speaker's sound out of the cut rides on the row */
@@ -57,7 +60,10 @@ function baseTier(i: TierInput): Tier {
       // Every cut through a sound is Fix (the owner's call, 2026-12-21): a sliced sound is
       // audible, with or without a ready move, spread or mute on the row.
       return "fix";
+    case "tau-room-hole":
+      return i.addedGap ? ADDED_GAP.tier : "check";
     case "tau-filler":
+    case "tau-room-noise":
     case "tau-suspect-seam":
     case "tau-run-on":
       return "check";

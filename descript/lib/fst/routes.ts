@@ -280,6 +280,8 @@ interface FindingFields extends RowCommon {
   /** tau-suspect-sliver: a piece of a pause (lib/pause-piece.ts) — info, not a concern. False
    *  = wordless but not a clean pause (check). Absent = not judged (no labels). Feeds the tier. */
   pause?: boolean;
+  /** tau-room-hole: it is a pause put into the composition (lint/added-gap.ts). Feeds the tier. */
+  addedGap?: boolean;
   /** tau-silence: output seconds the planned cut removes, and what it does to the clip
    *  (shrink | split | remove). */
   savedS?: number;

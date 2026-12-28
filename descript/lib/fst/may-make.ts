@@ -15,13 +15,14 @@ import type { RowActionSpec } from "./row-offer.js";
 
 /** One speaker silent where they spoke: a longer pause, two turns with less between them, a cut where the
  *  other is now the louder, the rest of an overlap. */
-const SILENCED = ["tau-silence", "tau-suspect-gap", "tau-tight-seam", "tau-cut-sound", "tau-crosstalk", "tau-run-on"] as const satisfies readonly LiveRule[];
+const SILENCED = ["tau-silence", "tau-suspect-gap", "tau-room-hole", "tau-room-noise", "tau-tight-seam", "tau-cut-sound", "tau-crosstalk", "tau-run-on"] as const satisfies readonly LiveRule[];
 /** One speaker's phrase later than it was: the pause it leaves, the next pair of turns. */
 const PARTED = [...SILENCED, "tau-suspect-sliver"] as const satisfies readonly LiveRule[];
 
 /** How loud counts as silence is measured over all a composition plays, so any change to that can bring a
- *  pause anywhere in it over the bar, or take one under it: then a stretch without words is not silent. */
-const LEVEL = ["tau-silence", "tau-suspect-gap"] as const satisfies readonly LiveRule[];
+ *  pause anywhere in it over the bar, or take one under it: then a stretch without words is not silent.
+ *  Likewise what is a hole or a noise, by the quiet near it. */
+const LEVEL = ["tau-silence", "tau-suspect-gap", "tau-room-hole", "tau-room-noise"] as const satisfies readonly LiveRule[];
 
 export const MAY_MAKE: Record<RowActionSpec["kind"] | RepairedRule, readonly LiveRule[]> = {
   // a row's offers

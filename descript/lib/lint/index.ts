@@ -35,6 +35,8 @@ import { trackSpeakerChangeBreakRule } from "./rules/track-speaker-change-break.
 import { tauContiguousSplitRule } from "./rules/tau-contiguous-split.js";
 import { tauSuspectSliverRule } from "./rules/tau-suspect-sliver.js";
 import { tauSilenceRule } from "./rules/tau-silence.js";
+import { tauRoomHoleRule } from "./rules/tau-room-hole.js";
+import { tauRoomNoiseRule } from "./rules/tau-room-noise.js";
 import { compVideoCardNoSourceRule } from "./rules/comp-video-card-no-source.js";
 import { compDraftMissingRule } from "./rules/comp-draft-missing.js";
 import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
@@ -74,6 +76,8 @@ export const allRules: Rule[] = [
   tauContiguousSplitRule,
   tauSuspectSliverRule,
   tauSilenceRule,
+  tauRoomHoleRule,
+  tauRoomNoiseRule,
   compVideoCardNoSourceRule,
   compDraftMissingRule,
   seqTranscriptDriftRule,

@@ -134,7 +134,7 @@ import { mustGet } from "../lib/maps.js";
 interface Face { t: number; edge: "start" | "end"; me: Clip; prev?: Clip; next?: Clip }
 type Label = Lbl;
 
-const RULES: Record<string, string> = { filler: "tau-filler", silence: "tau-silence", "cut-sound": "tau-cut-sound", seam: "tau-suspect-seam", "run-on": "tau-run-on", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap" };
+const RULES: Record<string, string> = { filler: "tau-filler", silence: "tau-silence", "cut-sound": "tau-cut-sound", seam: "tau-suspect-seam", "run-on": "tau-run-on", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap", hole: "tau-room-hole", noise: "tau-room-noise" };
 /** `--rule`: a short name above, a rule's own name, or one kind of overlap (`tau-crosstalk` is both).
  *  `silence` is every stretch with no words, and `gap` those of them with sound. */
 function ruleOf(name: string): { rule: string; also?: string; category?: string } {
@@ -350,7 +350,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     /* showCut printed the heading */
   } else if (r.rule === "spot") console.log(`sequence ${formatTime(r.srcStart)} to ${formatTime(r.srcEnd)} (the marked span is the stretch asked for, not a finding)`);
   else {
-    const what: Record<string, string> = { "tau-crosstalk": "both voiced", "tau-suspect-seam": "removed between two clips (the marked span is what was cut)", "tau-run-on": "removed between two sentences (the marked span is what was cut)", "tau-tight-seam": "around the seam", "tau-suspect-gap": "plays with no words in the transcript", "tau-silence": "silence", "tau-filler": "filler" };
+    const what: Record<string, string> = { "tau-crosstalk": "both voiced", "tau-suspect-seam": "removed between two clips (the marked span is what was cut)", "tau-run-on": "removed between two sentences (the marked span is what was cut)", "tau-tight-seam": "around the seam", "tau-suspect-gap": "plays with no words in the transcript", "tau-silence": "silence", "tau-room-hole": "where the room stops", "tau-room-noise": "steady noise", "tau-filler": "filler" };
     console.log(`${short(r)} ${r.id} · "${comp}" at ${rowAt(r)} (sequence ${formatTime(r.srcStart)}) · ${(r.srcEnd - r.srcStart).toFixed(2)} s ${what[r.rule] ?? ""}${turn ? ` · ${turn}` : ""}`);
     console.log(`  ${saidOf(r)}`);
     // where it sits in the composition: the clip it is in, or the two clips a seam joins

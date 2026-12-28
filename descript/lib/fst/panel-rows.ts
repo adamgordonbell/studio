@@ -231,6 +231,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       durationS: d.durationS,   // tau-suspect-sliver's Remove-button label
       tauId: d.tauId,           // the finding's own clip — lets an action re-resolve its LIVE span
       refId: d.refId,           // that clip's mediaRefId — the clock seqStart/seqEnd live on (tau-filler)
+      addedGap: d.addedGap,     // tau-room-hole: a pause put in, which has a tier of its own
       cutDb: d.cutDb,           // tau-cut-sound's level at the cut
       cutEdge: i.rule === "tau-cut-sound" ? i.data.kind : undefined, // …and which edge of the clip it is
       seamGap: d.seamGap,       // tau-cut-sound's Close-seam offer (absent = not closable)

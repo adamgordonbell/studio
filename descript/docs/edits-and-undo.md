@@ -42,6 +42,26 @@ Undo is a new write: `computeRevert` finds the recorded stretches in the documen
 refuses when they are not as the row left them. Then the pieces are joined into the recorded clips
 (`lib/fst/rejoin.ts`). Redo is the undo of the undo's row.
 
+## Whose edit ⌘Z takes back
+
+⌘Z and ⌘⇧Z take the editor's edits and pass over a command's, wherever it lies in the log: the person at the
+keys did not make it. History (↩) takes back any row.
+
+A row says who made it (`maker`, since 2026-12-28): `editor`, or the command by its name. Every write to the
+server carries it (`EditCommon.maker`), and a command that saves by itself puts it on its rows (`byCommand`,
+`cli/live-edit.ts`). It is the page that says `editor`, whichever tab, so an edit from another tab, or from
+before a reload or a restart, is still the editor's. A write that does not say is nobody's.
+
+**Rows from before then are nobody's too.** A command that went through the server (`edge`, `mute`, `cut`,
+`spread`, `problems resolve`) left the same row as a button, so nothing in an old row tells the two apart.
+
+The editor's edit may have a command's on top of it. Its undo is worked out on the document as it is, as any
+undo is, and is right or refused with the reason; the command's edit holds either way
+(`test/undo-beside-command-exact.test.ts`). With nothing of the editor's left, the key does nothing: it never
+goes back to "the document before", which may be the one before a command.
+
+↩ on a command's row, pressed in the editor, is an edit of the editor's: ⌘Z after it puts the command's back.
+
 ## What History shows
 
 Every edit has a row, made by the editor or by a command, and so has a dismissal (ignore). The exceptions
@@ -162,6 +182,8 @@ A split with nothing between its clips changes nothing that is heard, and lint s
 
 Refused, with the reason:
 
+- a merge of clips (or its undo) where the clip was edited since: its row holds the clips whole, and would give
+  back what was cut or silenced after it;
 - a layer whose audio was moved or silenced since;
 - a track silenced from end to end: a scene names its recording only by its clips, so with none left
   nothing in the document says which recording to give back to it;

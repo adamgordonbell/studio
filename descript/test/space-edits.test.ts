@@ -123,7 +123,7 @@ describe("⌘Z and ⌘⇧Z", () => {
     const docs = [p0];
     const make = (e: (p: ResolvedProject) => FstEdit) => {
       const pre = docs[docs.length - 1], edits = buildFstEdits(pre, e(pre)), after = applyEdits(pre, edits, { share: true });
-      log.push(...rowsForWrite({ op: "split", at: "2026-01-01T00:00:00.000Z", pre, edits, after }));
+      log.push(...rowsForWrite({ op: "split", at: "2026-01-01T00:00:00.000Z", pre, edits, after, maker: "editor" }));
       docs.push(after);
     };
     make((p) => space({ before: sounds(p)[1].id }, 0.5));

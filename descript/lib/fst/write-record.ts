@@ -20,7 +20,7 @@ import { lanesForFinding, lanesLeft, withBands, type AppliedLane } from "./actio
 import { delta, knownIssue } from "./delta.js";
 import { findingIdOf } from "./finding-id.js";
 import { recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
-import { attributableLanes, buildActionRow, dedupeFindings, newActionId, type ActionEntry, type ResolvedEntry, type Reversal } from "./resolved.js";
+import { attributableLanes, buildActionRow, dedupeFindings, newActionId, type ActionEntry, type Maker, type ResolvedEntry, type Reversal } from "./resolved.js";
 import { isWriteOf, type OpLabel } from "./write-request.js";
 
 export interface RecordedWrite extends AppliedWrite {
@@ -37,14 +37,19 @@ export interface RecordedWrite extends AppliedWrite {
   via?: "undo" | "redo";
   /** what was mended with it; it is then taken back by its parts (lib/store/swap-parts.ts), as a repair is */
   mended?: string[];
+  /** who made it: each of its rows says so */
+  maker?: Maker;
 }
+
+export const rowsForWrite = (w: RecordedWrite, findings?: Findings): ActionEntry[] => rowsOf(w, findings).map((r) => (w.maker ? { ...r, maker: w.maker } : r));
+interface Findings { before: readonly Issue[]; after: readonly Issue[] }
 
 /** A forward write is one row per finding it resolved, or one row with no finding when it resolved none
  *  (a trim, a drag). What it changed away from every finding it resolved is one more row, with no finding: the
  *  relint clears findings far from the edit too, and a write none of whose rows holds what it did could not be
  *  undone. `findings` missing (not linted, or the lint failed) counts as none: that row holds
  *  the write's whole record and is as reversible. A reversal is one row whatever findings came back. */
-export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Issue[]; after: readonly Issue[] }): ActionEntry[] {
+function rowsOf(w: RecordedWrite, findings?: Findings): ActionEntry[] {
   const { op, at, comp } = w;
   const { mended } = w;
   const sequence = w.pre.scope?.sequenceRefIds;

@@ -120,14 +120,14 @@ describe("action log retention", () => {
  */
 describe("live actions (undo via the same mechanism)", () => {
   const row = (id: string, over: Partial<ActionEntry> = {}): ActionEntry =>
-    ({ manual: true, op: "cut", at: `2026-07-29T00:00:00.000Z`, id, applied: [{ refId: "r", kind: "cut", bands: [[0, 1]] }], ...over }) as ActionEntry;
+    ({ manual: true, maker: "editor", op: "cut", at: `2026-07-29T00:00:00.000Z`, id, applied: [{ refId: "r", kind: "cut", bands: [[0, 1]] }], ...over }) as ActionEntry;
 
   it("a spread row is undoable whether or not its composition-shift lanes sit near the finding", () => {
     // its inverse is the recorded plan, not the lanes — and those lanes are the clips a
     // spread pushed later, usually nowhere near the crosstalk it resolved
     const spreadRow = {
       rule: "tau-crosstalk", speaker: "both", s0: 500, s1: 500.4, raw: { adam: [480, 480.4] }, message: "crosstalk",
-      op: "spread:adam→don", at: "2026-07-29T00:00:00.000Z", id: "s",
+      op: "spread:adam→don", at: "2026-07-29T00:00:00.000Z", id: "s", maker: "editor",
       applied: [{ refId: "seq", comp: "main", kind: "cut", bands: [[900, 900.3]] }],
       spread: { first: "adam", second: "don", d: 0.3, pFirst: 500, pSecond: 500.2 },
     } as unknown as ActionEntry;
@@ -171,7 +171,7 @@ describe("live actions (undo via the same mechanism)", () => {
  */
 describe("undo/redo walk the log with a cursor, not a stack", () => {
   const row = (id: string, over: Partial<ActionEntry> = {}): ActionEntry =>
-    ({ manual: true, op: "cut", at: "2026-07-29T00:00:00.000Z", id, applied: [{ refId: "r", kind: "cut", bands: [[0, 1]] }], ...over }) as ActionEntry;
+    ({ manual: true, maker: "editor", op: "cut", at: "2026-07-29T00:00:00.000Z", id, applied: [{ refId: "r", kind: "cut", bands: [[0, 1]] }], ...over }) as ActionEntry;
   const undoOf = (id: string, target: string): ActionEntry => row(id, { op: "revert:cut", reverts: target, via: "undo" });
 
   it("⌘Z ⌘Z undoes two edits rather than undo-then-redo", () => {
@@ -214,7 +214,7 @@ describe("undo/redo walk the log with a cursor, not a stack", () => {
  */
 describe("edit availability is derived from the log", () => {
   const row = (id: string, over: Partial<ActionEntry> = {}): ActionEntry =>
-    ({ manual: true, op: "cut", at: "2026-07-29T00:00:00.000Z", id, applied: [{ refId: "r", kind: "cut", bands: [[0, 1]] }], ...over }) as ActionEntry;
+    ({ manual: true, maker: "editor", op: "cut", at: "2026-07-29T00:00:00.000Z", id, applied: [{ refId: "r", kind: "cut", bands: [[0, 1]] }], ...over }) as ActionEntry;
   const undoOf = (id: string, target: string): ActionEntry => row(id, { op: "revert:cut", reverts: target, via: "undo" });
 
   it("an empty log offers neither", () => {
@@ -273,10 +273,11 @@ describe("edit availability is derived from the log", () => {
  */
 describe("inverse-bearing rows count as invertible", () => {
   const row = (id: string, over: Partial<ActionEntry> = {}): ActionEntry =>
-    ({ manual: true, op: "cut", at: "2026-07-29T00:00:00.000Z", id, applied: [{ refId: "r", kind: "cut", bands: [[0, 1]] }], ...over }) as ActionEntry;
+    ({ manual: true, maker: "editor", op: "cut", at: "2026-07-29T00:00:00.000Z", id, applied: [{ refId: "r", kind: "cut", bands: [[0, 1]] }], ...over }) as ActionEntry;
   const effectsRow = (id: string, over: Partial<ActionEntry> = {}): ActionEntry =>
     ({
       manual: true,
+      maker: "editor",
       op: "apply-effects",
       at: "2026-07-29T00:00:00.000Z",
       id,
@@ -602,13 +603,13 @@ describe("REVERSED_IN_LOG is copied into the Playwright drains", () => {
 describe("a reversal retires every row recording the same physical edit", () => {
   const lane = [{ refId: "r", track: "adam", kind: "silence" as const, bands: [[5725.294, 5725.393]] as Band[] }];
   const sibling = (id: string, rule: string): ActionEntry =>
-    ({ id, op: "redact", at: "2026-07-30T01:32:02.727Z", applied: lane, rule, s0: 1, s1: 2, message: rule }) as ActionEntry;
+    ({ id, op: "redact", at: "2026-07-30T01:32:02.727Z", applied: lane, maker: "editor", rule, s0: 1, s1: 2, message: rule }) as ActionEntry;
 
   it("undoing one sibling drops them all from liveActions", () => {
     const log: ActionEntry[] = [
       sibling("bleed", "tau-cut-sound"),
       sibling("seam", "tau-suspect-seam"),
-      { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "seam", via: "undo", manual: true } as ActionEntry,
+      { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "seam", via: "undo", maker: "editor", manual: true } as ActionEntry,
     ];
     expect(liveActions(log).map((e) => e.id)).toEqual(["u1"]);
     expect(editAvailability(log), "⌘Z must go dark — the sibling is not a second undoable edit").toEqual({ undo: false, redo: true });
@@ -618,11 +619,11 @@ describe("a reversal retires every row recording the same physical edit", () => 
   it("a spread that cleared several findings is one edit: undoing it retires every row it logged", () => {
     // the rows carry the same plan and no lanes (or lanes that differ per finding)
     const plan = { first: "don", second: "adam", pFirst: 464.6, pSecond: 464.1, d: 0.2, spacerIds: { first: "s1", second: "s2" } };
-    const row = (id: string, s0: number): ActionEntry => ({ id, op: "spread:don→adam", at: "2026-12-21T00:18:18.105Z", spread: plan, rule: "tau-tight-seam", s0, s1: s0 + 1, message: id }) as unknown as ActionEntry;
+    const row = (id: string, s0: number): ActionEntry => ({ id, op: "spread:don→adam", at: "2026-12-21T00:18:18.105Z", spread: plan, maker: "editor", rule: "tau-tight-seam", s0, s1: s0 + 1, message: id }) as unknown as ActionEntry;
     const log: ActionEntry[] = [
       row("here", 464),
       row("elsewhere", 808),
-      { id: "u1", op: "revert:spread:don→adam", at: "2026-12-21T00:21:25.673Z", reverts: "elsewhere", via: "undo", manual: true, spreadRedo: plan } as unknown as ActionEntry,
+      { id: "u1", op: "revert:spread:don→adam", at: "2026-12-21T00:21:25.673Z", reverts: "elsewhere", via: "undo", maker: "editor", manual: true, spreadRedo: plan } as unknown as ActionEntry,
     ];
     expect(liveActions(log).map((e) => e.id)).toEqual(["u1"]);
     expect(editAvailability(log), "nothing older is left for ⌘Z to refuse on").toEqual({ undo: false, redo: true });
@@ -632,7 +633,7 @@ describe("a reversal retires every row recording the same physical edit", () => 
     const log: ActionEntry[] = [
       sibling("bleed", "tau-cut-sound"),
       sibling("seam", "tau-suspect-seam"),
-      { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "seam", via: "undo", manual: true } as ActionEntry,
+      { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "seam", via: "undo", maker: "editor", manual: true } as ActionEntry,
       { id: "r1", op: "revert:revert:redact", at: "2026-07-30T01:32:05.0Z", applied: lane, reverts: "u1", via: "redo", manual: true } as ActionEntry,
     ];
     expect(liveActions(log).map((e) => e.id)).toEqual(["bleed", "seam", "r1"]);
@@ -643,7 +644,7 @@ describe("a reversal retires every row recording the same physical edit", () => 
     const log: ActionEntry[] = [
       sibling("bleed", "tau-cut-sound"),
       { ...(sibling("elsewhere", "tau-cut-sound") as ResolvedEntry), applied: other } as ActionEntry,
-      { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "bleed", via: "undo", manual: true } as ActionEntry,
+      { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "bleed", via: "undo", maker: "editor", manual: true } as ActionEntry,
     ];
     expect(liveActions(log).map((e) => e.id)).toEqual(["elsewhere", "u1"]);
   });
@@ -657,7 +658,7 @@ describe("a reversal retires every row recording the same physical edit", () => 
 describe("availability asks the same attributability question computeRevert does", () => {
   const laneAt600 = [{ refId: "r", track: "adam", kind: "restore" as const, bands: [[600.0, 600.3]] as Band[] }];
   const farFinding = {
-    id: "far", op: "restore", at: "2026-07-30T01:48:27.747Z", applied: laneAt600,
+    id: "far", maker: "editor", op: "restore", at: "2026-07-30T01:48:27.747Z", applied: laneAt600,
     rule: "tau-tight-seam", speaker: "both", s0: 510.21, s1: 516.54, message: "tight seam",
   } as ActionEntry;
 
@@ -667,13 +668,13 @@ describe("availability asks the same attributability question computeRevert does
   });
 
   it("undo walks PAST it to the row underneath, instead of wedging on it", () => {
-    const real = { id: "real", op: "redact", at: "2026-07-30T01:48:21.790Z", manual: true,
+    const real = { id: "real", op: "redact", at: "2026-07-30T01:48:21.790Z", manual: true, maker: "editor",
       applied: [{ refId: "r", track: "adam", kind: "silence" as const, bands: [[600.0, 600.6] as [number, number]] }] } as ActionEntry;
     expect(newestUndoable([real, farFinding])?.id).toBe("real");
   });
 
   it("a manual row's lanes always attribute — its action IS the whole write", () => {
-    const manual = { id: "m", op: "restore", at: "2026-07-30T01:48:27.747Z", manual: true, applied: laneAt600 } as ActionEntry;
+    const manual = { id: "m", op: "restore", at: "2026-07-30T01:48:27.747Z", manual: true, maker: "editor", applied: laneAt600 } as ActionEntry;
     expect(attributableLanes(manual)).toHaveLength(1);
     expect(editAvailability([manual])).toEqual({ undo: true, redo: false });
   });

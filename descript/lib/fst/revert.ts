@@ -17,6 +17,8 @@
  */
 
 import { partsFault } from "../store/swap-parts.js";
+import { clipAt } from "../address.js";
+import { pushTo } from "../maps.js";
 import { wordKeys } from "../word-key.js";
 import { between, later, playedLen, plus, earlier, refAsSeq, type RefT, type TrackT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau, TrackTau } from "../types.js";
@@ -81,12 +83,40 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
     // These are ordinary Edits and go through the same appliers as everything else; nothing here
     // hand-builds a document node.
     case "edits": {
-      const moved = how.edits.flatMap((e) => (e.type === "swapParts" ? partsFault(project.doc, e.parts) ?? [] : [])).at(0);
+      const moved = how.edits.flatMap((e) => (e.type === "swapParts" ? partsFault(project.doc, e.parts) ?? [] : [])).at(0) ?? regroupFault(project, how.edits);
       return moved === undefined ? { ok: true, edits: how.edits } : { ok: false, reason: moved };
     }
     case "lanes":
       return revertLanes(project, how.lanes);
   }
+}
+
+/** Why a clip cannot be parted into the clips it was, or those joined again: a merge and its undo play and say the
+ *  same before and after, so where the clips do not play and say now what the row's do, they were edited since,
+ *  and the row's would take that back too. */
+function regroupFault(project: ResolvedProject, edits: readonly Edit[]): string | undefined {
+  const regroup = edits.flatMap((e) => (e.type === "replaceTau" ? [e] : [])), specs = regroup.flatMap((e) => e.newTaus);
+  if (!specs.some((s) => s.clip && s.mediaRefId)) return undefined; // a gap's, or no clip's at all
+  const heard = (pieces: readonly { mediaRefId?: string; offset?: number; duration?: number; blocked: boolean; text: string }[]) => {
+    const by = new Map<string, { offset: number; end: number }[]>();
+    for (const { mediaRefId, offset = 0, duration = 0, blocked } of pieces) pushTo(by, `${mediaRefId} ${blocked}`, { offset, end: offset + duration });
+    const spans = [...by].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([on, all]) => {
+      const runs: { offset: number; end: number }[] = [];
+      for (const x of all.sort((a, b) => a.offset - b.offset)) {
+        const last = runs.at(-1);
+        if (last && Math.abs(x.offset - last.end) < EPS) last.end = x.end;
+        else runs.push({ ...x });
+      }
+      return runs.map((r) => ({ on, ...r }));
+    });
+    return { spans, said: pieces.map((x) => x.text).join(" ").split(/\s+/).filter(Boolean).join(" ") };
+  };
+  const live = regroup.flatMap(({ tauId }) => { const at = clipAt(project, tauId); return "reason" in at ? [] : [at]; });
+  if (live.length < regroup.length) return "a clip of it is gone — use undo";
+  const now = heard(live.sort((a, b) => a.index - b.index).map(({ tau }) => ({ ...tau.audioSegment, blocked: !!tau.isBlocked, text: tau.text.string })));
+  const was = heard(specs.map((s) => ({ mediaRefId: s.mediaRefId, offset: s.offset, duration: s.duration, blocked: !!s.clip?.isBlocked, text: s.text ?? "" })));
+  const same = now.said === was.said && now.spans.length === was.spans.length && now.spans.every((s, i) => s.on === was.spans[i].on && Math.abs(s.offset - was.spans[i].offset) < EPS && Math.abs(s.end - was.spans[i].end) < EPS);
+  return same ? undefined : "the clip was edited since — undo that first";
 }
 
 function revertLanes(project: ResolvedProject, recorded: readonly AppliedLane[]): RevertPlan {

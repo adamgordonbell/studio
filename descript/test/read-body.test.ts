@@ -124,8 +124,9 @@ describe("reading a write's body", () => {
   it("the fields every write may carry", () => {
     expect(readEditCommon({ comp: "c", baseSeq: 3, defer: true })).toEqual({ comp: "c", baseSeq: 3, defer: true });
     expect(readEditCommon({ defer: "yes" })).toEqual({ defer: false });
+    for (const maker of ["editor", { command: "mute" }, { command: "mute", run: "r" }] as const) expect(readEditCommon({ maker })).toMatchObject({ maker });
     // read as left out, the write would be made without the check it asks for
-    for (const [field, v] of [["baseSeq", null], ["baseSeq", "3"], ["comp", 4], ["comp", ""], ["projectId", null]] as const)
+    for (const [field, v] of [["baseSeq", null], ["baseSeq", "3"], ["comp", 4], ["comp", ""], ["projectId", null], ["maker", "me"], ["maker", { command: "" }], ["maker", { command: "mute", run: 1 }]] as const)
       expect(readEditCommon({ [field]: v }), field).toEqual({ error: expect.stringContaining(field) });
   });
 

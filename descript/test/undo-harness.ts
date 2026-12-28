@@ -251,7 +251,7 @@ export type By = "editor" | "command";
 const AT = "2026-01-01T00:00:00.000Z";
 /** The rows of a write. No command splits a clip: the editor's record holds the document's parts. */
 export const recorded = (by: By, kind: string, pre: ResolvedProject, edits: Edit[], after: ResolvedProject): ActionEntry[] =>
-  by === "command" && kind !== "split" ? manualEntriesForEdits(pre, edits, { op: kind }) : rowsForWrite({ op: kind as never, at: AT, pre, edits, after });
+  by === "command" && kind !== "split" ? manualEntriesForEdits(pre, edits, { op: kind }) : rowsForWrite({ op: kind as never, at: AT, pre, edits, after, maker: "editor" });
 
 /** Write `kind` on `p` where `rnd` says, trying elsewhere when it cannot be done there. */
 export function write(p: ResolvedProject, kind: WriteKind, rnd: Rnd, by: By): Step | null {
@@ -276,7 +276,7 @@ export function press(p: ResolvedProject, log: ActionEntry[], key: "undo" | "red
   const plan = computeEditorRevert(p, row, log);
   if (!plan.ok) throw new Error(plan.reason);
   const after = applyEdits(p, plan.edits, { share: true });
-  log.push(reversingRow(row, { pre: p, edits: plan.laneEdits, after }, { at: AT, via: key }));
+  log.push({ ...reversingRow(row, { pre: p, edits: plan.laneEdits, after }, { at: AT, via: key }), maker: "editor" });
   return after;
 }
 

@@ -52,6 +52,7 @@ describe("parseActionLog", () => {
     ["no bands", lane({ bands: [] }), /bands cannot be read/],
     ["no recording", lane({ refId: undefined }), /no refId/],
     ["a spread with no size", row({ spread: { first: "a", second: "b", pFirst: 1, pSecond: 2 } }), /its spread/],
+    ["a maker that is none", row({ maker: "someone" }), /its maker/],
     ["edits that are not", row({ inverse: ["x"] }), /its inverse/],
     ["a rule there is not", { ...row({}), manual: undefined, rule: "nope", s0: 1, s1: 2, message: "m" }, /no such rule/],
     ["no finding", { ...row({}), manual: undefined, rule: "tau-filler" }, /which finding/],
@@ -75,9 +76,9 @@ describe("the file", () => {
   const write = (json: object) => fs.writeFileSync(file(), JSON.stringify(json));
   const next = row({ id: "next", applied: undefined }) as unknown as ActionEntry;
 
-  it("an old one is undone from, and gets its version with the next row", () => {
+  it("an old one is ⌘Z's no more, since it does not say who made it, and gets its version with the next row", () => {
     write({ resolved: OLD });
-    expect(newestUndoable(readResolved("p", dir))?.id).toBe("f-1");
+    expect(newestUndoable(readResolved("p", dir))).toBeUndefined();
     addResolved("p", [next], dir);
     expect(JSON.parse(fs.readFileSync(file(), "utf8"))).toMatchObject({ version: LOG_VERSION, resolved: [...OLD, { id: "next" }] });
   });

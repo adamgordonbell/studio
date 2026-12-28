@@ -39,7 +39,7 @@ function backAndOn(p: ResolvedProject, ...writes: ((p: ResolvedProject) => Edit[
   for (const make of writes) {
     const pre = at[at.length - 1], edits = make(pre), after = applyEdits(pre, edits);
     expect(edits.length).toBeGreaterThan(0);
-    log.push(...rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre, edits, after }));
+    log.push(...rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre, edits, after, maker: "editor" }));
     at.push(after);
   }
   let q = at[at.length - 1];
@@ -48,6 +48,21 @@ function backAndOn(p: ResolvedProject, ...writes: ((p: ResolvedProject) => Edit[
   for (let i = 1; i <= writes.length; i++) same(i, "redo");
   return at;
 }
+
+describe("a merge taken back when its clip was edited since", () => {
+  it("is refused (what was silenced or cut out of the merged clip came back)", () => {
+    const halves = settled(halved(on("plain"))), merge = op({ op: "merge", comp: "cut", headTauId: clips(halves)[0].id });
+    for (const since of [silence(HOST, 1.1, 1.9), op({ op: "cut", comp: "cut", tauId: clips(halves)[0].id, refId: "seq", s0: asRef(1.1), s1: asRef(1.9) })]) {
+      const log: ActionEntry[] = [], step = (p: ResolvedProject, make: (p: ResolvedProject) => Edit[], maker: ActionEntry["maker"]) => {
+        const edits = make(p), after = applyEdits(p, edits);
+        log.push(...rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre: p, edits, after, maker }));
+        return after;
+      };
+      const p = step(step(halves, merge, "editor"), since, { command: "edit-comp" });
+      expect(() => press(p, log, "undo")).toThrow(/edited since/);
+    }
+  });
+});
 
 describe("a heading, a card or a layer", () => {
   const places = (p: ResolvedProject) => anchoredComponents(p.compositions[0].composition.timeline).map((c) => [c.id, c.tauAnchor.tauId, c.tauAnchor.location]);
@@ -139,7 +154,7 @@ describe("a silence", () => {
     const said = (q: ResolvedProject) => q.tracks[1].scene.timeline.superTau.taus[0].text.string;
     expect(said(p)).toContain("juliet. papa");
     const p0 = on("plain"), log: ActionEntry[] = [];
-    const wrote = (pre: ResolvedProject, make: (p: ResolvedProject) => Edit[]) => { const edits = make(pre), after = applyEdits(pre, edits); log.push(...rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre, edits, after })); return after; };
+    const wrote = (pre: ResolvedProject, make: (p: ResolvedProject) => Edit[]) => { const edits = make(pre), after = applyEdits(pre, edits); log.push(...rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre, edits, after, maker: "editor" })); return after; };
     const undone = press(wrote(wrote(p0, silence(GUEST, 15.2, 19.9)), given), log, "undo");
     const t = undone.tracks[1].scene.timeline.superTau.taus[0];
     expect(t.text.string).toMatch(/juliet\.\n$/);
@@ -167,7 +182,7 @@ describe("a composition's last clip, taken and put back", () => {
     for (const by of ["editor", "command"] as const) one(on(f), "remove every clip", 1, by);
   });
   it("a clip put in since keeps what stands on it", () => {
-    const p = on("cards"), edits = removed(...ALL)(p), after = applyEdits(p, edits), log = rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre: p, edits, after });
+    const p = on("cards"), edits = removed(...ALL)(p), after = applyEdits(p, edits), log = rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre: p, edits, after, maker: "editor" });
     const t = must(clips(p)[0], "clip"), a = must(t.audioSegment, "audio");
     const { text, ...rest } = structuredClone(t);
     const since = applyEdits(after, [{ type: "restoreTaus", compositionId: p.compositions[0].composition.id, beforeTauId: null, newTaus: [{ mediaRefId: must(a.mediaRefId, "ref"), offset: asRef(1), duration: 1, text: text.string, clip: { ...rest, id: "since" } }] }]);

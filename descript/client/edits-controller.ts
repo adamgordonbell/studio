@@ -193,7 +193,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // and the action log scopes each History row to it (a track's edit works in none of its own).
   type PageBody<P extends EditPath> = RouteBody<P> & (P extends `/edit/${string}` ? { comp: string } : object);
   type PageWrite<O extends WriteName> = WriteBody<O> & PageBody<(typeof WRITES)[O]["path"]>;
-  const post=<P extends EditPath>(path: P, body: PageBody<P>, giveUpMs?: number): Promise<RouteResponse<P>> => apiPost(path,{...body,projectId:SY.page.project},giveUpMs);
+  const post=<P extends EditPath>(path: P, body: PageBody<P>, giveUpMs?: number): Promise<RouteResponse<P>> => apiPost(path,{...body,projectId:SY.page.project,maker:"editor" as const},giveUpMs);
   // An edit made here: a body with baseSeq is answered after apply, with the new head. Anything else is a
   // server that did not take the write as optimistic.
   function postEdit<P extends EditPath>(path: P, body: PageBody<P>): Promise<EditConfirmed> {
@@ -338,7 +338,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     page: ()=>SY.page, dispatch, make: makeHere, capture: tapeOf, hash: (d)=>hashDocAsync(d.doc), keep,
     post: async function(e,body){
       try{
-        const r: EditReply=await apiPost(WRITES[e.op].path as "/undo",body,GIVE_UP_MS);
+        const r: EditReply=await apiPost(WRITES[e.op].path as "/undo",{...body,maker:"editor"},GIVE_UP_MS);
         if(!("hash" in r)) throw new Error("the server queued the edit instead of confirming it");
         answers.set(e.id,r);
         return r;

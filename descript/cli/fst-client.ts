@@ -16,6 +16,8 @@ import { DEFAULT_FST_PORT } from "../lib/fst/port.js";
 import { commandLine, type Rest } from "../lib/command-line.js";
 import { needsProject, type EditorCommand } from "../lib/command-table.js";
 import { missingFlags, otherProject, sayProject } from "../lib/editor-project.js";
+import { isEditPath } from "../lib/fst/read-body.js";
+import { newActionId } from "../lib/fst/resolved.js";
 import { OTHER_PROJECT } from "../lib/fst/refusal.js";
 import { parseProjectId } from "../lib/project-id.js";
 import { asJson, FlagError, runningCommand } from "./flags.js";
@@ -71,7 +73,7 @@ export const get = <T>(path: string): Promise<T> => ask<T>(`${path}${path.includ
 let batch: string[][] | null = null;
 
 export async function post<T>(path: string, body: object): Promise<T> {
-  const said = { ...body, projectId: mine().id, ...(batch && path.startsWith("/edit/") ? { defer: true } : {}) };
+  const said = { ...body, projectId: mine().id, ...(isEditPath(path) ? { maker: { command: typedNow().name, run } } : {}), ...(batch && path.startsWith("/edit/") ? { defer: true } : {}) };
   const r = await fetch(baseUrl() + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(said) });
   const text = await r.text();
   refuseOther(r.status, text);
@@ -95,6 +97,8 @@ const saidNo = (text: string): Partial<ApiErrorBody> | undefined => {
 let project: ProjectNamed | undefined;
 /** Has the server done something for this command that changes the project, or what is kept beside it? */
 let begun = false;
+/** one run in History, however many writes it makes */
+let run = "";
 const mine = (): ProjectNamed => {
   if (!project) throw new Error("the editor was asked before `onProject`");
   return project;
@@ -142,6 +146,7 @@ export async function onProject(name: EditorCommand, options: { project?: string
   typed = { name, argv: o.argv ?? runningCommand()?.argv ?? [] };
   project = undefined;
   begun = false;
+  run = newActionId();
   forgetClips();
   const id = options.project === undefined ? undefined : (parseProjectId(options.project) ?? options.project);
   const required = needsProject(name, o.doing);

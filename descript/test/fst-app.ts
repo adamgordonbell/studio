@@ -56,7 +56,8 @@ export async function fstApp(fixture: string, comp: string, o: Partial<AppOption
     ...o,
   });
   const get: Api["get"] = (url) => ask(app, "GET", url);
-  const post: Api["post"] = (url, o) => ask(app, "POST", url, o?.data);
+  // as the page posts: an edit says that the page made it, unless the test says who did
+  const post: Api["post"] = (url, o) => ask(app, "POST", url, /^\/(edit\/|undo$|redo$)/.test(url) && (o?.data === undefined || (typeof o.data === "object" && !Buffer.isBuffer(o.data))) ? { maker: "editor", ...o?.data } : o?.data);
   const must = async (r: Promise<ApiReply>): Promise<void> => {
     const got = await r;
     if (!got.ok()) throw new Error(`${got.status()} ${await got.text()}`);

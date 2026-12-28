@@ -44,6 +44,7 @@
 
 import { commandLine } from "../lib/command-line.js";
 import { commandFlags, filledIn, GATE_FLAGS } from "./flags.js";
+import { byCommand } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
@@ -199,7 +200,7 @@ export async function main() {
           const at = new Date().toISOString();
           for (const r of rows) r.at = at;
           try {
-            addResolved(projectId, rows);
+            addResolved(projectId, byCommand(rows));
             console.log(`   Saved; recorded ${rows.length} row(s) as run ${rows[0]?.runStamp?.id ?? "(none)"}.`);
           } catch (e) {
             console.warn(`   (saved, but its rows were not recorded, so it cannot be undone by type: ${(e as Error).message})`);

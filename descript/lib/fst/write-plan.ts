@@ -72,13 +72,6 @@ export interface WritePlan {
   dismiss: IgnoreEntry[];
 }
 
-/** An undo with no row to reverse: the last write may be from before the log recorded what a write did,
- *  and then the document before it is all there is. */
-export interface SnapshotUndo {
-  op: OpLabel;
-  snapshot: true;
-}
-
 /** The write cannot be made, and says why. `op`: the write's name as far as it was known. */
 export class NotPlanned extends Error {
   constructor(
@@ -94,13 +87,13 @@ export function slowInputOf(r: WriteRequest): keyof SlowInputs | null {
   return r.kind === "resolve-slivers" ? "tiles" : r.kind === "trim-silence" ? "mix" : null;
 }
 
-export function planWrite(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
+export function planWrite(r: WriteRequest, at: PlanInputs): WritePlan {
   const p = planned(r, at);
-  if (!("snapshot" in p) && editsSpedClip(r, p.edits, at.project, at.comp)) throw new NotPlanned(SPED_WHY, p.op);
+  if (editsSpedClip(r, p.edits, at.project, at.comp)) throw new NotPlanned(SPED_WHY, p.op);
   return p;
 }
 
-function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
+function planned(r: WriteRequest, at: PlanInputs): WritePlan {
   const { project } = at;
   const op = opLabel(r);
   const plan = (edits: Edit[], stats: WriteStats = {}, more: Partial<WritePlan> = {}): WritePlan => ({ op, did: true, edits, rowEdits: edits, stats, dismiss: [], ...more });
@@ -112,9 +105,8 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
       const log = rowsInScope(at.log(), project.scope);
       const target = r.kind === "undo" ? newestUndoable(log) : newestRedoable(log);
       if (target) return reversal(r.kind, target, log, project, op);
-      // Not over twins: the last write may have been made in the other one. A redo has nothing before the
-      // log to go back to: it reverses an undo the log itself recorded.
-      return r.kind === "undo" && !project.scope ? { op, snapshot: true } : sweep([], {});
+      // Never the document before the last write in its place: that write may be a command's.
+      return sweep([], {});
     }
     case "revert": {
       if (r.with) return severalUndone([r.id, ...r.with], rowsInScope(at.log(), project.scope), project, op);
@@ -198,9 +190,7 @@ function severalUndone(ids: readonly string[], log: ActionEntry[], project: Reso
   return { op: `revert:${target.op}`, did: true, ...u.batch, stats: notUndone.length ? { notUndone } : {}, reversed: target, rows: u.done.map((d) => d.entry), dismiss: [] };
 }
 
-/** The plan that reverses `target`. One that cannot be reversed is refused with the row it was, and never
- *  answered with the snapshot: its top is the last write, which may be another row (a second ⌘Z once
- *  redid the first). */
+/** The plan that reverses `target`. One that cannot be reversed is refused with the row it was. */
 function reversal(kind: "undo" | "redo" | "revert", target: ActionEntry, log: ActionEntry[], project: ResolvedProject, refusedAs: OpLabel): WritePlan {
   const p = editorRevertPlanOf(project, target, log);
   if (!p.ok) throw new NotPlanned(reversalRefusal(kind, target, p.reason), refusedAs);

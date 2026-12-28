@@ -33,11 +33,7 @@ const inputs = (project: ResolvedProject, log: ActionEntry[] = [], more: Partial
   labelsFor: () => null,
   ...more,
 });
-const planned = (r: WriteRequest, at: PlanInputs): WritePlan => {
-  const p = planWrite(r, at);
-  if ("snapshot" in p) throw new Error("a snapshot undo");
-  return p;
-};
+const planned: (r: WriteRequest, at: PlanInputs) => WritePlan = planWrite;
 const refusal = (r: WriteRequest, at: PlanInputs): NotPlanned => {
   try {
     planWrite(r, at);
@@ -51,7 +47,7 @@ const refusal = (r: WriteRequest, at: PlanInputs): NotPlanned => {
 function made(project: ResolvedProject, r: WriteRequest, log: ActionEntry[] = [], more: Partial<PlanInputs> = {}, findings?: { before: Issue[]; after: Issue[] }) {
   const plan = planned(r, inputs(project, log, more));
   const after = applyEdits(project, plan.edits, { share: true });
-  const write: RecordedWrite = { op: plan.op, at: AT, comp: COMP, pre: project, edits: plan.rowEdits, after, spread: plan.spread, reversed: plan.reversed, via: plan.via, rows: plan.rows };
+  const write: RecordedWrite = { op: plan.op, at: AT, comp: COMP, pre: project, edits: plan.rowEdits, after, spread: plan.spread, reversed: plan.reversed, via: plan.via, rows: plan.rows, maker: "editor" };
   const rows = rowsForWrite(write, findings);
   return { plan, after, rows, log: [...log, ...rows] };
 }
@@ -81,11 +77,18 @@ describe("planWrite", () => {
     expect([again.op, again.message]).toEqual(["revert:redact", expect.stringContaining("already undone")]);
   });
 
-  it("nothing in the log: an undo goes back to the document before, except over twins; a redo does nothing", () => {
-    expect(planWrite({ kind: "undo" }, inputs(uiEdit()))).toEqual({ op: "undo", snapshot: true });
-    const twin = { ...uiEdit(), scope: { sequenceRefIds: ["a"] } };
-    expect(planned({ kind: "undo" }, inputs(twin))).toMatchObject({ did: false, edits: [] });
-    expect(planned({ kind: "redo" }, inputs(uiEdit()))).toMatchObject({ did: false, edits: [] });
+  it("nothing in the log: an undo and a redo do nothing", () => {
+    for (const kind of ["undo", "redo"] as const) expect(planned({ kind }, inputs(uiEdit()))).toMatchObject({ did: false, edits: [] });
+  });
+
+  it("undo and redo pass over a command's row, and one that does not say who made it", () => {
+    const { after, rows: [own] } = redacted();
+    for (const maker of [{ command: "mute" }, undefined]) {
+      const theirs = { ...own, id: "theirs", maker }, back = { ...theirs, id: "back", reverts: "theirs", via: "undo" as const };
+      expect(planned({ kind: "undo" }, inputs(after, [theirs]))).toMatchObject({ did: false, edits: [] });
+      expect(planned({ kind: "redo" }, inputs(after, [theirs, back]))).toMatchObject({ did: false, edits: [] });
+      expect(planned({ kind: "undo" }, inputs(after, [own, { ...theirs, applied: [] }])).reversed?.id).toBe(own.id);
+    }
   });
 
   it("a row that cannot be reversed is refused by name, never answered with the document before", () => {
@@ -139,7 +142,7 @@ describe("rowsForWrite", () => {
   });
 
   it("what it changed away from every finding it resolved has a row of its own, so that some row takes all of it back", () => {
-    const { plan, after } = redacted(), write = { op: "redact" as const, at: AT, comp: COMP, pre: uiEdit(), edits: plan.rowEdits, after };
+    const { plan, after } = redacted(), write = { op: "redact" as const, at: AT, comp: COMP, pre: uiEdit(), edits: plan.rowEdits, after, maker: "editor" as const };
     const far = issue(kept().sourceStart + 1e4, COMP, "um"), [whole] = rowsForWrite(write);
     const rows = rowsForWrite(write, { before: [far], after: [] });
     expect(rows.map((r) => "rule" in r)).toEqual([true, false]);

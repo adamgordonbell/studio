@@ -23,8 +23,10 @@ export interface Api {
 }
 interface PostOptions { timeout?: number; headers?: Record<string, string> }
 
-/** Post a route's body, of the type the page and the server share (lib/fst/routes.ts). */
-export const postBody = <P extends BodyPath>(req: Api, path: P, body: RouteBody<P>, o: PostOptions = {}): Promise<ApiReply> => req.post(path, { ...o, data: body });
+/** Post a route's body, of the type the page and the server share (lib/fst/routes.ts). An edit is the page's unless
+ *  its `maker` is given. */
+export const postBody = <P extends BodyPath>(req: Api, path: P, body: RouteBody<P>, o: PostOptions = {}): Promise<ApiReply> =>
+  req.post(path, { ...o, data: /^\/(edit\/|undo$|redo$)/.test(path) ? { maker: "editor", ...(body as object) } : body });
 const goesTo = (r: Request, path: string): boolean => new URL(r.url()).pathname === path;
 /** The body of a request the page made to `path`, of that same type; one to anywhere else fails. */
 export function sentBody<P extends BodyPath>(r: Request, path: P): RouteBody<P> {

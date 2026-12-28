@@ -83,7 +83,7 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
     else if (!last.ok) lost ??= whyLost(last);
     else {
       kept++;
-      if (last.run) runs.push(last.run);
+      if (last.run && !runs.includes(last.run)) runs.push(last.run);
       if (last.receipt) wrote.push(last.receipt.did);
       left.push(...(last.receipt?.left ?? []));
       noUndo ??= last.receipt ? last.receipt.noUndo : "its History row could not be written";

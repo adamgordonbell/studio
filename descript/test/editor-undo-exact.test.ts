@@ -25,7 +25,7 @@ const seqText = (p: ResolvedProject) => p.sequences.map((s) => s.formattedWords.
 function write(p: ResolvedProject, log: ActionEntry[], edits: Edit[], op: string): ResolvedProject {
   const lanes = computeAppliedLanes(p, edits);
   attachSourceAnchors(p, lanes);
-  log.push(buildActionRow({ op, at: new Date().toISOString(), lanes }, null));
+  log.push({ ...buildActionRow({ op, at: new Date().toISOString(), lanes }, null), maker: "editor" });
   return applyEdits(p, edits, { share: true });
 }
 
@@ -38,12 +38,13 @@ function step(p: ResolvedProject, log: ActionEntry[], how: "undo" | "redo" | Act
   const next = applyEdits(p, plan.edits, { share: true });
   const lanes = computeAppliedLanes(p, plan.laneEdits);
   attachSourceAnchors(p, lanes);
-  log.push(
-    buildActionRow({ op: `revert:${target!.op}`, at: new Date().toISOString(), lanes }, null, {
+  log.push({
+    ...buildActionRow({ op: `revert:${target!.op}`, at: new Date().toISOString(), lanes }, null, {
       reverts: target!.id,
       ...(typeof how === "string" ? { via: how } : {}),
     }),
-  );
+    maker: "editor",
+  });
   return next;
 }
 

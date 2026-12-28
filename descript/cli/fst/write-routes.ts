@@ -44,7 +44,7 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     const body = await (isUndo ? x.body().catch(() => ({})) : x.body()); // an undo asks nothing of its body
     const common = readEditCommon(body);
     if (refused(common)) return x.sendError(400, common);
-    const { comp, baseSeq, defer, projectId, id, base, left, does, needs, after, undoes } = common;
+    const { comp, baseSeq, defer, projectId, id, base, left, does, needs, after, undoes, maker } = common;
     const s = pipeline.session;
     const other = elsewhere(s, projectId, "this edit");
     if (other) return x.sendError(OTHER_PROJECT, other);
@@ -53,7 +53,7 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     const request = isUndo ? { kind: route === "/undo" ? ("undo" as const) : ("redo" as const) } : EDIT_READERS[route as EditBodyPath](body, place.view.project);
     if (refused(request)) return x.sendError(400, request);
 
-    const taken = pipeline.submit({ request, place, comp, baseSeq, defer: !isUndo && defer, ...(id === undefined ? {} : { command: { id, base, left, does, needs, after, undoes } }) });
+    const taken = pipeline.submit({ request, place, comp, baseSeq, defer: !isUndo && defer, maker, ...(id === undefined ? {} : { command: { id, base, left, does, needs, after, undoes } }) });
     if ("refused" in taken) return x.sendError(taken.refused.status, taken.refused.body);
     const { ticket, op } = taken;
     const reply = (r: EditReply): void => x.send("application/json", JSON.stringify(r));

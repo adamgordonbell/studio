@@ -112,6 +112,7 @@ const ROW: Record<Exclude<Keys<ActionEntry>, "applied" | "rule" | "s0" | "s1" | 
   reverts: isStr,
   via: (x) => x === "undo" || x === "redo",
   runStamp: (x) => isObj(x) && isStr(x.id),
+  maker: (x) => x === "editor" || (isObj(x) && isStr(x.command)),
   speaker: isStr,
   category: isStr,
   run: isPair,

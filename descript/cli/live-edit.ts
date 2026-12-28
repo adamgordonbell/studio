@@ -22,7 +22,7 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { notBefore } from "../lib/no-new.js";
 import { textProblems, type TextProblem } from "../lib/checked-clips.js";
 import { EXIT, type Exit } from "./exit.js";
-import { asJson } from "./flags.js";
+import { asJson, runningCommand } from "./flags.js";
 import { episodeOf } from "./open-episode.js";
 import { sayReceipt } from "./say-receipt.js";
 
@@ -263,12 +263,18 @@ function rowsOfParts(parts: HistoryPart[]): { rows: ActionEntry[]; left: string[
   return { rows: [...runs.values()].flatMap((r) => r.rows), left: [...new Set(left)], edits: parts.flatMap((p) => (p.edits ? [p.edits] : [])) };
 }
 
+/** The rows a command records say that it made them: ⌘Z in the editor passes them over. */
+export function byCommand(rows: ActionEntry[]): ActionEntry[] {
+  const command = runningCommand()?.name ?? "a command";
+  return rows.map((r) => ({ ...r, maker: { command } }));
+}
+
 /** Write a saved edit's rows to the action log (FST's History, `descript revert`). A log that cannot be
  *  written is a warning, and is given back as the reason. */
 export function recordRows(projectId: string, rows: ActionEntry[]): string | undefined {
   if (rows.length === 0) return undefined;
   try {
-    addResolved(projectId, rows);
+    addResolved(projectId, byCommand(rows));
     console.log(`   Recorded ${rows.length} History ${rows.length === 1 ? "row" : "rows"}.`);
     return undefined;
   } catch (e) {

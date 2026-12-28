@@ -4,7 +4,7 @@
  *
  * In: a write and the composition it was made in, or a document to open. Out: when it is applied, whether
  * it was made, whether it was saved. Owns the open session, the line the writes stand in, the edits not
- * yet saved, where the backend stands, what became of each write, and the undo snapshots; nothing else
+ * yet saved, where the backend stands, what became of each write, and how many there were; nothing else
  * moves the head. Must not know HTTP, how a save is made (`Saver`) or how a finding is found (`Findings`).
  *
  * A write is applied in its turn, in memory, and answered; its save goes out behind it, with whatever else
@@ -54,6 +54,8 @@ export interface WriteOrder {
   /** one of a batch: no finding diff and no relint after it */
   defer?: boolean;
   command?: Command;
+  /** who asked for it (`EditCommon.maker`) */
+  maker?: EditCommon["maker"];
 }
 
 /** What an edit that may be sent again carries (`EditCommon` says what each is). */
@@ -98,9 +100,8 @@ interface Opening {
   opened: DescriptDocument;
   /** what the backend holds of it */
   saved: Cursor;
-  /** The documents before each write. Only for undoing a write from before the log recorded what a write
-   *  did, and only in this opening: the durable record is the log. */
-  snapshots: DescriptDocument[];
+  /** how many writes it has had, for whoever looks into it; what can be undone, the log says */
+  depth: number;
   ledger: Ledger<Ticket>;
   /** Other hashes a page has for a document of this opening. One loaded afresh can have its keys in another order
    *  than the page's, and so has every document made from it on either side. */
@@ -181,9 +182,9 @@ export class WritePipeline {
     return this.failures;
   }
 
-  /** How many snapshots an undo has. */
+  /** How many writes this opening has had. */
   get undoDepth(): number {
-    return this.open.snapshots.length;
+    return this.open.depth;
   }
 
   /** What became of the last write, whoever made it. */
@@ -316,7 +317,7 @@ export class WritePipeline {
       if (ledger.history.remove.length > 0) removeActions(session.projectId, ledger.history.remove);
       if (ledger.history.add.length > 0) addResolved(session.projectId, ledger.history.add);
     });
-    return { session, opened: session.doc, saved: { doc: session.doc, headRef, serverIndex }, snapshots: [], ledger, names: new WeakMap(ledger.aka === null ? [] : [[session.doc, new Set([ledger.aka])]]) };
+    return { session, opened: session.doc, saved: { doc: session.doc, headRef, serverIndex }, depth: 0, ledger, names: new WeakMap(ledger.aka === null ? [] : [[session.doc, new Set([ledger.aka])]]) };
   }
 
   // ── one write's turn ──
@@ -410,22 +411,20 @@ export class WritePipeline {
       op = plan.op;
       const before = w.defer ? null : this.o.findings.cached(view);
       const pre = view.project;
-      did = "snapshot" in plan ? this.restoreSnapshot(view) : plan.did;
-      if (!("snapshot" in plan)) {
-        if (did) {
-          const after = applyEdits(pre, plan.edits, { share: true });
-          const mend = plan.mends ? null : this.mend(pre, after);
-          this.apply(view, mend?.project ?? after);
-          mended = mend?.mended ?? plan.stats.mended;
-          made = { before, write: { ...recorded(plan, { pre, after: view.project, comp: w.comp }), ...(mended ? { mended } : {}) }, edits: [...plan.edits, ...(mend?.edits ?? [])] };
-        }
+      did = plan.did;
+      if (did) {
+        const after = applyEdits(pre, plan.edits, { share: true });
+        const mend = plan.mends ? null : this.mend(pre, after);
+        this.apply(view, mend?.project ?? after);
+        mended = mend?.mended ?? plan.stats.mended;
+        made = { before, write: { ...recorded(plan, { pre, after: view.project, comp: w.comp }), ...(w.maker ? { maker: typeof w.maker === "object" ? { command: w.maker.command } : w.maker } : {}), ...(mended ? { mended } : {}) }, edits: [...plan.edits, ...(mend?.edits ?? [])] };
       }
       // Made from the same content as in the page, if by another name, it is again the same. A page that makes
       // something else of it on the very same document is not to be believed.
       if (did && c?.left !== undefined && !moved && !mended && headWas !== c.base) this.name(s.doc, c.left);
       if (did) made.rev = this.queueSave(view, op, at.ticket, "mends" in plan, c ? [c.id] : []);
-      if (!("snapshot" in plan)) this.dismiss(s.projectId, plan.dismiss);
-      last = { ok: true, op, did, seq: s.seq, ...("snapshot" in plan ? {} : plan.stats), ...(mended ? { mended } : {}), undo: this.undoDepth };
+      this.dismiss(s.projectId, plan.dismiss);
+      last = { ok: true, op, did, seq: s.seq, ...plan.stats, ...(mended ? { mended } : {}), undo: this.undoDepth };
     } catch (err) {
       did = false;
       if (err instanceof NotPlanned) op = err.op;
@@ -526,9 +525,9 @@ export class WritePipeline {
       }
       if (write && !rev.lost) {
         const rows = rowsForWrite(write, before && after ? { before, after } : undefined);
-        // One write can leave several rows. They are one run: neighbours in time are not, and an undo of
+        // One write can leave several rows, and one command makes several writes. They are one run: neighbours in time are not, and an undo of
         // "the last run" took back the edit before it too.
-        const run = write.reversed || rows.length === 0 ? undefined : newActionId();
+        const run = write.reversed || rows.length === 0 ? undefined : ((typeof w.maker === "object" && w.maker.run) || newActionId());
         if (run) for (const r of rows) r.runStamp = { id: run };
         this.record(view, rev, rows, write.reversed);
         made.rows = rows;
@@ -583,18 +582,11 @@ export class WritePipeline {
     }
   }
 
-  /** One undo step. `next` is made copy-on-write over the open document (`share`), so it shares every unchanged
+  /** `next` is made copy-on-write over the open document (`share`), so it shares every unchanged
    *  part with it and the save's diff passes over them (~2.6 s → ~0.1 ms). */
   private apply(view: View, next: ResolvedProject): void {
-    const before = view.session.doc;
     view.session.move(next.doc, view);
-    this.open.snapshots.push(before);
-  }
-
-  private restoreSnapshot(view: View): boolean {
-    const before = this.open.snapshots.pop();
-    if (before) view.session.move(before, view);
-    return before !== undefined;
+    this.open.depth++;
   }
 
   /** Findings to leave as they are: with the last unsaved edit, since they were judged on the timeline it
@@ -651,7 +643,7 @@ export class WritePipeline {
     const lost = this.unsaved;
     this.unsaved = [];
     this.failures++;
-    at.snapshots = []; // of a timeline that is no more
+    at.depth = 0; // of a timeline that is no more
     at.session.move(at.saved.doc);
     const rows = lost.some((r) => r.ids.length > 0) ? readResolved(at.session.projectId) : [];
     this.quietly("the undone edits' History rows", () => removeActions(at.session.projectId, lost.flatMap((r) => r.rows)));

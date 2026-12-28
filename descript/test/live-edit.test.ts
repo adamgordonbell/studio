@@ -68,7 +68,7 @@ describe("--apply", () => {
     expect(await end({ apply: true, step: 4, note: { ops: ["swap"] }, history: [{ op: "a", pre: project, rows: () => [row] }] })).toBe(true);
     // a command whose --force is not about the gate never sends force to the save
     expect(store.save).toHaveBeenCalledExactlyOnceWith("p", project, { note: { ops: ["swap"] } });
-    expect(addResolved).toHaveBeenCalledExactlyOnceWith("p", [row]);
+    expect(addResolved).toHaveBeenCalledExactlyOnceWith("p", [{ ...row, maker: { command: "a command" } }]);
     expect(out()).toMatch(/\n4\. Save gate[\s\S]*\n5\. Saving live edit[\s\S]*Recorded 1 History row\./);
   });
 
@@ -106,7 +106,7 @@ describe("--apply", () => {
 
   it("one step whose rows cannot be worked out does not lose the others'", async () => {
     expect(await end({ apply: true, history: [{ op: "the cut", pre: project, rows: () => { throw new Error("no lane"); } }, { op: "b", pre: project, rows: () => [row] }] })).toBe(true);
-    expect(addResolved).toHaveBeenCalledExactlyOnceWith("p", [row]);
+    expect(addResolved).toHaveBeenCalledExactlyOnceWith("p", [{ ...row, maker: { command: "a command" } }]);
     expect(out()).toMatch(/rows for the cut could not be worked out: no lane/);
   });
 

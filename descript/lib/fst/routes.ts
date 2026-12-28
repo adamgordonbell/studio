@@ -443,6 +443,9 @@ export interface EditCommon {
    *  write (the caller relints once at the end). The write still gets its History row, with
    *  its full lanes, so it is undoable; the row just names no finding. */
   defer?: boolean;
+  /** Who asks. Only what a page says it made is there for ⌘Z (`ActionCommon.maker`): left out, it is nobody's.
+   *  `run`: the command's name for all it writes, which is then one run in History. */
+  maker?: "editor" | { command: string; run?: string };
 }
 
 /** ⌘Z and ⌘⇧Z take no `defer`: they always relint. */

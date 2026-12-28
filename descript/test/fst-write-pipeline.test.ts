@@ -78,7 +78,7 @@ function setup(o: { findings?: Partial<Findings>; doc?: typeof start } = {}) {
     onStaleBase: () => void stale++,
   });
   const write = (request: WriteRequest, more: Partial<WriteOrder> = {}) => {
-    const t = p.submit({ request, place: p.session.shown, comp: COMP, ...more });
+    const t = p.submit({ request, place: p.session.shown, comp: COMP, maker: "editor", ...more });
     if ("refused" in t) throw new Error(t.refused.body.error);
     return t;
   };

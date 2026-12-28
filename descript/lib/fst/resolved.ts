@@ -41,6 +41,9 @@ import type { SequenceScope } from "../types.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { RunStamp } from "./run-check.js";
 
+/** Who made a write: a page of the editor's, or a command, by its name. */
+export type Maker = "editor" | { command: string };
+
 interface ActionCommon {
   /** Unique handle — revert targeting + persist-failure rollback. Absent on entries
    *  recorded before slice 0. */
@@ -110,6 +113,10 @@ interface ActionCommon {
    *  from before the run, which the undo self-check compares against (run-check.ts). Absent on rows
    *  recorded before it, on the editor's from before 2026-12-23, and on an undo's. */
   runStamp?: RunStamp;
+  /** Who made it, since 2026-12-28. ⌘Z and ⌘⇧Z take the editor's rows and no other. A row from before it does not
+   *  say, and nothing else in it does: a command that went through the editor's server left the same row as a
+   *  button. So it is nobody's, and undone from History. */
+  maker?: Maker;
 }
 
 /** A finding an edit cleared (the resolved diff) — the finding-attached entry kind. */
@@ -512,7 +519,11 @@ export function reversalOf(e: ActionEntry): Reversal {
  *  it would only produce a guaranteed refusal; the ↩ button shows the reason instead. */
 const invertible = (e: ActionEntry): boolean => Boolean(e.id) && reversalOf(e).by !== "none";
 
-/** The row ⌘Z should reverse: the newest live row that undo did not itself create.
+/** Did a page of the editor's make it, by what the row says? */
+const byEditor = (e: ActionEntry): boolean => e.maker === "editor";
+
+/** The row ⌘Z should reverse: the editor's newest live row that undo did not itself create. A command's row is
+ *  passed over, wherever it lies: the person at the keys did not make it.
  *
  *  Skipping `via: "undo"` rows is what makes ⌘Z ⌘Z undo TWO edits instead of undoing and
  *  redoing. Rows with no `applied` data are skipped too — there is no inverse to compute, so
@@ -520,7 +531,7 @@ const invertible = (e: ActionEntry): boolean => Boolean(e.id) && reversalOf(e).b
 export function newestUndoable(entries: ActionEntry[]): ActionEntry | undefined {
   const live = liveActions(entries);
   for (let i = live.length - 1; i >= 0; i--) {
-    if (live[i].via !== "undo" && invertible(live[i])) return live[i];
+    if (live[i].via !== "undo" && byEditor(live[i]) && invertible(live[i])) return live[i];
   }
   return undefined;
 }
@@ -531,7 +542,7 @@ export function newestUndoable(entries: ActionEntry[]): ActionEntry | undefined 
 export function newestRedoable(entries: ActionEntry[]): ActionEntry | undefined {
   const live = liveActions(entries);
   for (let i = live.length - 1; i >= 0; i--) {
-    if (live[i].via === "undo" && invertible(live[i])) return live[i];
+    if (live[i].via === "undo" && byEditor(live[i]) && invertible(live[i])) return live[i];
   }
   return undefined;
 }

@@ -75,7 +75,7 @@ function editor(w: Watcher | null, doc: DescriptDocument = start) {
   w?.opened(session.doc);
   /** an edit, and all that follows it but the shadow */
   const edit = async (request: WriteRequest) => {
-    const t = pipeline.submit({ request, place: pipeline.session.shown, comp: COMP });
+    const t = pipeline.submit({ request, place: pipeline.session.shown, comp: COMP, maker: "editor" });
     if ("refused" in t) throw new Error(t.refused.body.error);
     const outcome = await t.applied;
     await pipeline.settled();

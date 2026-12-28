@@ -88,15 +88,21 @@ const placeIn = (v: unknown): Place | undefined => {
 /** The one of `values` that `v` is; undefined for anything else, left out or not. */
 const oneOf = <T extends string>(v: unknown, ...values: T[]): T | undefined => values.find((x) => x === v);
 
+const readMaker = (v: unknown): EditCommon["maker"] => {
+  if (v === "editor") return v;
+  const { command, run } = (typeof v === "object" && v !== null ? v : {}) as { command?: unknown; run?: unknown }, name = nonEmpty(command), id = nonEmpty(run);
+  return name === undefined || (run !== undefined && id === undefined) ? undefined : { command: name, ...(id === undefined ? {} : { run: id }) };
+};
+
 /** The fields every write may carry. Each says which document or composition the write is for, so one that
  *  is there and makes no sense is refused: read as left out, the write would be made without that check. */
 export const readEditCommon = (b: Raw<EditCommon>): EditCommon | Refusal => {
   const common = {
     baseSeq: finite(b.baseSeq), comp: nonEmpty(b.comp), projectId: nonEmpty(b.projectId), id: nonEmpty(b.id), base: nonEmpty(b.base), left: nonEmpty(b.left), undoes: nonEmpty(b.undoes), after: nonEmpty(b.after),
-    does: readDeed(b.does), needs: Array.isArray(b.needs) && b.needs.length === 0 ? [] : idList(b.needs),
+    does: readDeed(b.does), maker: readMaker(b.maker), needs: Array.isArray(b.needs) && b.needs.length === 0 ? [] : idList(b.needs),
   };
-  for (const k of ["baseSeq", "comp", "projectId", "id", "base", "left", "undoes", "after", "does", "needs"] as const)
-    if (b[k] !== undefined && common[k] === undefined) return { error: `an edit needs its ${k} to be ${{ baseSeq: "a number", does: "an edit by its tape", needs: "a list of ids" }[k as string] ?? "a name"} when given` };
+  for (const k of ["baseSeq", "comp", "projectId", "id", "base", "left", "undoes", "after", "does", "needs", "maker"] as const)
+    if (b[k] !== undefined && common[k] === undefined) return { error: `an edit needs its ${k} to be ${{ baseSeq: "a number", does: "an edit by its tape", needs: "a list of ids", maker: "the editor or a command" }[k as string] ?? "a name"} when given` };
   if (common.id === undefined && (common.base ?? common.does ?? common.needs ?? common.after ?? common.undoes) !== undefined) return { error: "an edit that may be sent again needs its id" };
   return { ...common, defer: b.defer === true };
 };

@@ -65,7 +65,7 @@ import { EXIT, runMain, type Exit } from "./exit.js";
 import { commandFlags, filledIn, GATE_FLAGS } from "./flags.js";
 import { idsIn } from "./ids-file.js";
 import { narrowTo } from "./lint-project.js";
-import { notWhollyUndone } from "./live-edit.js";
+import { byCommand, notWhollyUndone } from "./live-edit.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { openLive } from "./open-live.js";
 import { rowId } from "./problem-rows.js";
@@ -176,7 +176,7 @@ export async function main(): Promise<void> {
   const planned = (request: WriteRequest, now: Look): Planned | undefined => {
     try {
       const p = planWrite(request, { projectId, project: now.project, comp, log: () => [], ignores: () => ignores, labelsFor: () => null });
-      return "snapshot" in p || !p.did ? undefined : { op: p.op, edits: p.edits, left: p.stats.fillers?.map((f) => f.left) ?? [] };
+      return !p.did ? undefined : { op: p.op, edits: p.edits, left: p.stats.fillers?.map((f) => f.left) ?? [] };
     } catch (e) {
       if (e instanceof NotPlanned) return undefined;
       throw e;
@@ -226,7 +226,7 @@ export async function main(): Promise<void> {
     }
     if (!apply) { now = after; continue; }
     await store.save(projectId, after.project, { note: { ops: [made.op === "trim-silence" ? "silence" : made.op] } });
-    addResolved(projectId, rows);
+    addResolved(projectId, byCommand(rows));
     saves++;
     console.log(`  saved. Undo: ${commandLine("revert", input, { flags: { run: rows[0].runStamp?.id ?? "" } })}`);
     now = await lookAt(within((await store.load(projectId, { share: true })).project), comp, hear);

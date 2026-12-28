@@ -157,7 +157,7 @@ export class Tab {
       },
       post: (e, body) => new Promise((done, failed) => {
         if (!world.up) return failed({ message: "no connection" });
-        world.wire.push({ path: WRITES[e.op].path, body: JSON.parse(JSON.stringify(body)) as Record<string, unknown>, done: (r) => this.closed || done(r), failed: (x) => this.closed || failed(x), given: false });
+        world.wire.push({ path: WRITES[e.op].path, body: JSON.parse(JSON.stringify({ ...body, maker: "editor" })) as Record<string, unknown>, done: (r) => this.closed || done(r), failed: (x) => this.closed || failed(x), given: false });
       }),
     });
   }

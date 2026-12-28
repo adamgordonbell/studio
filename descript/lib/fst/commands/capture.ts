@@ -72,6 +72,8 @@ function deedOf(project: ResolvedProject, write: Plain): Deed {
     case "restore": return onTrack(project, "restore", e.track, buildFstEdits(project, e));
     case "merge":
     case "remove-taus":
+    case "space":
+    case "split":
     case "absorb": throw new NotATape(COMMAND_OF[e.op].why);
   }
 }

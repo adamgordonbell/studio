@@ -20,6 +20,11 @@ const LABELS: [string, WriteRequest][] = [
   ["merge", { kind: "edit", edit: { op: "merge", comp, headTauId: "t" } }],
   ["remove-taus", { kind: "edit", edit: { op: "remove-taus", comp, tauIds: ["t"] } }],
   ["absorb", { kind: "edit", edit: { op: "absorb", comp, sliverTauId: "s", tauId: "t", edge: "start", toSrcTime: asRef(1) } }],
+  ["space:0.50 s put in", { kind: "edit", edit: { op: "space", comp, at: { before: "t" }, seconds: 0.5 } }],
+  ["space:made 0.75 s", { kind: "edit", edit: { op: "space", comp, at: { gap: "g" }, seconds: 0.75 } }],
+  ["space:taken out", { kind: "edit", edit: { op: "space", comp, at: { gap: "g" }, seconds: 0 } }],
+  ["split", { kind: "edit", edit: { op: "split", comp, tauId: "t", toSrcTime: asRef(1) } }],
+  ["split:0.50 s of space put in", { kind: "edit", edit: { op: "split", comp, tauId: "t", toSrcTime: asRef(1), space: 0.5 } }],
   ["redact", { kind: "edit", edit: { op: "redact", clock: "track", track: trackByName(asTrackName("don")), s0: asTrack(1), s1: asTrack(2) } }],
   ["redact", { kind: "edit", edit: { op: "redact", clock: "seq", track: trackByName(asTrackName("don")), s0, s1 } }],
   ["restore", { kind: "edit", edit: { op: "restore", track: trackByName(asTrackName("don")), s0, s1 } }],
@@ -55,7 +60,7 @@ describe("reversalOf", () => {
 describe("isWriteOf", () => {
   // every name a write can go by; a new kind missing here is a compile error
   const NAMES = Object.keys({
-    undo: 1, redo: 1, revert: 1, trim: 1, cut: 1, merge: 1, "remove-taus": 1, absorb: 1, redact: 1, restore: 1,
+    undo: 1, redo: 1, revert: 1, trim: 1, cut: 1, merge: 1, "remove-taus": 1, absorb: 1, space: 1, split: 1, redact: 1, restore: 1,
     "remove-pool": 1, spread: 1, "delete-range": 1, "silence-range": 1, "silence-fillers": 1, "resolve-slivers": 1, repair: 1, "trim-silence": 1,
   } satisfies Record<WriteName, 1>) as WriteName[];
 

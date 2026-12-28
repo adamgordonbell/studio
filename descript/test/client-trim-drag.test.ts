@@ -134,7 +134,7 @@ describe("the view drawn during a drag", () => {
   });
 
   it("has nothing to draw for a segment with no source", () => {
-    expect(dragPreview(view([{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(1), dur: 1 }]), { segIdx: 0, edge: "end" }, asRef(1))).toBeNull();
+    expect(dragPreview(view([{ type: "silence", tauId: "gap", playable: true, outStart: asComp(0), outEnd: asComp(1), dur: 1 }]), { segIdx: 0, edge: "end" }, asRef(1))).toBeNull();
   });
 });
 

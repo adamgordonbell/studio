@@ -36,6 +36,8 @@ const POST_ROUTES: Record<PostPath, true> = {
   "/edit/merge": true,
   "/edit/remove-taus": true,
   "/edit/absorb": true,
+  "/edit/space": true,
+  "/edit/split": true,
   "/edit/redact": true,
   "/edit/restore": true,
   "/edit/remove-pool": true,

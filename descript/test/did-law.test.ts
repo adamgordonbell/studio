@@ -16,16 +16,16 @@ import { FIXTURES, SEQ, type FixtureName } from "./edit-table-fixtures.js";
 import { untold } from "./heard-diff.js";
 import { mulberry32 } from "./seeded-rng.js";
 import { tick } from "./tick.js";
-import { halved, KINDS, parting, revert, settled, silenced, uneven, write } from "./undo-harness.js";
+import { halved, KINDS, parting, revert, settled, silenced, spaced, uneven, write } from "./undo-harness.js";
 
 it.each(Object.keys(FIXTURES) as FixtureName[])("%s: what is told is what changed, and what is offered as its undo is", async (f) => {
   const whole = settled(resolveProject(FIXTURES[f](), f === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined));
-  const halves = settled(halved(whole)), gapped = settled(uneven(whole)), quiet = settled(silenced(whole));
+  const halves = settled(halved(whole)), gapped = settled(uneven(whole)), quiet = settled(silenced(whole)), roomy = settled(spaced(whole));
   const wrong: string[] = [];
   for (const kind of KINDS) {
     let n = 0;
     for (let seed = 1; seed <= 4; seed++) {
-      const p = kind === "merge" ? halves : kind === "restore" ? quiet : seed === 4 ? gapped : whole;
+      const p = kind === "merge" ? halves : kind === "restore" ? quiet : kind === "space" ? roomy : seed === 4 ? gapped : whole;
       const s = write(p, kind, mulberry32(seed * 31), seed % 2 ? "editor" : "command");
       if (!s) continue;
       n++;

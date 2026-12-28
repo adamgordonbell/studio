@@ -467,6 +467,20 @@ export interface AbsorbBody extends CompEdit {
   toSrcTime: number;
 }
 
+/** The space at one join of a composition, made `seconds` long. */
+export type SpaceBody = CompEdit & { seconds: number } & (
+  | { /** the space there, by its clip; 0 takes it out */ gap: string; before?: never }
+  | { /** where none is: the clip after the join */ before: string; gap?: never }
+);
+
+export interface SplitBody extends CompEdit {
+  tauId: string;
+  /** on the clip's own ref clock */
+  toSrcTime: number;
+  /** seconds of space put between the halves */
+  space?: number;
+}
+
 export interface RedactBody extends EditCommon {
   track: TrackTarget;
   /** which clock s0 and s1 are on: that speaker's own track, or the sequence */
@@ -735,6 +749,8 @@ export interface Routes {
   "/edit/merge": Write<MergeBody>;
   "/edit/remove-taus": Write<RemoveTausBody>;
   "/edit/absorb": Write<AbsorbBody>;
+  "/edit/space": Write<SpaceBody>;
+  "/edit/split": Write<SplitBody>;
   "/edit/redact": Write<RedactBody>;
   "/edit/restore": Write<RestoreBody>;
   "/edit/remove-pool": Write<RemovePoolBody>;

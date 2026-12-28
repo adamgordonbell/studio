@@ -44,11 +44,13 @@ export type WriteRequest =
 /** Which write it is, without the details its label carries: an inline edit goes by its own op. */
 export type WriteName = Exclude<WriteRequest["kind"], "edit"> | FstEdit["op"];
 
-/** The op name a write goes by: in the reply, the action log, History and `lastWrite`. Three of them
+/** The op name a write goes by: in the reply, the action log, History and `lastWrite`. Some
  *  carry details after a colon, so ask `isWriteOf` which write a label is, never `===`. A reversal is
  *  renamed `revert:<op>` once the row it reverses is found. */
 export type OpLabel =
-  | Exclude<WriteName, "remove-pool" | "spread">
+  | Exclude<WriteName, "remove-pool" | "spread" | "space">
+  | `space:${string}`
+  | `split:${string}`
   | `remove-pool:${string}`
   | `spread:${string}`
   | `revert:${string}`
@@ -57,8 +59,11 @@ export type OpLabel =
 
 export function opLabel(r: WriteRequest): OpLabel {
   switch (r.kind) {
-    case "edit":
-      return r.edit.op;
+    case "edit": {
+      const e = r.edit;
+      if (e.op === "space") return `space:${"before" in e.at ? `${e.seconds.toFixed(2)} s put in` : e.seconds > 0 ? `made ${e.seconds.toFixed(2)} s` : "taken out"}`;
+      return e.op === "split" && e.space ? `split:${e.space.toFixed(2)} s of space put in` : e.op;
+    }
     case "remove-pool":
       return `remove-pool:${r.pool}${r.conf === "pool" ? "" : `:${r.conf}`}`;
     case "spread":

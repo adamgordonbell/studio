@@ -38,7 +38,7 @@ const BAND = { lane: 0, gl: 12, gr: 14 };
 describe("a panel with no lanes to show", () => {
   it.each<[string, ViewSegment[], string]>([
     ["an empty composition", [], "nothingSelected"],
-    ["a silence", [{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(2), dur: 2 }], "silence"],
+    ["a silence", [{ type: "silence", tauId: "gap", playable: true, outStart: asComp(0), outEnd: asComp(2), dur: 2 }], "silence"],
     ["a marker", [{ type: "jump", sourceId: "seq", fromSourceTime: asRef(20), toSourceTime: asRef(10), playable: false }], "marker"],
   ])("%s says why, and has nothing to hit", (_name, segs, why) => {
     const f = frameOf(segs);

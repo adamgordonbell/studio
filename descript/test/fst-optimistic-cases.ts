@@ -57,7 +57,7 @@ beforeAll(() => installUuidMock());
 //            evidence the op is unsafe — but "not disproven" is not "proven", and a false
 //            tripwire latches the op to round-trip for the whole session, which is worse than
 //            being slow. Promote it when it has a real offer generator.
-type OptimisticOp = "remove-taus";
+type OptimisticOp = "remove-taus" | "space" | "split";
 
 export function optimisticOpSuite(op: OptimisticOp): void {
   describe.each(EPISODES)("optimistic-eligible ops on %s — share path === clone path", (_, on) => {

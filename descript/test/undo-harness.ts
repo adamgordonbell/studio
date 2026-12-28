@@ -15,6 +15,7 @@ import { pieceOf } from "../lib/clip-piece.js";
 import { compPlaces, trackPlaces } from "../lib/coordinate-clock.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { MIN_TRIM_DUR, buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
+import { splitSpot } from "../lib/fst/space-edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { reversingRow } from "../lib/fst/recorded-row.js";
 import { liveActions, newestRedoable, newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
@@ -177,6 +178,16 @@ export const WRITES = {
     const rc = findComp(p, comp);
     return pauseEdits(rc, joinBeside(p, rc, t, rnd() < 0.5 ? "before" : "after"), 0.1 + rnd());
   }),
+  // a space made another length, or taken out; and a clip split at a quiet of it, with room between or without
+  space: (p, rnd) => {
+    const { composition: c } = compOf(p, rnd);
+    const gaps = c.timeline.superTau.taus.filter((t) => t.audioSegment && !t.audioSegment.mediaRefId);
+    return gaps.length > 0 ? op(p, { op: "space", comp: c.name!, at: { gap: pick(rnd, gaps).id }, seconds: rnd() < 0.3 ? 0 : rnd() * 3 }) : null;
+  },
+  split: onClip((p, comp, t, rnd) => {
+    const { offset, duration } = t.audioSegment, at = splitSpot(p, comp, t.id, plus(offset, duration * rnd()));
+    return typeof at === "number" ? op(p, { op: "split", comp, tauId: t.id, toSrcTime: at, ...(rnd() < 0.5 ? { space: 0.5 } : {}) }) : null;
+  }),
   "remove clips": onClip((p, comp, t) => op(p, { op: "remove-taus", comp, tauIds: [t.id] })),
   // …and all that stood on them
   "remove every clip": onClip((p, comp) => op(p, { op: "remove-taus", comp, tauIds: p.compositions.find((c) => c.composition.name === comp)!.composition.timeline.superTau.taus.map((t) => t.id) })),
@@ -222,6 +233,13 @@ export function uneven(p: ResolvedProject): ResolvedProject {
   ]);
 }
 
+/** A space at a join of each composition that has one: something to make longer, or take out. */
+export const spaced = (p: ResolvedProject): ResolvedProject =>
+  applyEdits(p, p.compositions.flatMap(({ composition: c }) => {
+    const rc = findComp(p, c.name!), t = rc.taus.filter(isAudioTau).slice(1).find((x) => { try { return joinBeside(p, rc, x, "before"); } catch { return false; } });
+    return t ? pauseEdits(rc, joinBeside(p, rc, t, "before"), 0.5) : [];
+  }));
+
 /** The document as a batch leaves it: any batch gives every composition a first card. */
 export const settled = (p: ResolvedProject): ResolvedProject => applyEdits(p, []);
 
@@ -231,9 +249,9 @@ export interface Step { kind: WriteKind; edits: Edit[]; p: ResolvedProject; rows
 /** How a front end records a write: the editor one row, a command one for each stretch it took away. */
 export type By = "editor" | "command";
 const AT = "2026-01-01T00:00:00.000Z";
-/** The rows of a write. */
+/** The rows of a write. No command splits a clip: the editor's record holds the document's parts. */
 export const recorded = (by: By, kind: string, pre: ResolvedProject, edits: Edit[], after: ResolvedProject): ActionEntry[] =>
-  by === "command" ? manualEntriesForEdits(pre, edits, { op: kind }) : rowsForWrite({ op: kind as never, at: AT, pre, edits, after });
+  by === "command" && kind !== "split" ? manualEntriesForEdits(pre, edits, { op: kind }) : rowsForWrite({ op: kind as never, at: AT, pre, edits, after });
 
 /** Write `kind` on `p` where `rnd` says, trying elsewhere when it cannot be done there. */
 export function write(p: ResolvedProject, kind: WriteKind, rnd: Rnd, by: By): Step | null {

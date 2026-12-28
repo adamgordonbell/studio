@@ -12,6 +12,8 @@ const CHANGES: Record<WriteName, "comp" | "track"> = {
   cut: "comp",
   merge: "comp",
   absorb: "comp",
+  space: "comp",
+  split: "comp",
   "delete-range": "comp",
   "remove-taus": "comp",
   "remove-pool": "comp",

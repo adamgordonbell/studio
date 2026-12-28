@@ -38,6 +38,8 @@ import type {
   RestoreBody,
   RevertBody,
   SilenceFillersBody,
+  SpaceBody,
+  SplitBody,
   SpreadBody,
   TrimBody,
   TrimSilenceBody,
@@ -164,6 +166,26 @@ const readAbsorb = (b: Raw<AbsorbBody>): WriteRequest | Refusal => {
   if (!comp || !sliverTauId || !tauId || !edge || toSrcTime === undefined)
     return { error: "absorb needs {comp, sliverTauId, tauId, edge: start|end, toSrcTime}" };
   return { kind: "edit", edit: { op: "absorb", comp, sliverTauId, tauId, edge, toSrcTime: asRef(toSrcTime) } }; // the row's absorb offer, sent back
+};
+
+/** /edit/space: the space at one join, set to a length: one there is by its clip, a new one by the clip after it. */
+const readSpace = (b: Raw<SpaceBody>): WriteRequest | Refusal => {
+  const comp = nonEmpty(b.comp);
+  const [gap, before] = [nonEmpty(b.gap), nonEmpty(b.before)];
+  const at = gap ? { gap } : before ? { before } : undefined;
+  const seconds = finite(b.seconds);
+  if (!comp || !at || (gap && before) || seconds === undefined || seconds < 0) return { error: "space needs {comp, one of gap|before, seconds from 0}" };
+  return { kind: "edit", edit: { op: "space", comp, at, seconds } };
+};
+
+/** /edit/split: one clip made two where the recording is at toSrcTime, with or without space between them. */
+const readSplit = (b: Raw<SplitBody>): WriteRequest | Refusal => {
+  const comp = nonEmpty(b.comp);
+  const tauId = text(b.tauId);
+  const toSrcTime = finite(b.toSrcTime);
+  const space = finite(b.space);
+  if (!comp || !tauId || toSrcTime === undefined || (b.space !== undefined && (space === undefined || space < 0))) return { error: "split needs {comp, tauId, toSrcTime}, and space in seconds when given" };
+  return { kind: "edit", edit: { op: "split", comp, tauId, toSrcTime: asRef(toSrcTime), ...(space ? { space } : {}) } }; // the /edit/split contract: the clip's own clock
 };
 
 /** The track a body names. A name typed or sent in any case is the track's (`TrackName` is lowercased). */
@@ -303,6 +325,8 @@ export const EDIT_READERS: Record<
   "/edit/merge": readMerge,
   "/edit/remove-taus": readRemoveTaus,
   "/edit/absorb": readAbsorb,
+  "/edit/space": readSpace,
+  "/edit/split": readSplit,
   "/edit/redact": readRedact,
   "/edit/restore": readRestore,
   "/edit/remove-pool": readRemovePool,

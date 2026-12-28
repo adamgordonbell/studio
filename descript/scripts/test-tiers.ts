@@ -37,6 +37,7 @@ export const EXACT_TESTS = [
   "test/editor-undo-exact.test.ts",
   // one file per op (test/fst-optimistic-cases.ts)
   "test/fst-optimistic-remove-taus.test.ts",
+  "test/fst-optimistic-space.test.ts",
   "test/fst-optimistic-undo-trim.test.ts",
   "test/fst-optimistic-undo-cut.test.ts",
   "test/fst-optimistic-undo-redact.test.ts",

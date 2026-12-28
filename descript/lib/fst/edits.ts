@@ -41,6 +41,7 @@ import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { buildMergeContiguousEdits, anchoredTauIds } from "../merge-contiguous-edits.js";
 import { requireComposition } from "../pick-comp.js";
+import { buildSpaceEdits, buildSplitEdits, type SpaceSpec, type SplitSpec } from "./space-edits.js";
 
 /** A clip can't be trimmed to less than this (no inverting / zeroing). */
 /** The least of a recording a clip is made of, about one frame. */
@@ -137,7 +138,7 @@ export interface AbsorbSpec {
   toSrcTime: RefT;
 }
 
-export type FstEdit = TrimSpec | RedactSpec | CutSpec | RestoreSpec | MergeSpec | RemoveTausSpec | AbsorbSpec;
+export type FstEdit = TrimSpec | RedactSpec | CutSpec | RestoreSpec | MergeSpec | RemoveTausSpec | AbsorbSpec | SpaceSpec | SplitSpec;
 
 // ─── comp-trim ────────────────────────────────────────────────────────────────
 
@@ -893,6 +894,8 @@ export function buildFstEdits(project: ResolvedProject, e: FstEdit): Edit[] {
   if (e.op === "merge") return buildMergeEdit(project, e);
   if (e.op === "remove-taus") return buildRemoveTausEdits(project, e);
   if (e.op === "absorb") return buildAbsorbSliverEdits(project, e);
+  if (e.op === "space") return buildSpaceEdits(project, e);
+  if (e.op === "split") return buildSplitEdits(project, e);
   return buildTrackRedactEdit(project, e);
 }
 

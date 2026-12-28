@@ -10,7 +10,8 @@
 import { compClocks, sceneClocks } from "../audio/track-clock.js";
 import { asComp, asRef, asSeq, later, playedLen, plus, refAsSeq, refAsTrack, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import type { SeqRefId, TrackName } from "../id-types.js";
-import type { Stretch } from "../coordinate-clock.js";
+import { compPlaces, type Stretch } from "../coordinate-clock.js";
+import type { Edit } from "../store/types.js";
 import { goTo, heard, type Clocks, type Place } from "../place.js";
 import { atComp, findingText, placedIn } from "../lint/finding-time.js";
 import { seqSpan, spanAs, spanClockOfRule, type NoSpan, type SeqSpan } from "../lint/finding-span.js";
@@ -28,7 +29,7 @@ import { durableSpans, probeOfRow, recordedSeqSpan, sameFinding, stamped, type F
 import { sequenceOfFinding } from "./finding-stamp.js";
 import type { IgnoreEntry } from "./ignores.js";
 import { isAnswered, isPointMark, rowQuestion, type MarkSet, type PointMark, type readFeedback } from "./marks.js";
-import { isResolvedEntry, listedInComp, resolvedText, reversedIds, REVERSED_IN_LOG, type ActionEntry } from "./resolved.js";
+import { isResolvedEntry, listedInComp, resolvedText, reversalOf, reversedIds, REVERSED_IN_LOG, type ActionEntry } from "./resolved.js";
 import type { RevertPlan } from "./revert.js";
 import type { FindingRow, HistoryRow, LintResponse, LintRow, PanelMarkRow, QuestionSetSummary } from "./routes.js";
 import { seqMappers, type SeqMappers } from "./seq-mappers.js";
@@ -364,6 +365,10 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
   };
 }
 
+/** The ids of what a swap of parts takes out of a list, or changes in one. */
+const clipsIn = (parts: Extract<Edit, { type: "swapParts" }>["parts"]): string[] =>
+  parts.flatMap((p) => [...p.at, ...("out" in p ? p.out : [])].flatMap((k) => (typeof k === "object" && k !== null && "id" in k && typeof k.id === "string" ? [k.id] : [])));
+
 /** The History list: every action-log entry (lint-driven and manual) and every ignore, newest
  *  first, provenance per row. */
 export function historyRows({ project, comp, compName, log, ignores, revertPlan }: PanelInput): HistoryRow[] {
@@ -377,6 +382,16 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     if (!e.spread) return null;
     const p = spreadSeqPos(project, e.spread);
     return p == null ? null : (sm.on({ speaker: e.spread.first }).toComp(p) ?? null);
+  };
+  // A space or a split changes no stretch of a recording. Its row names the clips its undo changes, and is where
+  // the first of them still in the composition is.
+  const places = compPlaces(comp.taus);
+  const clipJump = (e: ActionEntry): CompT | null => {
+    const by = reversalOf(e);
+    if (by.by !== "edits") return null;
+    const ids = new Set(by.edits.flatMap((x) => x.type === "swapParts" ? clipsIn(x.parts)
+      : x.type === "replaceTau" ? [x.tauId] : x.type === "insertTaus" ? [x.beforeTauId ?? x.afterTauId] : []));
+    return places.find((p) => ids.has(p.tau.id))?.start ?? null;
   };
   const rows: HistoryRow[] = [];
   const verdict = revertVerdicts(log, revertPlan);
@@ -412,6 +427,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
               : null;
         if (compTime != null) break;
       }
+      if (lanes.length === 0) compTime ??= clipJump(e);
       const kinds = [...new Set(lanes.map((l) => l.kind))].join("+");
       const who = lanes.find((l) => l.track)?.track;
       const done = lanes.length > 0 ? `${e.op} — ${kinds} ${secs.toFixed(2)}s${who ? ` (${who})` : ""}` : e.op;

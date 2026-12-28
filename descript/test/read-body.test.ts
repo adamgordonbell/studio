@@ -18,6 +18,8 @@ const GOOD: Record<EditBodyPath, [body: Record<string, unknown>, request: object
   "/edit/merge": [{ comp: "c", headTauId: "t" }, { kind: "edit", edit: { op: "merge", comp: "c", headTauId: "t" } }],
   "/edit/remove-taus": [{ comp: "c", tauIds: ["a", "b"] }, { kind: "edit", edit: { op: "remove-taus", comp: "c", tauIds: ["a", "b"] } }],
   "/edit/absorb": [{ comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 }, { kind: "edit", edit: { op: "absorb", comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 } }],
+  "/edit/space": [{ comp: "c", gap: "g", seconds: 0 }, { kind: "edit", edit: { op: "space", comp: "c", at: { gap: "g" }, seconds: 0 } }],
+  "/edit/split": [{ comp: "c", tauId: "t", toSrcTime: 0, space: 0.5 }, { kind: "edit", edit: { op: "split", comp: "c", tauId: "t", toSrcTime: 0, space: 0.5 } }],
   "/edit/redact": [{ track: ADAM, s0: 1, s1: 2, clock: "seq" }, { kind: "edit", edit: { op: "redact", clock: "seq", track: ADAM, s0: 1, s1: 2 } }],
   "/edit/restore": [{ track: { by: "mediaRef", id: "m" }, s0: 1, s1: 2 }, { kind: "edit", edit: { op: "restore", track: { by: "mediaRef", id: "m" }, s0: 1, s1: 2 } }],
   "/edit/remove-pool": [{ comp: "c", pool: "auto", conf: "low" }, { kind: "remove-pool", comp: "c", pool: "auto", conf: "low" }],
@@ -56,7 +58,7 @@ describe("reading a write's body", () => {
   const times: [EditBodyPath, field: string, body?: Record<string, unknown>][] = [
     ["/edit/trim", "toSrcTime"],
     ["/edit/cut", "s0"], ["/edit/cut", "s1"],
-    ["/edit/absorb", "toSrcTime"],
+    ["/edit/absorb", "toSrcTime"], ["/edit/space", "seconds"], ["/edit/split", "toSrcTime"],
     ["/edit/redact", "s0"], ["/edit/redact", "s1"],
     ["/edit/restore", "s0"], ["/edit/restore", "s1"],
     ["/edit/spread", "s0"], ["/edit/spread", "s1"],
@@ -72,7 +74,7 @@ describe("reading a write's body", () => {
   const chosen: [EditBodyPath, field: string][] = [
     ["/edit/trim", "edge"], ["/edit/absorb", "edge"], ["/edit/remove-pool", "conf"], ["/edit/redact", "clock"],
     ["/edit/delete-range", "kind"], ["/edit/trim-silence", "scope"],
-    ...(["trim", "cut", "merge", "remove-taus", "absorb", "remove-pool", "delete-range", "resolve-slivers", "trim-silence"] as const).map((n): [EditBodyPath, string] => [`/edit/${n}`, "comp"]),
+    ...(["trim", "cut", "merge", "remove-taus", "absorb", "space", "split", "remove-pool", "delete-range", "resolve-slivers", "trim-silence"] as const).map((n): [EditBodyPath, string] => [`/edit/${n}`, "comp"]),
   ];
   it.each(chosen)("%s refuses a %s that is not one, never picks one", (path, field) => {
     for (const v of ["", 5, null, ["start"], undefined])
@@ -100,6 +102,13 @@ describe("reading a write's body", () => {
 
   it("a list with something in it that is no id is refused: the rest alone would be told as all of it", () => {
     for (const tauIds of [["a", 5], ["a", ""], [null], []]) expect(read("/edit/remove-taus", { comp: "c", tauIds }), JSON.stringify(tauIds)).toEqual({ error: expect.stringMatching(/ needs .*tauIds/) });
+  });
+
+  it("a space is at one join: the space there or the clip after it, not both and not neither", () => {
+    expect(read("/edit/space", { comp: "c", before: "t", seconds: 1 })).toMatchObject({ edit: { at: { before: "t" }, seconds: 1 } });
+    for (const at of [{}, { gap: "g", before: "t" }, { gap: 5 }]) expect(read("/edit/space", { comp: "c", seconds: 1, ...at }), JSON.stringify(at)).toHaveProperty("error");
+    expect(read("/edit/space", { comp: "c", gap: "g", seconds: -1 })).toHaveProperty("error");
+    expect(read("/edit/split", { ...GOOD["/edit/split"][0], space: "long" })).toHaveProperty("error");
   });
 
   it("a trim to two places at once is refused", () => {

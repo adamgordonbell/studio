@@ -195,7 +195,7 @@ describe("findings", () => {
 describe("while an edge is dragged", () => {
   const drag = (edge: "start" | "end", segIdx: number, previewSrc: number) => ({ tauId: segIdx ? "t13@2" : "t10@0", edge, segIdx, previewSrc: asRef(previewSrc) });
   it("a refresh that moves the clip in the list moves the drag with it, and one that removes it ends it", () => {
-    const held = drag("end", 0, 11), more: ViewSegment[] = [{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(1), dur: 1 }, clip(10, 12, 1, { tauId: held.tauId })];
+    const held = drag("end", 0, 11), more: ViewSegment[] = [{ type: "silence", tauId: "gap", playable: true, outStart: asComp(0), outEnd: asComp(1), dur: 1 }, clip(10, 12, 1, { tauId: held.tauId })];
     expect(frame(more, { drag: held }).trim).toMatchObject({ side: "end", x: 400, text: "trim end" });
     expect(frame(more.slice(0, 1), { drag: held }).trim).toBeNull();
   });

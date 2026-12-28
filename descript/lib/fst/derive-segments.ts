@@ -37,7 +37,7 @@ type Loaded =
       outStart: CompT;
       outEnd: CompT;
     }
-  | { kind: "silence"; dur: PlayDur; outStart: CompT; outEnd: CompT }
+  | { kind: "silence"; tauId: string; dur: PlayDur; outStart: CompT; outEnd: CompT }
   | { kind: "struck"; tauId: string; at: CompT; drawn: PlayDur; text: string };
 
 /**
@@ -60,7 +60,7 @@ export function loadCompSegments(comp: ResolvedComposition): Loaded[] {
           return { kind: "struck", tauId: tau.id, at, drawn: renderedDuration(tau.audioSegment), text: (tau.text?.string ?? "").trim() };
         }
         if (slot.kind === "gap") {
-          return { kind: "silence", dur: slot.outEnd - slot.outStart, outStart: slot.outStart, outEnd: slot.outEnd };
+          return { kind: "silence", tauId: slot.tau.id, dur: slot.outEnd - slot.outStart, outStart: slot.outStart, outEnd: slot.outEnd };
         }
         const { seg, tau } = slot;
         return {
@@ -94,7 +94,7 @@ export function deriveViewSegments(comp: ResolvedComposition, opts: DeriveOption
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
     if (seg.kind === "silence") {
-      vs.push({ type: "silence", dur: seg.dur, outStart: seg.outStart, outEnd: seg.outEnd, playable: true });
+      vs.push({ type: "silence", tauId: seg.tauId, dur: seg.dur, outStart: seg.outStart, outEnd: seg.outEnd, playable: true });
     } else if (seg.kind === "struck") {
       vs.push({ type: "struck", tauId: seg.tauId, at: seg.at, drawn: seg.drawn, text: seg.text, playable: false });
     } else {

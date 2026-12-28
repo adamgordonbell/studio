@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import type { ResolvedProject, DescriptDocument } from "../lib/types.js";
+import { splitSpot } from "../lib/fst/space-edits.js";
 import type { FstEdit } from "../lib/fst/edits.js";
 import { trackById } from "../lib/id-types.js";
 
@@ -61,7 +62,7 @@ const MIN = 0.05;
 export function randomFstEdit(
   project: ResolvedProject,
   rng: () => number,
-  op?: "trim" | "cut" | "redact" | "remove-taus" | "absorb" | "merge",
+  op?: "trim" | "cut" | "redact" | "remove-taus" | "absorb" | "merge" | "space" | "split",
 ): FstEdit | null {
   const kind = op ?? (["trim", "cut", "redact"] as const)[Math.floor(rng() * 3)];
   const rc = project.compositions.find((c) => c.composition.name === COMP);
@@ -107,6 +108,14 @@ export function randomFstEdit(
       return { op: "merge", comp: COMP, headTauId: taus[i].id } as unknown as FstEdit;
     }
     return null;
+  }
+
+  if (kind === "split" || kind === "space") {
+    const taus = rc.composition.timeline.superTau.taus, i = 1 + Math.floor(rng() * (taus.length - 1)), a = taus[i].audioSegment;
+    if (!a?.mediaRefId || !taus[i - 1].audioSegment?.mediaRefId) return null;
+    if (kind === "space") return { op: "space", comp: COMP, at: { before: taus[i].id }, seconds: 0.1 + rng() };
+    const at = splitSpot(project, COMP, taus[i].id, asRef(a.offset + a.duration * rng()));
+    return typeof at === "number" ? { op: "split", comp: COMP, tauId: taus[i].id, toSrcTime: at, ...(rng() < 0.5 ? { space: 0.5 } : {}) } : null;
   }
 
   if (kind === "trim") {

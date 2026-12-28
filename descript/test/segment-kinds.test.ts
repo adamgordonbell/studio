@@ -9,7 +9,7 @@ import { isSourced, keptAt, segRef, type ViewSegment } from "../lib/fst/types.js
 import { keptSeg, removedSeg } from "./view-segments.js";
 
 const jump: ViewSegment = { type: "jump", sourceId: "seq", fromSourceTime: asRef(9), toSourceTime: asRef(3), playable: false };
-const silence: ViewSegment = { type: "silence", outStart: asComp(0), outEnd: asComp(1), dur: 1, playable: true };
+const silence: ViewSegment = { type: "silence", tauId: "gap", outStart: asComp(0), outEnd: asComp(1), dur: 1, playable: true };
 const change: ViewSegment = { type: "source-change", fromSourceId: "seq", toSourceId: "b", playable: false };
 const segs = [keptSeg(1, 2, 0), removedSeg(2, 3), removedSeg(3, 90, "collapsed-skip"), silence, jump, change, undefined];
 

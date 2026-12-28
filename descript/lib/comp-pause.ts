@@ -28,6 +28,13 @@ export const PAUSE_MAX_S = 5;
 /** s — how far a typed time may be from the join it means: times are read off a screen, to a tenth. */
 export const JOIN_REACH_S = 0.15;
 
+/** The length a space gets when `wanted` is asked for: to a hundredth, and none under the least there is.
+ *  `now`: how long it is already; the app makes longer ones than this does, and those may only get shorter. */
+export function spaceLength(wanted: PlayDur, now: PlayDur = 0): PlayDur {
+  const s = Math.round(wanted * 100) / 100;
+  return s < PAUSE_MIN_S ? 0 : Math.min(s, Math.max(PAUSE_MAX_S, now));
+}
+
 /** Where two clips meet. */
 export interface Join {
   at: CompT;
@@ -41,14 +48,20 @@ function joinsOf(rc: ResolvedComposition): Join[] {
   return timed.slice(1).map((after, i) => ({ at: after.start, before: timed[i], after }));
 }
 
+/** The words of a recording, on its own clock. */
+export const wordsOfRef = (project: ResolvedProject, ref: string) =>
+  project.sequenceWordsById.get(ref) ?? project.tracks.find((t) => t.mediaRef.id === ref)?.formattedWords ?? [];
+
+/** The word of recording `ref` that `at` is inside of, when there is one. */
+export const wordInside = (project: ResolvedProject, ref: string, at: RefT): string | undefined =>
+  wordsOfRef(project, ref).find((w) => w.startTime < at - 1e-3 && w.endTime > at + 1e-3)?.bare;
+
 /** A word a join stands inside: the recording runs on across it, and the word with it. */
 function wordAcross(project: ResolvedProject, { before, after }: Join): string | undefined {
   const a = before.tau.audioSegment, b = after.tau.audioSegment;
   if (!a?.mediaRefId || !b || a.mediaRefId !== b.mediaRefId) return undefined;
   const cut = plus(a.offset, a.duration);
-  if (Math.abs(b.offset - cut) > 1e-3) return undefined;
-  const words = project.sequenceWordsById.get(a.mediaRefId) ?? project.tracks.find((t) => t.mediaRef.id === a.mediaRefId)?.formattedWords ?? [];
-  return words.find((w) => w.startTime < cut - 1e-3 && w.endTime > cut + 1e-3)?.bare;
+  return Math.abs(b.offset - cut) > 1e-3 ? undefined : wordInside(project, a.mediaRefId, cut);
 }
 
 /** `join`, if a pause may go there. */

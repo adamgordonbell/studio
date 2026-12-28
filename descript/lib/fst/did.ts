@@ -236,12 +236,16 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
     }
   }
 
-  /** The pauses put into a composition, or taken out of it: clips that play nothing, so no clip is heard differently. */
+  /** The pauses put into a composition, taken out of it, or made another length: clips that play nothing, so no clip is heard differently. */
   const pauses = (comp: string) => {
     const gapsOf = (c: { taus: readonly Tau[] } | undefined) => new Map(compPlaces(c?.taus ?? []).filter(({ tau, start, end }) => tau.audioSegment && !tau.audioSegment.mediaRefId && end > start).map((p) => [p.tau.id, p]));
     const [was, now] = [gapsOf(old.get(comp)), gapsOf(cur.get(comp))];
     for (const [a, b, what] of [[was, now, "taken out"], [now, was, "put in"]] as const)
       for (const [id, { start, end }] of a) if (!b.has(id)) { inComp(comp); heading({ compositionId: comp }, `a pause of ${(end - start).toFixed(2)} s ${what} at ${formatTimeHundredths(start)}`); }
+    for (const [id, a] of was) {
+      const b = now.get(id), [from, to] = [a.end - a.start, b ? b.end - b.start : a.end - a.start];
+      if (Math.abs(to - from) > 1e-6) { inComp(comp); heading({ compositionId: comp }, `a pause of ${from.toFixed(2)} s made ${to.toFixed(2)} s at ${formatTimeHundredths(a.start)}`); }
+    }
   };
   for (const [comp, ids] of cutIn) { recut(comp, ids); pauses(comp); }
   for (const id of silencedIn) {

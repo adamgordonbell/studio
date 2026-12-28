@@ -9,6 +9,11 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { placeAt } from "../lib/place.js";
 import { historyRows, lintRows, type LintRowsInput } from "../lib/fst/panel-rows.js";
+import { buildFstEdits } from "../lib/fst/edits.js";
+import { splitSpot } from "../lib/fst/space-edits.js";
+import { opLabel } from "../lib/fst/write-request.js";
+import { rowsForWrite } from "../lib/fst/write-record.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
 import { probKey } from "../lib/fst/row-list.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
 import { rowKey } from "../lib/lint/finding-time.js";
@@ -167,5 +172,25 @@ describe("History's rows", () => {
     const row = cleared(crosstalk(1), "2026-01-01");
     const undo = buildActionRow({ op: "revert:redact", at: "2026-01-02", comp: COMP }, null, { reverts: row.id, via: "undo" });
     expect(historyRows(input({ log: [row, undo] })).find((r) => r.entryId === row.id)?.revert).toMatchObject({ ok: false, reason: expect.stringMatching(/^already undone/) });
+  });
+});
+
+describe("the rows of a space and of a split", () => {
+  const at = "2026-01-01T00:00:00.000Z", next = kept[3];
+  const row = (edit: Parameters<typeof buildFstEdits>[1], pre = project) => {
+    const edits = buildFstEdits(pre, edit), after = applyEdits(pre, edits);
+    const [entry] = rowsForWrite({ op: opLabel({ kind: "edit", edit }), at, pre, edits, after, comp: COMP });
+    return { after, entry, shown: historyRows(input({ project: after, comp: after.compositions.find((c) => cname(c) === COMP)!, log: [entry] }))[0] };
+  };
+  it("say what was done, and go to where it was", () => {
+    const put = row({ op: "space", comp: COMP, at: { before: next.tauId }, seconds: 0.5 });
+    expect(put.shown).toMatchObject({ message: "space:0.50 s put in", compTime: next.outStart });
+    const gap = deriveViewSegments(put.after.compositions.find((c) => cname(c) === COMP)!, { threshold: 5 }).find((s) => s.type === "silence")!;
+    expect(row({ op: "space", comp: COMP, at: { gap: gap.tauId }, seconds: 0 }, put.after).shown).toMatchObject({ message: "space:taken out", compTime: next.outStart });
+    const mid = splitSpot(project, COMP, clip.tauId, asRef(inClip(1)));
+    if (typeof mid !== "number") throw new Error(mid.why);
+    const cutAt = row({ op: "split", comp: COMP, tauId: clip.tauId, toSrcTime: mid }).shown;
+    expect(cutAt.message).toBe("split");
+    expect(cutAt.compTime).toBeCloseTo(clip.outStart, 6);
   });
 });

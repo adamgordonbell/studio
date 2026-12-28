@@ -615,7 +615,7 @@ export function computeInverseEdits(preProject: ResolvedProject, edits: Edit[]):
 
 /**
  * The inverse of gaps put into a composition (`insertTaus` of clips that play no recording), and of
- * gaps taken out: each is the other. A gap has no source, so the lanes, which are spans of a source,
+ * gaps taken out, each the other, and of gaps made longer or shorter. A gap has no source, so the lanes, which are spans of a source,
  * cannot hold one. Each edit names clips by id and no time, so an edit made since elsewhere does not
  * stand in the way, and nothing but the gap's own clip is written: what is anchored to the clips
  * around it is not touched, and stands where it stood. Null for a batch that does anything else.
@@ -632,8 +632,11 @@ function invertGaps(preProject: ResolvedProject, edits: Edit[]): Edit[] | null {
       out.unshift(...e.newTaus.map((n, i): Edit => ({ type: "replaceTau", tauId: n.clip && !ids.has(n.clip.id) ? n.clip.id : ids.mint(`${e.beforeTauId ?? e.afterTauId}|${place}${i}`), newTaus: [] })));
       continue;
     }
-    const was = e.type === "replaceTau" && e.newTaus.length === 0 ? clipAt(preProject, e.tauId) : undefined;
-    if (!was || "reason" in was || was.addr.on !== "comp" || !was.tau.audioSegment || was.tau.audioSegment.mediaRefId) return null;
+    const was = e.type === "replaceTau" ? clipAt(preProject, e.tauId) : undefined;
+    if (e.type !== "replaceTau" || !was || "reason" in was || was.addr.on !== "comp" || !was.tau.audioSegment || was.tau.audioSegment.mediaRefId) return null;
+    // the same gap, of another length
+    if (e.newTaus.length === 1 && !e.newTaus[0].mediaRefId) { out.unshift({ type: "replaceTau", tauId: e.tauId, newTaus: [tauToSpec(was.tau)] }); continue; }
+    if (e.newTaus.length > 0) return null;
     const list = lists.get(was.addr.id) ?? was.taus.map((t) => t.id);
     lists.set(was.addr.id, list);
     const i = list.indexOf(was.tau.id);

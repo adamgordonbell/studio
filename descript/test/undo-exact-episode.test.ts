@@ -10,14 +10,14 @@ import type { ResolvedProject } from "../lib/types.js";
 import { rebuildSpanStart } from "./stored-breaks-fixture.js";
 import { tick } from "./tick.js";
 import { EPISODES } from "./ui-edit-slice.js";
-import { backAndOn, halved, history, KINDS, one, recorded, settled, type WriteKind } from "./undo-harness.js";
+import { backAndOn, halved, history, KINDS, one, recorded, settled, spaced, type WriteKind } from "./undo-harness.js";
 
 /** On the whole episode: the kinds that differ in what is rebuilt and joined. */
 const LONG: WriteKind[] = ["redact a batch", "cut a batch", "strike"];
 describe.each(EPISODES)("undo is exact on %s", (_, on) => {
   it.each(on.whole ? LONG : KINDS)("%s", async (kind) => {
     const { p0 } = on.storedBreaks();
-    const p = settled(kind === "merge" ? halved(p0) : p0);
+    const p = settled(kind === "merge" ? halved(p0) : kind === "space" ? spaced(p0) : p0);
     for (let seed = 1; seed <= (on.whole ? 1 : 2); seed++) {
       one(p, kind, seed, seed % 2 === 1 ? "editor" : "command");
       await tick();

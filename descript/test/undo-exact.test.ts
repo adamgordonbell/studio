@@ -15,15 +15,15 @@ import { describe, expect, it } from "vitest";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { FIXTURES, SEQ, type FixtureName } from "./edit-table-fixtures.js";
 import { tick } from "./tick.js";
-import { halved, history, KINDS, one, settled, silenced, uneven } from "./undo-harness.js";
+import { halved, history, KINDS, one, settled, silenced, spaced, uneven } from "./undo-harness.js";
 
 describe.each(Object.keys(FIXTURES) as FixtureName[])("undo is exact on a small project: %s", (f) => {
   const whole = settled(resolveProject(FIXTURES[f](), f === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined));
-  const halves = settled(halved(whole)), gapped = settled(uneven(whole)), quiet = settled(silenced(whole));
+  const halves = settled(halved(whole)), gapped = settled(uneven(whole)), quiet = settled(silenced(whole)), roomy = settled(spaced(whole));
   it("one write of every kind, at 4 places", async () => {
     for (const kind of KINDS) {
       let n = 0;
-      for (let seed = 1; seed <= 4; seed++) for (const by of ["editor", "command"] as const) n += Number(one(kind === "merge" ? halves : kind === "restore" ? quiet : seed === 4 ? gapped : whole, kind, seed, by));
+      for (let seed = 1; seed <= 4; seed++) for (const by of ["editor", "command"] as const) n += Number(one(kind === "merge" ? halves : kind === "restore" ? quiet : kind === "space" ? roomy : seed === 4 ? gapped : whole, kind, seed, by));
       expect(n, kind).toBeGreaterThan(0);
       await tick();
     }

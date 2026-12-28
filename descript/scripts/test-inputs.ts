@@ -33,7 +33,7 @@ import { expand } from "../test/our-files";
 import type { Runner } from "./runner-options";
 
 /** Data outside test/ that code or tests read: a test's when it, or what it imports, says the name. */
-const DATA = ["python", "reference", "edit-defaults.yaml", "labels-contract.json", "cli.sh", "package.json", "../episode-format"];
+const DATA = ["python", "reference", "edit-defaults.yaml", "labels-contract.json", "sound-reference.json", "cli.sh", "package.json", "../episode-format"];
 /** What a run cannot feel, of tsconfig.json (which files the type check covers, and how strict it is)
  *  and package.json (the packages count by the version installed, one by one). */
 const NOT_RUN: Record<string, string[]> = {

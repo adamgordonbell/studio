@@ -1,0 +1,50 @@
+{
+  "about": "How finished episodes of good shows sound: for each show the least, the middle and the most of its episodes. Aggregates only, no audio and no words. Read by lib/scorecard.ts.",
+  "made": "2026-12-28, from the published audio of a seeded sample of each show's public feed.",
+  "how": {
+    "holes, noise, room": "lib/audio/room.ts `roomOf` on the rms of each 10 ms (150 to 7200 Hz), 2 s either side of music left out. holes, noise: a minute. room: dB under the voice.",
+    "pausesInTurn, pausesAnywhere, typicalPause": "a speech detector (Silero) on the stretches where two hosts talk with no music. In turn: 0.7 s or more inside one speaker's turn, a minute. Anywhere: 1 s or more, a minute. Typical: s, the middle pause of 0.15 s or more inside a turn. Chat shows only: long pauses go with music and script."
+  },
+  "shows": [
+    {
+      "show": "Reply All",
+      "kind": "chat",
+      "episodes": 17,
+      "holes": [0, 0.27, 0.49],
+      "noise": [0, 0.08, 0.25],
+      "room": [-46, -43, -39],
+      "paceEpisodes": 10,
+      "pausesInTurn": [1.57, 2.24, 3.22],
+      "pausesAnywhere": [0.65, 1.19, 2.08],
+      "typicalPause": [0.29, 0.34, 0.38]
+    },
+    {
+      "show": "You're Wrong About",
+      "kind": "chat",
+      "episodes": 9,
+      "holes": [0, 0.04, 0.15],
+      "noise": [0, 0, 0],
+      "room": [-39, -36, -34],
+      "paceEpisodes": 9,
+      "pausesInTurn": [0, 0.13, 0.36],
+      "pausesAnywhere": [0, 0, 0.05],
+      "typicalPause": [0.19, 0.26, 0.29]
+    },
+    {
+      "show": "Planet Money",
+      "kind": "scripted",
+      "episodes": 5,
+      "holes": [0.12, 0.35, 0.47],
+      "noise": [0, 0, 0],
+      "room": [-42, -39, -34]
+    },
+    {
+      "show": "Darknet Diaries",
+      "kind": "scripted",
+      "episodes": 5,
+      "holes": [0.15, 0.31, 0.79],
+      "noise": [0, 0, 0.06],
+      "room": [-44, -42, -39]
+    }
+  ]
+}

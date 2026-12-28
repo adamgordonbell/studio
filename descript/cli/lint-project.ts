@@ -31,6 +31,9 @@
  * whole document: while another composition holds an error of a save-gate rule, the fix of this
  * one is refused, and --force saves past it.
  *
+ * With one composition and every rule, it also says how that one sounds beside good shows
+ * (lib/scorecard.ts): fillers, pauses, holes, noise, room. Figures, not findings; the exit code is the rules'.
+ *
  * An unknown name is an ERROR listing the real ones. It used to be accepted and then
  * silently ignored, which reports a full-project lint under a flag that says otherwise.
  *
@@ -70,6 +73,14 @@ const NO_REWRITE = { rebuild: "none" } as FixOp;
 import { dataTomlOfProject } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+import { heardPauses } from "../lib/audio/heard-pauses.js";
+import { buildWordTimingMap } from "../lib/audio/silence-plan.js";
+import { readBaseline } from "../lib/filler-baseline.js";
+import { CompView } from "../lib/lint/comp-view.js";
+import { roomOfComp } from "../lib/lint/room.js";
+import { requireComposition } from "../lib/pick-comp.js";
+import { heardIn } from "../lib/plays.js";
+import { scorecard } from "../lib/scorecard.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { byHand, damageOf, repairProject } from "../lib/mend.js";
 import { problemLine } from "../lib/save-gate.js";
@@ -110,6 +121,13 @@ export function lintReportLines(result: Pick<LintResult, "issuesByRule" | "total
   for (const [name, missing] of result.notRun) out.push(notRunText(name, missing));
   if (result.total === 0) out.push(result.notRun.size ? "No issues where the rules could look." : "Clean.");
   return out;
+}
+
+/** The scorecard of one composition (lib/scorecard.ts). Nothing for one that nobody has cut, or with no words. */
+function soundBesideShows(project: ResolvedProject, comp: string, mix: EnergyMap): string[] {
+  const { composition, taus } = requireComposition(project.compositions, comp), view = new CompView(composition), heard = heardIn(project, comp);
+  if (!view.isCut || heard.words.length === 0) return [];
+  return scorecard({ heard, pauses: heardPauses(taus, mix, buildWordTimingMap(project)), room: roomOfComp({ mix, refById: project.mediaRefById }, view), baseline: readBaseline() });
 }
 
 /** The exit code of a run that only reports: 1 with any finding of severity "error" (what `validate`
@@ -251,6 +269,12 @@ export async function main(): Promise<void> {
   const result = typed ? onlyAsked(full, typed) : full;
 
   for (const line of lintReportLines(result, rules, rawDoc)) console.log(line);
+
+  // one composition, checked whole: how it sounds beside good shows. No rule's: it finds nothing, and names no place.
+  if (options.composition && !fix && !typed && audio) {
+    const lines = soundBesideShows(resolveProject(doc), options.composition, audio);
+    if (lines.length > 0) console.log([`\n--- Beside good shows ---`, `${" ".repeat(58)}their range (the middle of each)`, ...lines].join("\n"));
+  }
 
   if (result.total === 0) return;
 

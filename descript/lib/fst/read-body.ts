@@ -28,6 +28,7 @@ import type {
   DeleteRangeBody,
   EditCommon,
   EditPath,
+  GapRef,
   GotoBody,
   IgnoreBody,
   InjectBody,
@@ -333,12 +334,21 @@ const readRevert = (b: Raw<RevertBody>): WriteRequest | Refusal => {
 const readTrimSilence = (b: Raw<TrimSilenceBody>): WriteRequest | Refusal => {
   const comp = nonEmpty(b.comp);
   if (!comp) return { error: "trim-silence needs {comp}" };
-  const scope = oneOf(b.scope, "all", "span");
-  if (!scope) return { error: "trim-silence needs its scope: all|span" };
+  const scope = oneOf(b.scope, "all", "span", "list");
+  if (!scope) return { error: "trim-silence needs its scope: all|span|list" };
   if (scope === "all") return { kind: "trim-silence", comp, gaps: { scope } };
+  if (scope === "span") {
+    const gap = readGap(b);
+    return gap ? { kind: "trim-silence", comp, gaps: { scope, ...gap } } : { error: "trim-silence (span) needs {s0, s1}" };
+  }
+  const list: unknown[] = Array.isArray(b.gaps) ? b.gaps : [], gaps = list.flatMap((g) => (typeof g === "object" && g !== null ? readGap(g) ?? [] : []));
+  // one left out would be reported as done
+  if (gaps.length === 0 || gaps.length < list.length) return { error: "trim-silence (list) needs {gaps: [{s0, s1, run, raw}, …]}" };
+  return { kind: "trim-silence", comp, gaps: { scope, gaps } };
+};
+const readGap = (b: Raw<GapRef>): GapRef | undefined => {
   const [s0, s1] = [finite(b.s0), finite(b.s1)];
-  if (s0 === undefined || s1 === undefined) return { error: "trim-silence (span) needs {s0, s1}" };
-  return { kind: "trim-silence", comp, gaps: { scope, s0, s1, run: numPair(b.run), raw: placeIn(b.raw) } };
+  return s0 === undefined || s1 === undefined ? undefined : { s0, s1, run: numPair(b.run), raw: placeIn(b.raw) };
 };
 
 /** The write routes that carry an edit in their body. */

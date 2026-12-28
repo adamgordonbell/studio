@@ -7,7 +7,7 @@
  * or records: the project planned on is the one the edits are applied to. `remove-pool` and `spread`
  * read the ignores and the labels from disk themselves.
  */
-import { planSilence, buildWordTimingMap } from "../audio/silence-plan.js";
+import { planChosen, planSilence, buildWordTimingMap } from "../audio/silence-plan.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackName } from "../id-types.js";
 import type { Labeling } from "../labels.js";
@@ -26,7 +26,7 @@ import { dismissalsOf, ignoredIn, type IgnoreEntry } from "./ignores.js";
 import { liveActions, newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, undoneWith, type ActionEntry } from "./resolved.js";
 import { editorRevertPlanOf } from "./revert-memo.js";
 import type { LastWrite } from "./routes.js";
-import { plannedGapOf } from "./silence-row.js";
+import { gapFinder, plannedGapOf } from "./silence-row.js";
 import { SPED_WHY } from "./sped-clips.js";
 import { editsSpedClip } from "./sped-writes.js";
 import { undoRows } from "./undo-rows.js";
@@ -57,7 +57,7 @@ export interface PlanInputs extends SlowInputs {
 }
 
 /** What the write did, in numbers, for the reader (`LastWrite`). */
-export type WriteStats = Pick<LastWrite, "removed" | "seconds" | "spread" | "slivers" | "silence" | "mended" | "fillers" | "notUndone" | "report">;
+export type WriteStats = Pick<LastWrite, "removed" | "seconds" | "spread" | "slivers" | "silence" | "mended" | "fillers" | "gaps" | "notUndone" | "report">;
 
 export interface WritePlan {
   op: OpLabel;
@@ -184,8 +184,18 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan {
       if (!at.mix) throw new NotPlanned("trim-silence: no energy for this project", op);
       const comp = pickCompByName(project.compositions, r.comp);
       if (!comp) throw new NotPlanned(`trim-silence: no composition "${r.comp}"`, op);
-      const all = planSilence(comp.taus, at.mix, buildWordTimingMap(project), { isIgnored: ignoredIn(project, "tau-silence", at.ignores()) });
+      const words = buildWordTimingMap(project), all = planSilence(comp.taus, at.mix, words, { isIgnored: ignoredIn(project, "tau-silence", at.ignores()) });
       if (r.gaps.scope === "all") return sweep(all.edits, { silence: { applied: all.items.filter((it) => !it.ignored).length, saved: all.saved } });
+      if (r.gaps.scope === "list") {
+        const find = gapFinder(project, all.items), left = new Map<number, string>();
+        const asked = new Set(r.gaps.gaps.flatMap((g, i) => {
+          try { return [find(g)]; } catch (e) { left.set(i, (e as Error).message); return []; }
+        }));
+        if (asked.size === 0) throw new NotPlanned(`trim-silence: ${left.get(0) ?? "no gap was named"}`, op);
+        // planned together: two cuts of one clip are one edit of it
+        const { edits, saved } = planChosen(comp.taus, at.mix, words, asked);
+        return sweep(edits, { silence: { applied: asked.size, saved }, gaps: r.gaps.gaps.map((_, i) => { const why = left.get(i); return why === undefined ? {} : { left: why }; }) });
+      }
       const one = plannedGapOf(project, all.items, r.gaps);
       return sweep(one.edits, { silence: { applied: 1, saved: one.saved } });
     }

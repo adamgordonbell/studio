@@ -57,7 +57,7 @@ describe("descript problems", () => {
     const [a, b] = ids((await problems(["list", "--comp", "c"])).out);
     expect([a, b].every(Boolean)).toBe(true);
     const trim = ["resolve", a, b, "--trim", ...ON];
-    expect(await problems(trim, { ok: false, op: "trim-silence", error: "head moved" })).toMatchObject({ code: 1, sent: ["/edit/trim-silence", "/edit/trim-silence"], out: expect.stringMatching(/NOT done: trim-silence refused: head moved/) as string });
+    expect(await problems(trim, { ok: false, op: "trim-silence", error: "head moved" })).toMatchObject({ code: 1, sent: ["/edit/trim-silence"], out: expect.stringMatching(/NOT done: trim-silence refused: head moved/) as string });
     expect((await problems(trim)).code).toBe(0);
     expect((await problems(["resolve", a, "zzzzz", "--trim", ...ON])).code).toBe(3);
     expect(await problems(trim, null)).toMatchObject({ code: 3, out: expect.stringMatching(/no longer says how it went/) as string });
@@ -67,7 +67,14 @@ describe("descript problems", () => {
 
 describe("several rows and one option", () => {
   const filler = (srcStart: number, text: string) => ({ ...silence(srcStart), rule: "tau-filler", text, seqStart: srcStart, seqEnd: srcStart + 0.4, message: text });
-  it.each([["--cut", [filler(1, "um"), filler(5, "uh")], "/edit/cut"], ["--trim", [silence(1), silence(5)], "/edit/trim-silence"]] as const)("%s: each row its own write, once, all in one batch; what was refused is named", async (flag, issues, route) => {
+  it("--trim: all of them one write, and each told by itself: its History row, or why the server left it", async () => {
+    const gaps = [{ row: "11112222-aaaa" }, { left: "that gap is no longer in the plan" }];
+    const { code, sent, out } = await fst.run("problems", ["resolve", ...ids((await problems(["list", "--comp", "c"])).out), "--trim", ...ON], replies({ ok: true, op: "trim-silence", gaps }));
+    expect(sent).toMatchObject([{ route: "/edit/trim-silence", body: { comp: "c", scope: "list", gaps: [{ s0: 1, s1: 2 }, { s0: 5, s1: 6 }] } }]);
+    expect(out).toMatch(/silence trimmed[^]*NOT done: that gap is no longer/);
+    expect([code, /\(row 11112222\)/.test(out)]).toEqual([3, true]);
+  });
+  it.each([["--cut", [filler(1, "um"), filler(5, "uh")], "/edit/cut"]] as const)("%s: each row its own write, once, all in one batch; what was refused is named", async (flag, issues, route) => {
     const { doc } = { doc: FIXTURES.plain() }, comp = compOf(doc).name ?? "";
     const server = { ...replies(), "/doc": { doc }, "/lint": { comp, issues, notRun: [] }, "/labels": { name: "adam", labels: [] }, [route]: { ok: true, queued: true, ticket: "w1" } };
     const [a, b] = ids((await fst.run("problems", ["list", "--comp", comp], server)).out);

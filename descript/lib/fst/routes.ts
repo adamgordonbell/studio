@@ -135,6 +135,8 @@ export interface LastWrite {
   /** silence-fillers outcome, one for each span asked for and in that order: why it was left as it is, or, once the
    *  rows are written, the History row that takes it back (two spans that touch are one silence, and share theirs). */
   fillers?: { left?: string; row?: string }[];
+  /** trim-silence outcome of a list, one for each gap asked for and in that order, as `fillers` */
+  gaps?: { left?: string; row?: string }[];
   /** edit-comp outcome: what each edit came to and the clips around it, as its dry run says it */
   report?: string[];
   /** a revert of several rows: those that could not be undone, and why */
@@ -585,18 +587,16 @@ export type RevertBody = EditCommon & (
   | { run: string; id?: undefined; with?: undefined }
 );
 
-/** Which planned gaps of a composition a trim-silence takes: every un-dismissed one, or one by the
- *  identity of its row. */
-export type SilenceScope =
-  | { scope: "all" }
-  | {
-      scope: "span";
-      s0: number;
-      s1: number;
-      run?: [number, number];
-      /** the row's `raw`: which gap it is after an edit has moved the times above */
-      raw?: Place;
-    };
+/** One planned gap, by the identity of its row. */
+export interface GapRef {
+  s0: number;
+  s1: number;
+  run?: [number, number];
+  /** the row's `raw`: which gap it is after an edit has moved the times above */
+  raw?: Place;
+}
+/** Which planned gaps of a composition a trim-silence takes: every un-dismissed one, one, or a list of them as one write. */
+export type SilenceScope = { scope: "all" } | ({ scope: "span" } & GapRef) | { scope: "list"; gaps: GapRef[] };
 export type TrimSilenceBody = CompEdit & SilenceScope;
 
 /** A round-trip write is answered at enqueue. */

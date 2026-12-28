@@ -93,6 +93,8 @@ describe("reading a write's body", () => {
   it("a silence row with no times at all is refused, not read as every gap in the composition", () => {
     expect(read("/edit/trim-silence", { comp: "c", scope: "span", s0: NaN, s1: NaN })).toHaveProperty("error");
     expect(read("/edit/trim-silence", { comp: "c", scope: "span", raw: { adam: [1, 2] } })).toHaveProperty("error");
+    expect(read("/edit/trim-silence", { comp: "c", scope: "list", gaps: [{ s0: 1, s1: 2 }] })).toEqual({ kind: "trim-silence", comp: "c", gaps: { scope: "list", gaps: [{ s0: 1, s1: 2 }] } });
+    for (const gaps of [undefined, [], [{ s0: 1, s1: 2 }, { s0: 1 }], [null]]) expect(read("/edit/trim-silence", { comp: "c", scope: "list", gaps }), "one left out would be told as done").toHaveProperty("error");
     expect(read("/edit/trim-silence", { comp: "c", scope: "all" })).toEqual({ kind: "trim-silence", comp: "c", gaps: { scope: "all" } });
   });
 

@@ -69,8 +69,9 @@
  * A filler is muted from the quiet before it to the quiet after it. Of several ids, one with no quiet beside it is left
  * out and named, and so is one whose mute would take any other word; alone, one with no quiet is muted with a warning.
  *
- * Several ids take one option. An edge move, a cut, a trim, a mute or a cut's spread is made for all of them
- * as one batch: saved together, one relint after the last, and each row its own run in History.
+ * Several ids take one option. Trims, and mutes of fillers, are one write: one save, one line in History, a row in it for
+ * each. An edge move, a cut, another mute or a cut's spread is made for all of them as one batch: saved together, one
+ * relint after the last, and each row its own run in History.
  *
  * Before `--cut` is made, the joins it would leave on a sound are listed, by the same check that makes the
  * cut-sound rows. It is a warning: the cuts are made all the same. With `--list` nothing is written.
@@ -665,6 +666,36 @@ async function muteFillers(rows: readonly IdRow[], comp: string, options: Option
   return done;
 }
 
+/** Several pauses shortened as one write, as `muteFillers` mutes. */
+async function trimSilences(rows: readonly IdRow[], comp: string, options: Options<typeof FLAGS>, not: (id: string, why: string) => void): Promise<Map<string, string | undefined>> {
+  const done = new Map<string, string | undefined>(), clips = await timeline(comp);
+  const go = rows.flatMap((r) => {
+    try {
+      const cmd = rowCommand(r, askedAction(r, options), clips, comp, CLI);
+      if ("refused" in cmd) throw new Refused(cmd.why);
+      if (cmd.write !== "trim-silence") throw new Refused("it is no trim");
+      const { s0, s1, run, raw } = cmd.body;
+      return [{ id: r.id, ok: cmd.ok, gap: { s0, s1, run, raw } }];
+    } catch (e) {
+      not(r.id, (e as Error).message);
+      return [];
+    }
+  });
+  if (go.length === 0) return done;
+  const last = await make("trim-silence", { comp, scope: "list", gaps: go.map((g) => g.gap) }, "trim-silence").catch((e: unknown) => {
+    if (!(e instanceof Refused)) throw e;
+    for (const g of go) not(g.id, e.message);
+  });
+  if (!last) return done;
+  for (const [i, { id, ok }] of go.entries()) {
+    const { left, row } = last.gaps?.[i] ?? {};
+    if (left !== undefined) { not(id, left); continue; }
+    done.set(id, row);
+    console.log(`${id}: ${ok}`);
+  }
+  return done;
+}
+
 /** The composition as the planner reads it: its clips with the silences between them. */
 async function timeline(comp: string): Promise<ClipLike[]> {
   const cc = await compClips(comp);
@@ -858,7 +889,7 @@ const NEAR_CUT = 0.3;
 const TOGETHER = ["move-edge", "cut", "trim", "mute"] as const;
 
 /** Several rows, one option. In a batch or not, each row can be taken back without the others: it is its own run in
- *  History, or (fillers muted) its own row of one run. */
+ *  History, or (fillers muted, pauses trimmed) its own row of one run. */
 async function resolveSeveral(asked: string[], open: Listed, filter: Filter, options: Options<typeof FLAGS>): Promise<Did> {
   const ids = [...new Set(asked)];
   const notDone: string[] = [];
@@ -877,9 +908,9 @@ async function resolveSeveral(asked: string[], open: Listed, filter: Filter, opt
       else if (r) todo.push(r);
     }
     if (spreads) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
-    // fillers are one write between them; a mute of another kind goes with the batch
-    const fillers = "mute" in options ? todo.filter((r) => r.rule === "tau-filler") : [], others = todo.filter((r) => !fillers.includes(r));
-    const muted = fillers.length > 0 ? await muteFillers(fillers, open.comp, options, not) : new Map<string, string | undefined>();
+    // fillers are one write between them, and so are pauses; a mute of another kind goes with the batch
+    const fillers = "mute" in options ? todo.filter((r) => r.rule === "tau-filler") : [], others = "trim" in options ? [] : todo.filter((r) => !fillers.includes(r));
+    const asOne = fillers.length > 0 ? await muteFillers(fillers, open.comp, options, not) : "trim" in options && todo.length > 0 ? await trimSilences(todo, open.comp, options, not) : new Map<string, string | undefined>();
     const held: string[] = [];
     let floor = Infinity;
     const went = others.length === 0 ? [] : await inBatch(others, async (r) => {
@@ -891,9 +922,9 @@ async function resolveSeveral(asked: string[], open: Listed, filter: Filter, opt
       if (refused !== undefined || lost !== undefined) not(others[i].id, refused ?? `not saved: ${lost}`);
     }
     for (const id of held) not(id, "within 3 s of another spread in this batch, so its span moved: list again and resolve");
-    const made = new Set([...muted.keys(), ...others.filter((r, i) => went[i].refused === undefined && went[i].lost === undefined && !held.includes(r.id)).map((r) => r.id)]);
+    const made = new Set([...asOne.keys(), ...others.filter((r, i) => went[i].refused === undefined && went[i].lost === undefined && !held.includes(r.id)).map((r) => r.id)]);
     const done = todo.filter((r) => made.has(r.id));
-    return { rows: done, done: done.length, notDone, rowOf: new Map([...muted].flatMap(([id, row]) => (row === undefined ? [] : [[id, row] as const]))) };
+    return { rows: done, done: done.length, notDone, rowOf: new Map([...asOne].flatMap(([id, row]) => (row === undefined ? [] : [[id, row] as const]))) };
   }
   // each is found again by id after the one before it (ids outlive an edit)
   const done: IdRow[] = [];

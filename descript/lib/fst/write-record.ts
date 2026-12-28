@@ -18,11 +18,12 @@ import { partsBetween } from "../store/swap-parts.js";
 import type { ResolvedProject } from "../types.js";
 import { lanesForFinding, lanesLeft, withBands, type AppliedLane } from "./action-log.js";
 import { delta, knownIssue } from "./delta.js";
-import { findingIdOf } from "./finding-id.js";
+import { findingIdOf, sameFinding, type FindingProbe } from "./finding-id.js";
 import { notHeld, recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
 import { attributableLanes, buildActionRow, dedupeFindings, newActionId, reversalOf, type ActionEntry, type Maker, type ResolvedEntry, type Reversal } from "./resolved.js";
 import { manualEntriesForEdits } from "./record-edit.js";
 import { stampRun } from "./run-check.js";
+import type { GapRef } from "./routes.js";
 import { isWriteOf, type OpLabel } from "./write-request.js";
 
 /** One edit of a write that was a list of them. */
@@ -96,6 +97,10 @@ export function rowsOfSpans(project: ResolvedProject, spans: readonly TrackRedac
     return rows.find((r) => (attributableLanes(r) ?? []).some((l) => l.track !== undefined && l.track === name && l.bands.some(([a, b]) => a <= mid && mid <= b)))?.id;
   });
 }
+
+/** For each gap asked to be trimmed, the row that gives it back. */
+export const rowsOfGaps = (gaps: readonly GapRef[], rows: readonly ActionEntry[]): (string | undefined)[] =>
+  gaps.map((g) => rows.find((r) => "rule" in r && r.rule === "tau-silence" && sameFinding(r as FindingProbe, { rule: "tau-silence", ...g }))?.id);
 
 /** The findings that are gone, each with the part of the write that is its own. Matched by identity (raw
  *  clock), so a spread that moves everything after it does not read as all of it resolved. */

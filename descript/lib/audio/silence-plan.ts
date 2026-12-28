@@ -157,6 +157,12 @@ export function wordGapAround(words: WordTimingMap, refId: string, s0: number, s
   return lastEnd > -Infinity && nextStart < Infinity ? [lastEnd, nextStart] : undefined;
 }
 
+/** The trims of these items of a plan and no others, together. `options`: those the plan was made with. */
+export function planChosen(taus: Tau[], energyMap: EnergyMap, words: WordTimingMap, chosen: Iterable<Pick<SilenceItem, "refId" | "srcStart" | "srcEnd">>, options: Omit<SilencePlanOptions, "isIgnored"> = {}): SilencePlan {
+  const key = (g: Pick<SilenceItem, "refId" | "srcStart" | "srcEnd">) => `${g.refId} ${g.srcStart} ${g.srcEnd}`, keys = new Set([...chosen].map(key));
+  return planSilence(taus, energyMap, words, { ...options, isIgnored: (g) => !keys.has(key(g)) });
+}
+
 export function planSilence(
   taus: Tau[],
   energyMap: EnergyMap,

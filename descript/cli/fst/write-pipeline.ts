@@ -32,7 +32,7 @@ import { place } from "../../lib/fst/commands/place.js";
 import { describeSelfCheck, selfCheckRun } from "../../lib/fst/run-check.js";
 import { WriteChain } from "../../lib/fst/write-chain.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type SlowInputs, type WritePlan } from "../../lib/fst/write-plan.js";
-import { rowsForWrite, rowsOfList, rowsOfSpans, type RecordedWrite } from "../../lib/fst/write-record.js";
+import { rowsForWrite, rowsOfGaps, rowsOfList, rowsOfSpans, type RecordedWrite } from "../../lib/fst/write-record.js";
 import type { Issue } from "../../lib/lint/types.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/fst/write-request.js";
 import { applyEdits } from "../../lib/store/apply-edits.js";
@@ -539,6 +539,10 @@ export class WritePipeline {
           if (w.request.kind === "silence-fillers" && last.fillers) {
             const ids = rowsOfSpans(write.pre, w.request.spans, rows);
             last.fillers = last.fillers.map((f, i) => (f.left === undefined ? { row: ids[i] } : f));
+          }
+          if (w.request.kind === "trim-silence" && w.request.gaps.scope === "list" && last.gaps) {
+            const ids = rowsOfGaps(w.request.gaps.gaps, rows);
+            last.gaps = last.gaps.map((g, i) => (g.left === undefined && ids[i] !== undefined ? { row: ids[i] } : g));
           }
           const noUndo = write.reversed ? UNDONE : noWayBack(rows);
           const did = together(steps.map(didOf)), edits = steps.flatMap((s) => s.edits);

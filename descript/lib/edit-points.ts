@@ -49,6 +49,8 @@ export interface Level {
   rms: number[];
   hz: number;
   t0: number;
+  /** dB: at or under this the track is quiet (energy-db.ts `quietDb`), measured on the whole of it */
+  quiet?: number;
 }
 export type Edge = "start" | "end";
 
@@ -114,7 +116,7 @@ export function clipSpeaker(clip: Pick<ClipLike, "sourceStart" | "sourceEnd">, e
 export const REFINE_S = 0.12;
 
 /** The quietest point near the boundary between two words a (earlier) and b: within REFINE_S of
- *  it, never more than a third into either word's tile. `clean` when it is quiet (QUIET_DB) or DIP_DB
+ *  it, never more than a third into either word's tile. `clean` when it is quiet or DIP_DB
  *  under the quieter word's peak (the cut-sound rule's trough test). */
 export function troughBetween(L: Level, a: Lbl, b: Lbl): { t: number; under: number; db: number; clean: boolean } | undefined {
   const at = (t: number) => Math.round((t - L.t0) * L.hz);
@@ -132,7 +134,7 @@ export function troughBetween(L: Level, a: Lbl, b: Lbl): { t: number; under: num
     return db(p);
   };
   const lv = db(L.rms[m]), body = Math.min(peak(a), peak(b));
-  return { t: L.t0 + (m + 0.5) / L.hz, under: body - lv, db: lv, clean: lv <= QUIET_DB || lv <= body - DIP_DB };
+  return { t: L.t0 + (m + 0.5) / L.hz, under: body - lv, db: lv, clean: lv <= (L.quiet ?? QUIET_DB) || lv <= body - DIP_DB };
 }
 
 /** Where an edge lands at the boundary between words a (earlier) and b (later) of one track (the

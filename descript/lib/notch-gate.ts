@@ -20,7 +20,7 @@
  * lead the lint's fixed one; the lint is not tunable and reads these directly.
  */
 
-import { LOUD_DB } from "./energy-db.js";
+import { LOUD_DB, levelShift } from "./energy-db.js";
 
 /** The gate's two dB thresholds — all the `clearsNotch` predicate needs. The
  *  build's `RefineLoudCuts` is a structural superset (it adds the search params
@@ -34,14 +34,17 @@ export interface NotchParams {
   gainDb: number;
 }
 
-export const NOTCH_LOUD_DB = LOUD_DB; // the loud-speech floor (slide activation + the notch's quiet ceiling)
+export const NOTCH_LOUD_DB = LOUD_DB; // the loud-speech floor (slide activation + the notch's quiet ceiling), on a track at the normal level
 export const NOTCH_GAIN_DB = 10; // dB — how much quieter than the edge a landing must be to read as a breath
 export const NOTCH_EDGE_WIN = 0.03; // s — window used to level an edge before comparing levels
 export const NOTCH_REACH = 0.35; // s — default distance to search for the dip
 
+/** The gate as it is on one track: its floor goes with the track's own voice (energy-db.ts `loudDb`). */
+export const gateOn = <P extends NotchParams>(e: Parameters<typeof levelShift>[0], p: P): P => ({ ...p, loudDb: p.loudDb + levelShift(e) });
+
 /** Does a candidate point clear the loud-edge notch relative to its edge? True
  *  when the candidate is both enough quieter than the edge (a breath, ≥ gainDb)
- *  AND quiet in absolute terms (≤ loudDb). The build slides TO the first point
+ *  AND quiet for its track (≤ loudDb; `gateOn`). The build slides TO the first point
  *  where this holds; the lint asks whether its deepest dip satisfies it. */
 export const clearsNotch = (edgeDb: number, candDb: number, p: NotchParams): boolean =>
   edgeDb - candDb >= p.gainDb && candDb <= p.loudDb;

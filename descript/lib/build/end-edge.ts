@@ -7,11 +7,11 @@
  */
 
 import { snapEndPost } from "../snap-boundaries.js";
-import { meanDb } from "../energy-db.js";
-import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, clearsNotch } from "../notch-gate.js";
+import { loudDb, meanDb, quietDb } from "../energy-db.js";
+import { NOTCH_EDGE_WIN, clearsNotch, gateOn } from "../notch-gate.js";
 import type { EndWord } from "./build-clip.js";
 import {
-  dipAfter, EDGE_MIN_MOVE, EDGE_QUIET_DB, effReach, firstAfter, keptTrack, levelsOf, LOUD_FLOOR, MAX_EXPAND, maxWinDb,
+  dipAfter, EDGE_MIN_MOVE, effReach, firstAfter, keptTrack, levelsOf, MAX_EXPAND, maxWinDb,
   nearestTile, nextSpeechOnset, onsetWithin, quietAfter, SEL_INT, silentUntil, SAME_TIME, TEXT_SLACK,
   type Edge, type EdgeState, type Stage,
 } from "./edge-sound.js";
@@ -67,7 +67,7 @@ function trail(s: EdgeState, { word: w, sound }: EndEdge): EdgeState {
   const tracks = levels.length || !sound.mix ? levels : [sound.mix];
   const next = nextSpeechOnset(sound.voices.values(), s.at);
   if (!tracks.length || next == null) return s;
-  return { ...s, at: silentUntil(tracks, s.at, Math.min(next, w.end + TRAIL_CARRY_MAX), LOUD_FLOOR) };
+  return { ...s, at: silentUntil(tracks, s.at, Math.min(next, w.end + TRAIL_CARRY_MAX)) };
 }
 
 /** Never past the start of the recording's next word, whoever says it: that word would play (the
@@ -85,12 +85,12 @@ function guard(s: EdgeState, { word: w }: EndEdge): EdgeState {
  */
 function retreat(s: EdgeState, { word: w, own }: EndEdge): EdgeState {
   const level = own?.level;
-  if (!level || meanDb(level, s.at - NOTCH_EDGE_WIN, s.at) <= LOUD_FLOOR) return s;
+  if (!level || meanDb(level, s.at - NOTCH_EDGE_WIN, s.at) <= loudDb(level)) return s;
   // the kept word ends where its tile does when that is by here, else where the transcript has it
   const tileEnd = s.by.kind === "tile" && s.by.tile.e <= s.at + 1e-6 ? s.by.tile.e : -Infinity;
   const lo = Math.max(tileEnd, w.end);
   for (let t = s.at - 0.01; t >= lo - 1e-6; t -= 0.01) {
-    if (meanDb(level, t - NOTCH_EDGE_WIN, t) <= LOUD_FLOOR) return { ...s, at: t };
+    if (meanDb(level, t - NOTCH_EDGE_WIN, t) <= loudDb(level)) return { ...s, at: t };
   }
   return s;
 }
@@ -100,9 +100,10 @@ function retreat(s: EdgeState, { word: w, own }: EndEdge): EdgeState {
  * own flag — the nearest, not the deepest, which overshoots past words — measured over the window the
  * lint measures. Not past the next word, nor over the start of another speaker's.
  */
-function slide(s: EdgeState, { word: w, own, others, refine }: EndEdge): EdgeState {
+function slide(s: EdgeState, { word: w, own, others, refine: given }: EndEdge): EdgeState {
   const level = own?.level;
-  if (!refine || !level) return s;
+  if (!given || !level) return s;
+  const refine = gateOn(level, given);
   const edgeDb = meanDb(level, s.at - NOTCH_EDGE_WIN, s.at);
   if (edgeDb <= refine.loudDb) return s; // already quiet: not a loud cut
   const hi = s.at + effReach(edgeDb, refine);
@@ -118,14 +119,14 @@ function refill(s: EdgeState, { sound, refine }: EndEdge): EdgeState {
   if (!s.slid || !refine) return s;
   const next = nextSpeechOnset(sound.voices.values(), s.at);
   if (next == null) return s;
-  return { ...s, at: silentUntil(levelsOf(sound), s.at, Math.min(next, s.at + TRAIL_CARRY_MAX), refine.loudDb) };
+  return { ...s, at: silentUntil(levelsOf(sound), s.at, Math.min(next, s.at + TRAIL_CARRY_MAX), (e) => gateOn(e, refine).loudDb) };
 }
 
 /**
  * The word's tile, and the carries after it, can run on past the word into a sound on another track
  * (the alignment stretched "…bed at 8:00" 0.85 s past the sound). Find where the kept track goes quiet
  * for EDGE_PAUSE_S from the kept word's start: the word is over. Then the first sound of ANYONE ELSE
- * before the edge: their level over NOTCH_LOUD_DB, or the start of a word tile or of a noise tile you
+ * before the edge: their level over `loudDb`, or the start of a word tile or of a noise tile you
  * can hear. The edge goes to just before it when the kept track is quiet all the way there. Nothing
  * changes when the stretch is clean, or the kept track sounds again first (the word may go on).
  * An edge the slide put at a breath stays there.
@@ -138,7 +139,7 @@ function nextSound(s: EdgeState, { word: w, own, others }: EndEdge): EdgeState {
   // q: the kept word is over
   let q: number | null = null;
   for (let t = from; t + EDGE_PAUSE_S <= end + 1e-9; t += 0.01) {
-    if (maxWinDb(level, t, t + EDGE_PAUSE_S) <= EDGE_QUIET_DB) {
+    if (maxWinDb(level, t, t + EDGE_PAUSE_S) <= quietDb(level)) {
       q = t;
       break;
     }
@@ -149,7 +150,7 @@ function nextSound(s: EdgeState, { word: w, own, others }: EndEdge): EdgeState {
   for (const { level: other } of others) {
     if (!other) continue;
     for (let t = q; t < Math.min(o, end); t += 0.01) {
-      if (meanDb(other, t, t + NOTCH_EDGE_WIN) > NOTCH_LOUD_DB) {
+      if (meanDb(other, t, t + NOTCH_EDGE_WIN) > loudDb(other)) {
         o = t;
         break;
       }
@@ -159,11 +160,11 @@ function nextSound(s: EdgeState, { word: w, own, others }: EndEdge): EdgeState {
   for (const { noise = [], level: other } of others) {
     if (!other) continue;
     for (let i = firstAfter(noise, q); i < noise.length && noise[i].s < Math.min(o, end); i++) {
-      if (maxWinDb(other, noise[i].s, noise[i].e) > EDGE_QUIET_DB) o = noise[i].s;
+      if (maxWinDb(other, noise[i].s, noise[i].e) > quietDb(other)) o = noise[i].s;
     }
   }
   if (!(o < end) || o - q < EDGE_PAUSE_S) return s;
-  if (maxWinDb(level, q, o) > EDGE_QUIET_DB) return s; // the kept speaker sounds again before it
+  if (maxWinDb(level, q, o) > quietDb(level)) return s; // the kept speaker sounds again before it
   const to = Math.max(q + EDGE_MIN_TAIL, o - NOTCH_EDGE_WIN);
   return to < end - EDGE_MIN_MOVE ? { ...s, at: to } : s;
 }

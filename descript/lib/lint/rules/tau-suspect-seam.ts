@@ -35,8 +35,8 @@ import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { compClip } from "../subject.js";
 import type { MoveEdgeOffer } from "../../offer.js";
-import { meanDb } from "../../energy-db.js";
-import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH, clearsNotch, type NotchParams } from "../../notch-gate.js";
+import { loudDb, meanDb } from "../../energy-db.js";
+import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH, clearsNotch, gateOn, type NotchParams } from "../../notch-gate.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 
@@ -115,9 +115,10 @@ export const tauSuspectSeamRule = defineRule({
      *  a turn or masking, not a same-speaker choppy butt. */
     const loudAcross = (trs: TrackEnergy[], end: number, start: number, ref: CitedRef): { kept: TrackEnergy; aEndDb: number; bStartDb: number } | null => {
       const sides = trs.map((kept) => ({ kept, aEndDb: dbAt(kept, end - NOTCH_EDGE_WIN, end, ref), bStartDb: dbAt(kept, start, start + NOTCH_EDGE_WIN, ref) }));
-      const both = (s: (typeof sides)[number]): number => Math.min(s.aEndDb, s.bStartDb);
+      /** dB over what is loud on its own track */
+      const both = (s: (typeof sides)[number]): number => Math.min(s.aEndDb, s.bStartDb) - loudDb(s.kept);
       const loudest = sides.reduce<(typeof sides)[number] | null>((best, s) => (!best || both(s) > both(best) ? s : best), null);
-      return loudest && both(loudest) > NOTCH.loudDb ? loudest : null;
+      return loudest && both(loudest) > 0 ? loudest : null;
     };
 
     for (const comp of comps) {
@@ -151,7 +152,7 @@ export const tauSuspectSeamRule = defineRule({
           const d = dbAt(kept, t - 0.005, t + 0.005, ref);
           if (d < dipDb) { dipDb = d; dipOff = t - aEnd; }
         }
-        const usable = clearsNotch(keptAEnd, dipDb, NOTCH);
+        const usable = clearsNotch(keptAEnd, dipDb, gateOn(kept, NOTCH));
         // The same search on the other side: a breath just BEFORE B's start, in the removed
         // material, that B's start could move back to. Only an offer (the message and
         // `usableNotch` stay about A's side); used when A's side has none.
@@ -161,7 +162,7 @@ export const tauSuspectSeamRule = defineRule({
           const d = dbAt(kept, t - 0.005, t + 0.005, ref);
           if (d < preDb) { preDb = d; preOff = bStart - t; }
         }
-        const preUsable = clearsNotch(keptBStart, preDb, NOTCH);
+        const preUsable = clearsNotch(keptBStart, preDb, gateOn(kept, NOTCH));
         // an edge may move only through audio with no words in it, and not over a struck clip
         const post = usable && !overStruck ? clears(dipOff, gap, (by) => !speechIn(clipTracks, aEnd, aEnd + by, ref) && !loudAcross(clipTracks, aEnd + by, bStart, ref)) : undefined;
         const pre = preUsable && !overStruck ? clears(preOff, gap, (by) => !speechIn(clipTracks, bStart - by, bStart, ref) && !loudAcross(clipTracks, aEnd, bStart - by, ref)) : undefined;

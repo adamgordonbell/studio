@@ -785,7 +785,7 @@ export interface Routes {
     query: { comp?: string; s0?: number; s1?: number; ref?: string; combined?: "1"; track?: number };
     response:
       | { combined: true; count: number; labels: SeqLabel[]; marks: MarkLabel<SeqT>[] }
-      | { track: number; name: string | null; count: number; labels: SeqLabel[]; marks: MarkLabel<SeqT>[] };
+      | { track: number; name: string | null; /** dB: the track is quiet at or under this */ quiet?: number; count: number; labels: SeqLabel[]; marks: MarkLabel<SeqT>[] };
   };
   "/peaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak"; track?: number; raw?: "1" }; response: PeakBin[] };
   /** each speaker's track over sequence time, muted stretches silent and as recorded */

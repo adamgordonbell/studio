@@ -50,7 +50,7 @@ import { staged, type LintInputs } from "../inputs.js";
 import type { HeardClip } from "../comp-view.js";
 import type { MuteSpan, SpreadOffer } from "../../offer.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
-import { LOUD_DB, meanDb, meanAmp } from "../../energy-db.js";
+import { loudDb, meanDb, meanAmp } from "../../energy-db.js";
 import { trackToSeq, requireSeqSpanToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import { spreadPlanner } from "../../spread-edits.js";
@@ -379,10 +379,10 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
   // material (a point map leaks into a redact gap's silenced-but-raw-loud span).
   // Made once per track and clip: the scan below asks at millions of points.
   const voicedOn = (tr: TrackEnergy, ref: CitedRef) => {
-    const windowOn = ref.windowOn(tr.name);
+    const windowOn = ref.windowOn(tr.name), loud = loudDb(tr);
     return (t: number): boolean => {
       const w = windowOn(asSeq(t - WIN), asSeq(t + WIN));
-      return w != null && meanDb(tr, w.s0, w.s1) > LOUD_DB;
+      return w != null && meanDb(tr, w.s0, w.s1) > loud;
     };
   };
 

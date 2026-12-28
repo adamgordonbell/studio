@@ -17,6 +17,7 @@ import { pcmOf, type Place, type Session } from "./session.js";
 import path from "node:path";
 import { spectroFromArray } from "../../lib/audio/spectro.js";
 import { compClocks } from "../../lib/audio/track-clock.js";
+import { quietDb } from "../../lib/energy-db.js";
 import { blendPeaksFromArrays, encodeWav16, PEAKS_CACHE_SR as SR, peaksFromArray, readMixWindow, type PeakMode } from "../../lib/audio/wav-peaks.js";
 import { asRef, asSeq, type RefT, type SeqT } from "../../lib/clock-types.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
@@ -200,7 +201,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const lane = lanes[track];
     const tiling = lane && tilingOf(lane.name);
     const list = tiling ? tilesShown(labelsToSequence(project, lane, tiling)) : [];
-    x.sendJson("/labels", { track, name: lane?.name ?? null, count: list.length, labels: list, marks: lane ? marksShown(lane) : [] });
+    x.sendJson("/labels", { track, name: lane?.name ?? null, ...(lane ? { quiet: quietDb(lane) } : {}), count: list.length, labels: list, marks: lane ? marksShown(lane) : [] });
   };
 
   // ── audio: a window on the clock of the ref it names ──

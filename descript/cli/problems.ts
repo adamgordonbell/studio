@@ -453,7 +453,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
       const R = 16;
       const near = await trackLabels(comp, face.t - R, face.t + R);
       const ownL = near.find((t) => t.name === own)?.labels ?? [];
-      const level = await trackLevel(comp, ownT.k, face.t - R, face.t + R);
+      const level = await trackLevel(comp, ownT, face.t - R, face.t + R);
       const seqWords = cc.project.sequenceWordsById.get(me.sourceId) ?? [];
       const sentenceEnd = (l: Label) => {
         const sw = seqWords.find((w) => Math.abs(w.startTime - l.start) < 0.3 && plain(w.bare ?? "") === plain(l.w ?? ""));

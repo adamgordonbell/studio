@@ -6,15 +6,10 @@
  * Moves nothing: the stages of start-edge.ts and end-edge.ts decide.
  */
 
-import { meanAmp, meanDb } from "../energy-db.js";
-import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB } from "../notch-gate.js";
+import { loudDb, meanAmp, meanDb } from "../energy-db.js";
+import { NOTCH_EDGE_WIN } from "../notch-gate.js";
 import type { LabelAnchor, RecordingSound, RefineLoudCuts, TrackE, VoiceSound } from "./edge-inputs.js";
 
-/** dB — sound under this is silence or bleed, over it speech: the loud-speech floor of the notch
- *  gate (the seam lint's LOUD), so a carry and a slide agree on "loud". */
-export const LOUD_FLOOR = NOTCH_LOUD_DB;
-/** dB — kept-track level at or under this is quiet (the cut-sound lint's QUIET_DB). */
-export const EDGE_QUIET_DB = -45;
 /** s — an edge move smaller than this is not made by the last stage of either edge. */
 export const EDGE_MIN_MOVE = 0.05;
 /** s — two words' marks this near each other are one after the other: times are sums, and off by rounding. */
@@ -252,7 +247,7 @@ export function onsetWithin(voices: Iterable<VoiceSound>, t0: number, t1: number
 
 /**
  * Carry a silence edge to the end of its silence, by ENERGY: from `from`, walk
- * forward while EVERY track sits at/under `loudDb` (riding any overlap bleed decay)
+ * forward while EVERY track sits at/under its own floor, `loud` (energy-db.ts `loudDb`, the seam lint's, unless told) (riding any overlap bleed decay)
  * up to `upTo` (the next labeled speech onset), and stop at the first real SOUND on
  * any track — so a word the sparse label list missed can never be swept into the
  * "silence". Backs off the look-ahead window when it halts at a sound (so the onset
@@ -260,8 +255,9 @@ export function onsetWithin(voices: Iterable<VoiceSound>, t0: number, t1: number
  *
  * Two of the end's stages are this one walk (`trail` and `refill`, end-edge.ts).
  */
-export function silentUntil(tracks: readonly TrackE[], from: number, upTo: number, loudDb: number): number {
+export function silentUntil(tracks: readonly TrackE[], from: number, upTo: number, loud: (e: TrackE) => number = loudDb): number {
+  const floors = tracks.map((e) => ({ e, floor: loud(e) }));
   let t = from;
-  while (t < upTo && !tracks.some((e) => meanDb(e, t, t + NOTCH_EDGE_WIN) > loudDb)) t += 0.01;
+  while (t < upTo && !floors.some(({ e, floor }) => meanDb(e, t, t + NOTCH_EDGE_WIN) > floor)) t += 0.01;
   return t < upTo ? Math.max(from, t - NOTCH_EDGE_WIN) : upTo;
 }

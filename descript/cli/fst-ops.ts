@@ -93,7 +93,7 @@ export async function moveEdge(m: EdgeMove): Promise<void> {
     const name = m.speaker ?? clipSpeaker(clip, edge, tracks);
     const t = tracks.find((x) => x.name === name);
     if (!t) throw new Refused(`no track ${m.speaker ?? "with words in this clip"} (tracks: ${tracks.map((x) => x.name).join(", ")})`);
-    const level = await trackLevel(m.comp, t.k, x - WORD_REACH - 2, x + WORD_REACH + 2);
+    const level = await trackLevel(m.comp, t, x - WORD_REACH - 2, x + WORD_REACH + 2);
     const { toWord, side, wordAt } = m;
     const w = orRefused(() => wordTarget(t.labels, x, edge, toWord, side, level, wordAt));
     to = w.to;

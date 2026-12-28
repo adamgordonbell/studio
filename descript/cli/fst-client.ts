@@ -275,23 +275,24 @@ export async function clipAround(comp: string, tauId: string): Promise<{ me: Cli
 /** Whose sequence is meant where a project has several: `comp`'s; none takes the one a page has open. */
 export const inComp = (comp: string | undefined): string => (!comp ? "" : `&comp=${encodeURIComponent(comp)}`);
 
+type TrackLbls = { k: number; name: string; quiet?: number; labels: Lbl[] };
 /** Each track's labels over a stretch of sequence time, in lane order (k = the `/peaks` track). */
-export async function trackLabels(comp: string | undefined, s0: number, s1: number): Promise<{ k: number; name: string; labels: Lbl[] }[]> {
-  const out: { k: number; name: string; labels: Lbl[] }[] = [];
+export async function trackLabels(comp: string | undefined, s0: number, s1: number): Promise<TrackLbls[]> {
+  const out: TrackLbls[] = [];
   for (let k = 0; k < 8; k++) {
-    const l = await get<{ name: string | null; labels: Lbl[] }>(`/labels?track=${k}&s0=${Math.max(0, s0)}&s1=${s1}${inComp(comp)}`);
+    const l = await get<{ name: string | null; quiet?: number; labels: Lbl[] }>(`/labels?track=${k}&s0=${Math.max(0, s0)}&s1=${s1}${inComp(comp)}`);
     if (!l.name) break;
-    out.push({ k, name: l.name, labels: l.labels });
+    out.push({ k, name: l.name, quiet: l.quiet, labels: l.labels });
   }
   return out;
 }
 
 /** One track's rms level over a stretch of sequence time, `hz` bins a second. */
-export async function trackLevel(comp: string | undefined, k: number, s0: number, s1: number, hz = 100): Promise<Level> {
+export async function trackLevel(comp: string | undefined, { k, quiet }: Pick<TrackLbls, "k" | "quiet">, s0: number, s1: number, hz = 100): Promise<Level> {
   const a = Math.max(0, s0);
   const n = Math.max(1, Math.round((s1 - a) * hz));
   const p = await get<[number, number][]>(`/peaks?track=${k}&s0=${a}&s1=${a + n / hz}&n=${n}&mode=rms${inComp(comp)}`);
-  return { rms: p.map(([, hi]) => hi), hz, t0: a };
+  return { rms: p.map(([, hi]) => hi), hz, t0: a, quiet };
 }
 
 /** The names of the tracks (lanes) of the sequence `comp` plays. */

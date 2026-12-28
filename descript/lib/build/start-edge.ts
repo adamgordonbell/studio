@@ -6,11 +6,11 @@
  */
 
 import { snapStartPost } from "../snap-boundaries.js";
-import { meanDb } from "../energy-db.js";
-import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, clearsNotch } from "../notch-gate.js";
+import { loudDb, meanDb } from "../energy-db.js";
+import { NOTCH_EDGE_WIN, clearsNotch, gateOn } from "../notch-gate.js";
 import type { StartWord } from "./build-clip.js";
 import {
-  EDGE_MIN_MOVE, effReach, keptTrack, levelsOf, LOUD_FLOOR, MAX_EXPAND, maxWinDb, nearestTile, onsetWithin,
+  EDGE_MIN_MOVE, effReach, keptTrack, levelsOf, MAX_EXPAND, maxWinDb, nearestTile, onsetWithin,
   quietBefore, SAME_TIME, SEL_INT, TEXT_SLACK,
   type Edge, type EdgeState, type Stage,
 } from "./edge-sound.js";
@@ -46,21 +46,22 @@ function guard(s: EdgeState, { word: w }: StartEdge): EdgeState {
  *  (end-edge.ts `retreat`, mirrored). */
 function retreat(s: EdgeState, { word: w, own }: StartEdge): EdgeState {
   const level = own?.level;
-  if (!level || meanDb(level, s.at, s.at + NOTCH_EDGE_WIN) <= LOUD_FLOOR) return s;
+  if (!level || meanDb(level, s.at, s.at + NOTCH_EDGE_WIN) <= loudDb(level)) return s;
   // the kept word starts where its tile does when that is from here on, else where the transcript has it
   const tileStart = s.by.kind === "tile" && s.by.tile.s >= s.at - 1e-6 ? s.by.tile.s : Infinity;
   const hi = Math.min(tileStart, w.onset);
   for (let t = s.at + 0.01; t <= hi + 1e-6; t += 0.01) {
-    if (meanDb(level, t, t + NOTCH_EDGE_WIN) <= LOUD_FLOOR) return { ...s, at: t };
+    if (meanDb(level, t, t + NOTCH_EDGE_WIN) <= loudDb(level)) return { ...s, at: t };
   }
   return s;
 }
 
 /** Still loud on the kept track: back to the nearest breath within reach (end-edge.ts `slide`,
  *  mirrored). Not before the previous word's end, nor over the start of another speaker's word. */
-function slide(s: EdgeState, { word: w, own, others, refine }: StartEdge): EdgeState {
+function slide(s: EdgeState, { word: w, own, others, refine: given }: StartEdge): EdgeState {
   const level = own?.level;
-  if (!refine || !level) return s;
+  if (!given || !level) return s;
+  const refine = gateOn(level, given);
   const edgeDb = meanDb(level, s.at, s.at + NOTCH_EDGE_WIN);
   if (edgeDb <= refine.loudDb) return s;
   const lo = s.at - effReach(edgeDb, refine);
@@ -83,7 +84,7 @@ function atWord(s: EdgeState, { word: w, own, sound }: StartEdge): EdgeState {
   const hi = w.onset - START_PREROLL;
   if (!level || hi < s.at + EDGE_MIN_MOVE) return s;
   const wordDb = maxWinDb(level, w.onset, w.onset + 0.15);
-  if (wordDb <= NOTCH_LOUD_DB) return s; // a quiet word: its onset can't be told from noise
+  if (wordDb <= loudDb(level)) return s; // a quiet word: its onset can't be told from noise
   if (maxWinDb(level, s.at, hi) > wordDb - START_NOISE_GAP_DB) return s; // something word-loud before the onset
   if ([...sound.voices.values()].some((v) => v.words)) {
     const tile = s.by.kind === "tile" ? s.by.tile : undefined;
@@ -92,7 +93,7 @@ function atWord(s: EdgeState, { word: w, own, sound }: StartEdge): EdgeState {
     if (!own.noise?.some((n) => n.e > s.at - START_NOISE_TOUCH && n.s < hi)) return s;
   }
   for (let t = hi; t >= Math.max(s.at, hi - START_DIP_REACH) - 1e-9; t -= 0.01) {
-    if (meanDb(level, t, t + NOTCH_EDGE_WIN) <= NOTCH_LOUD_DB) return t > s.at + EDGE_MIN_MOVE ? { at: t, by: s.by } : s;
+    if (meanDb(level, t, t + NOTCH_EDGE_WIN) <= loudDb(level)) return t > s.at + EDGE_MIN_MOVE ? { at: t, by: s.by } : s;
   }
   return s;
 }

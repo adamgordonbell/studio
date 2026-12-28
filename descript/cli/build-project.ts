@@ -317,7 +317,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const { stats } = plan;
   if (refine)
     console.log(
-      `   --refine-loud-cuts: sliding loud (>${refine.loudDb}dB) cut edges to nearest breath dip within ${refine.reach}s (gain ≥${refine.gainDb}dB, reach-scale ${refine.reachScale})`,
+      `   --refine-loud-cuts: sliding loud (>${refine.loudDb}dB at a normal voice level) cut edges to nearest breath dip within ${refine.reach}s (gain ≥${refine.gainDb}dB, reach-scale ${refine.reachScale})`,
     );
   if (options.report) writeReports(options.report, stats);
   printStats(stats);

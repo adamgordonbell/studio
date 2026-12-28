@@ -34,7 +34,7 @@ export function resolveRefineOpts(options: Record<string, string>): RefineLoudCu
   if ("no-refine-loud-cuts" in options) return undefined;
   return {
     reach: numFlag(options, "refine-loud-cuts", { min: 0 }) ?? NOTCH_REACH,
-    loudDb: numFlag(options, "refine-loud") ?? NOTCH_LOUD_DB,
+    loudDb: numFlag(options, "refine-loud") ?? NOTCH_LOUD_DB, // at a normal voice level; moved with each track's own (notch-gate.ts `gateOn`)
     gainDb: numFlag(options, "refine-gain", { min: 0 }) ?? NOTCH_GAIN_DB,
     reachScale: numFlag(options, "refine-reach-scale", { min: 0 }) ?? 0,
   };

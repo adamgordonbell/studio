@@ -377,7 +377,7 @@ export function asMade(w: WriteRequest): { edit: MadeHere; body: Record<string, 
   if (w.kind === "delete-range") return { edit: { op: "delete-range", ...w.range }, body: { kind: "comp", ...w.range } };
   if (w.kind === "silence-range") return { edit: { op: "silence-range", ...w.range }, body: { kind: "track", ...w.range } };
   if (w.kind !== "edit" || w.edit.op === "merge" || w.edit.op === "absorb") throw new Error(`no page makes this itself: ${w.kind}`);
-  return { edit: w.edit, body: { ...w.edit } };
+  return { edit: w.edit, body: w.edit.op === "space" ? { comp: w.edit.comp, seconds: w.edit.seconds, ...w.edit.at } : { ...w.edit } };
 }
 
 /** The document's keys in another order, all through: as another writer of the same content may leave them. */

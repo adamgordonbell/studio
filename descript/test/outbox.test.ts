@@ -202,6 +202,19 @@ describe("with somebody else's edit between", () => {
   });
 });
 
+describe("an edit the server cannot read", () => {
+  it("is held, and an undo of it does not wait for it for ever", async () => {
+    const w = await world();
+    const id = w.tab.edit({ op: "space", comp: COMP, at: { before: clips(plain)[1].id }, seconds: 1 as never }, { comp: COMP });
+    expect(id).not.toBeNull();
+    await w.rest();
+    await w.cut();
+    expect(w.tab.undo()).toBe("undone");
+    await w.settles();
+    expect([w.tab.box.kept, w.tab.page.at]).toEqual([[], "level"]);
+  });
+});
+
 describe("the server's record of them", () => {
   const post = (w: World, more: object) => {
     return w.server!.post("/edit/cut", { ...cutOf(plain, 0), id: "x:1", base: w.server!.head.hash, ...more });

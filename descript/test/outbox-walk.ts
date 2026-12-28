@@ -7,7 +7,11 @@
  */
 import { heardApart, heardIn } from "../lib/fst/commands/heard.js";
 import { capture } from "../lib/fst/commands/capture.js";
-import { buildFstEdits } from "../lib/fst/edits.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import { plus } from "../lib/clock-types.js";
+import { splitSpot } from "../lib/fst/space-edits.js";
+import type { WriteRequest } from "../lib/fst/write-request.js";
+import { buildFstEdits, type FstEdit } from "../lib/fst/edits.js";
 import { shareTape, type Deed } from "../lib/fst/commands/command.js";
 import { place } from "../lib/fst/commands/place.js";
 import { shown, whyNotNow } from "../lib/fst/page-sync.js";
@@ -22,6 +26,26 @@ const MOVES = ["edit", "edit", "edit", "undo", "arrives", "arrives", "answers", 
 export type Move = (typeof MOVES)[number] | "foreign" | "refused";
 
 export interface Told { edits: number; saved: number; held: number; undone: number }
+/** Space put in or changed, or a clip split: no command does either (lib/fst/commands/command.ts). */
+function room(p: ResolvedProject, rnd: () => number): { write: Extract<WriteRequest, { kind: "edit" }> } | null {
+  const { composition: { name }, taus } = pick(rnd, p.compositions), t = pick(rnd, taus), a = t.audioSegment;
+  if (!name || !a) return null;
+  const seconds = rnd() < 0.3 ? 0 : 0.1 + rnd() * 2;
+  let edit: FstEdit;
+  if (!a.mediaRefId) edit = { op: "space", comp: name, at: { gap: t.id }, seconds };
+  else if (rnd() < 0.5) edit = { op: "space", comp: name, at: { before: t.id }, seconds };
+  else {
+    const at = splitSpot(p, name, t.id, plus(a.offset, a.duration * rnd()));
+    if (typeof at !== "number") return null;
+    edit = { op: "split", comp: name, tauId: t.id, toSrcTime: at, ...(rnd() < 0.5 ? { space: seconds } : {}) };
+  }
+  try {
+    applyEdits(p, buildFstEdits(p, edit));
+  } catch {
+    return null; // refused on the screen too
+  }
+  return { write: { kind: "edit", edit } };
+}
 const pick = <T>(rnd: () => number, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
 
 /** One run; throws what is wrong with it. */
@@ -44,7 +68,7 @@ export async function walk(start: ResolvedProject, seed: number, o: { foreign: b
         if (!on || whyNotNow(page, true) !== null) return;
         // on a screen without an edit that still waits: what comes of both is not what comes of them in turn
         if (!o.foreign && ((page.at === "ahead" && page.apart) || page.at === "behind")) return;
-        const a = ask(on, rnd);
+        const a = rnd() < 0.25 ? room(on, rnd) : ask(on, rnd);
         if (!a) return;
         const { edit, body } = asMade(a.write), id = w.tab.edit(edit, body);
         if (id === null) return;

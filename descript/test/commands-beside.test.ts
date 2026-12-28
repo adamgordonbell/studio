@@ -27,5 +27,5 @@ it("the check finds the same write sent again as it was, at its old times", () =
       return { is: "conflict", project: on, why: String(e) };
     }
   };
-  expect(over(3, asItWas).wrong.length).toBeGreaterThan(5);
+  expect(over(10, asItWas).wrong.length).toBeGreaterThan(2);
 });

@@ -264,7 +264,9 @@ export class Outbox<D extends object, E> {
     const laid = l.laid ?? was;
     const { kept } = l, { status, payload = {} } = err, { error } = payload;
     const said = status !== undefined && error !== undefined;
-    const final = payload.fate !== undefined && payload.fate !== "again" ? payload.fate : said && (status === 400 || status === 404) ? "conflict" : null;
+    // it waits for one the server never took down, because it could not read it: that one will not come
+    const inVain = payload.fate === "again" && this.list.some((x) => kept.needs.includes(x.kept.id) && x.kept.held);
+    const final = payload.fate !== undefined && payload.fate !== "again" ? payload.fate : inVain || (said && (status === 400 || status === 404)) ? "conflict" : null;
     if (final) {
       this.up();
       const target = kept.undoes === undefined ? undefined : this.list.find((x) => x.kept.id === kept.undoes);

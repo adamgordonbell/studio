@@ -60,6 +60,8 @@ function deedOf(project: ResolvedProject, write: Plain): Deed {
       const on = compPlaces(comp.taus).find((p) => holds(p.start, p.end, t));
       if (on && !isAudioTau(on.tau)) throw new NotATape(`it ${side} in a silence of the composition, which is no recording's`);
     }
+    // by its tape alone it would leave a space it goes over where it is
+    if (compPlaces(comp.taus).some((p) => !isAudioTau(p.tau) && p.end - p.start > 1e-6 && p.start < write.range.t1 && p.end > write.range.t0)) throw new NotATape("there is a space of the composition in it, which is no recording's");
     return { kind: "delete-range", comp: comp.composition.id, runs: runsTaken(project, comp, buildCompRangeDeleteEdits(project, write.range)) };
   }
   if (write.kind === "silence-range") return onTrack(project, "silence", write.range.track, buildTrackRedactRangeEdits(project, write.range).edits);

@@ -147,4 +147,47 @@ describe("computeClearEffectsEdits", () => {
     expect(after.doc.sequenceScenes?.map((s) => s.effects?.length)).toEqual([0, 0]);
     expect(computeClearEffectsEdits(after).edits).toEqual([]);
   });
+
+  describe("the clips whose level was set against the effects", () => {
+    const volume = (...values: number[]) => ({ id: "v", type: "volume", isDisabled: false, keyframes: values.map((value, i) => ({ offset: i, value })) }) as unknown as Effect;
+    const clip = (string: string, mediaRefId: string, duration: number, audio: object = {}, tau: object = {}) =>
+      ({ id: crypto.randomUUID(), text: { string }, audioSegment: { mediaRefId, offset: 0, duration, speed: 1, gain: 1, effects: [], ...audio }, ...tau });
+    /** a composition of `taus` over a sequence of one track, which has `effects` */
+    const found = (taus: object[], effects: Effect[] = [makeEffect(COMPRESSOR_TYPE)]) => {
+      const doc = buildDoc([makeScene("scene-1", effects)]);
+      doc.mediaLibrary.mediaRefs = [
+        { id: "S", displayName: "the talk", audio: { trackSceneIds: ["scene-1"] } },
+        { id: "R", displayName: "pickup.wav", assetGuid: "g", audio: {} },
+      ] as unknown as DescriptDocument["mediaLibrary"]["mediaRefs"];
+      doc.compositions = [{ id: "c", name: "cut", timeline: { superTau: { id: "st", taus } } }] as unknown as DescriptDocument["compositions"];
+      return computeClearEffectsEdits(resolveProject(doc)).stats.listen;
+    };
+
+    it("one with a volume of its own, and one that plays a recording directly, with where they are and how loud", () => {
+      expect(found([
+        clip("plain talk ", "S", 10), clip("turned up ", "S", 2, { effects: [volume(2)] }),
+        clip("recorded later ", "R", 3), clip("and turned down", "R", 1, { gain: 0.5, effects: [volume(0.5)] }),
+      ])).toEqual([
+        { composition: "cut", from: 10, to: 12, text: "turned up", volume: [2, 2] },
+        { composition: "cut", from: 12, to: 15, text: "recorded later", recording: "pickup.wav", volume: [1, 1] },
+        { composition: "cut", from: 15, to: 16, text: "and turned down", recording: "pickup.wav", volume: [0.25, 0.25] },
+      ]);
+    });
+    it("a volume that moves is its least and its most, and a clip in pieces is one row", () => {
+      expect(found([clip("up and ", "S", 2, { effects: [volume(1, 3)] }), clip("one ", "R", 1), clip("two", "R", 1)])).toMatchObject([
+        { from: 0, to: 2, volume: [1, 3] }, { from: 2, to: 4, text: "one two" },
+      ]);
+    });
+    it("none that is muted, struck, or has its volume off", () => {
+      expect(found([
+        clip("talk ", "S", 5), clip("muted ", "R", 1, { gain: 0 }), clip("struck ", "R", 1, {}, { isBlocked: true }),
+        clip("off ", "S", 1, { effects: [{ ...volume(2), isDisabled: true }] }),
+      ])).toEqual([]);
+    });
+    it("none where nothing changes: no effect was on, or the composition does not play those tracks", () => {
+      const taus = [clip("talk ", "S", 5), clip("later", "R", 1)];
+      expect(found(taus, [{ ...makeEffect(LIMITER_TYPE), isDisabled: true }])).toEqual([]);
+      expect(found([clip("later", "R", 1)])).toEqual([]);
+    });
+  });
 });

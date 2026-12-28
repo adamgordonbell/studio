@@ -40,6 +40,9 @@ Blocked taus stay in the composition (muted + skipped) — review/unblock in Des
 exports[`formatOpStats > clear-effects 1`] = `
 "
 ann: compressor, limiter (off) taken off
+⚠ 2 places to listen to: a volume set with the effects on, or a recording they never reached, can now be louder or quieter than the talk around it
+   cut  1:01.0-1:03.5  volume +7.0 dB  “turned up”
+   cut  1:10.0-1:11.0  volume -6.0 to +0.0 dB, plays "pickup.wav" directly  “said later”
 --
 
 No track has an effect"

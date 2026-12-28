@@ -50,7 +50,9 @@
  *   redact-bleeds               Silence the other speaker's sound sliced at a clean cut, where no spread fits
  *   apply-strikes               Apply ~~struck~~ markdown back as blocked taus (--from <file>)
  *   apply-effects               Add compressor + limiter to sequence scenes (legacy; dynamics now in auphonic-enhance)
- *   clear-effects               Take every effect off the tracks (one History row; `descript revert` puts them back)
+ *   clear-effects               Take every effect off the tracks (one History row; `descript revert` puts them back), and
+ *                               list the clips that can be too loud or too quiet without them: a volume of
+ *                               their own, or a recording played directly
  *   create-composition          Create a composition from a sequence
  *   resolve-slivers             Absorb / delete / dismiss trim-residue slivers (lib/fst/sliver-plan.ts)
  *   reset-sequence-words        Set the stored sequence text's word picks to ours where they differ, nothing else

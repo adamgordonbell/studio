@@ -225,7 +225,15 @@ const REPORTS: { [K in OperationName]: (stats: OpStats[K]) => string[] } = {
     out.push(`${stats.effectsAdded} effects added`);
     return out;
   },
-  "clear-effects": ({ tracks }) => (tracks.length ? ["", ...tracks.map((t) => `${t.track}: ${t.effects.join(", ")} taken off`)] : ["\nNo track has an effect"]),
+  "clear-effects": ({ tracks, listen }) => {
+    if (!tracks.length) return ["\nNo track has an effect"];
+    const db = (v: number) => (v > 0 ? `${v >= 1 ? "+" : ""}${(20 * Math.log10(v)).toFixed(1)}` : "silent");
+    const own = ([lo, hi]: [number, number]) => (lo === 1 && hi === 1 ? "no volume of its own" : `volume ${lo === hi ? db(lo) : `${db(lo)} to ${db(hi)}`} dB`);
+    const out = ["", ...tracks.map((t) => `${t.track}: ${t.effects.join(", ")} taken off`)];
+    if (!listen.length) return out;
+    out.push(`⚠ ${listen.length} place${listen.length === 1 ? "" : "s"} to listen to: a volume set with the effects on, or a recording they never reached, can now be louder or quieter than the talk around it`);
+    return [...out, ...listen.map((c) => `   ${c.composition}  ${formatTimeTenths(c.from)}-${formatTimeTenths(c.to)}  ${own(c.volume)}${c.recording === undefined ? "" : `, plays "${c.recording}" directly`}  “${c.text.slice(0, 50)}”`)];
+  },
   // the trim and the speed-up print their own reports as they plan
   "silence": () => [],
   "reset-sequence-words": (stats) => {

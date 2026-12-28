@@ -38,7 +38,7 @@ describe("the scorecard", () => {
   });
   it("gives the holes without the pauses that were put in, then with them", () => {
     const lines = said(card({ room: room({ holes: [...spots(2, false), ...spots(9, true)] }) }), /hole|put in/);
-    expect(lines).toEqual([expect.stringMatching(/minute 0.20 ● in/), expect.stringMatching(/with 9 pause\(s\) put in 1.10 ▲ over/), expect.stringMatching(/filled at export/)]);
+    expect(lines).toEqual([expect.stringMatching(/minute 0.20 ● in/), expect.stringMatching(/with 9 pause\(s\) put in 1.10 ▲ over/), expect.stringMatching(/export-wav/)]);
     expect(said(card(), /put in/)).toEqual([]);
   });
   it("a room below what any show has is under, and one that could not be measured is not a clean one", () => {

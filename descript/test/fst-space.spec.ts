@@ -210,15 +210,15 @@ for (const rate of [1, 2]) {
     const c = await cut(page);
     await page.mouse.click(c.x, c.y[0]);
     for (let i = 0; i < 4; i++) await page.keyboard.press(".");
-    const t0 = Date.now();
     await page.keyboard.press("Space");   // before the run would save itself
     await expect.poll(async () => (await snap(page)).playing, { timeout: SETTLE }).toBe(true);
-    const s = await snap(page), [g] = gaps(s), [a, b] = s.aud.range!;
+    // timed from a moment it is heard, not from the key: a busy machine takes seconds to start
+    const s = await snap(page), t0 = Date.now(), [g] = gaps(s), [a, b] = s.aud.range!;
     expect(g.outEnd - g.outStart).toBeCloseTo(1, 3);
     expect(a).toBeLessThan(g.outStart);
     expect(b).toBeGreaterThan(g.outEnd);
     await page.waitForFunction(() => { const n = (window as unknown as Win).__fst(); return !n.playing && n.aud.stoppedAtEnd; }, undefined, { timeout: 60_000 });
-    expect(Math.abs((Date.now() - t0) / 1000 - (b - a) / rate), "the space takes its time").toBeLessThan(1.5);
+    expect(Math.abs((Date.now() - t0) / 1000 - (b - s.headC) / rate), "the space takes its time").toBeLessThan(1.5);
     const quiet = await page.evaluate(async (at) => {
       const { starts, blobs } = (window as unknown as Win).heard;
       if (at.rate === 1) {   // the longest stretch between pieces with none sounding

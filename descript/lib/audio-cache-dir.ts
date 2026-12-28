@@ -186,7 +186,7 @@ function envNumber(name: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-/** The in-flight shapes writers use: `tmp-<pid>.pcm`, `<final>.tmp-<pid>`, `<final>.tmp`, mts `<i>.mp4.partial`. */
+/** The in-flight shapes writers use: `tmp-<uuid>.pcm`, `<final>.tmp-<pid>`, `<final>.tmp`, mts `<i>.mp4.partial`. */
 function isTmpName(name: string): boolean {
   return name.startsWith("tmp-") || name.includes(".tmp-") || name.endsWith(".tmp") || name.endsWith(".partial");
 }

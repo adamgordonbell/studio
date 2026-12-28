@@ -3,6 +3,7 @@
  * answer are audio-energy.ts's.
  */
 import { execSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { AUDIO_CACHE_DIR } from "../audio-cache-dir.js";
@@ -15,10 +16,20 @@ export const HIGH_RES_HZ = 100;          // 10ms windows
  */
 export function computeRMS(audioPath: string): Float64Array {
   fs.mkdirSync(AUDIO_CACHE_DIR, { recursive: true });
-  const tmpPcm = path.join(AUDIO_CACHE_DIR, `tmp-${process.pid}.pcm`);
-  execSync(
-    `ffmpeg -y -i ${JSON.stringify(audioPath)} -ac 1 -f f32le -ar 44100 ${JSON.stringify(tmpPcm)} 2>/dev/null`,
-  );
+  // Not the process id: the threads of one process share it. `tmp-` is how the cache knows a decode that crashed.
+  const tmpPcm = path.join(AUDIO_CACHE_DIR, `tmp-${randomUUID()}.pcm`);
+  try {
+    execSync(
+      `ffmpeg -y -i ${JSON.stringify(audioPath)} -ac 1 -f f32le -ar 44100 ${JSON.stringify(tmpPcm)} 2>/dev/null`,
+    );
+    return rmsOfPcm(tmpPcm);
+  } finally {
+    fs.rmSync(tmpPcm, { force: true });
+  }
+}
+
+/** RMS per 10ms window of a file of f32 samples, mono, 44.1 kHz. */
+function rmsOfPcm(tmpPcm: string): Float64Array {
   // Read the decoded samples a window-aligned block at a time: the whole file in one buffer
   // hits Node's 2 GB limit at about 3.3 hours of audio.
   const sampleRate = 44100;
@@ -50,7 +61,6 @@ export function computeRMS(audioPath: string): Float64Array {
     }
   } finally {
     fs.closeSync(fd);
-    fs.unlinkSync(tmpPcm);
   }
   return rms;
 }

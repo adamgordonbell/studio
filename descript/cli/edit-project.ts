@@ -48,6 +48,7 @@
  *   redact-bleeds               Silence the other speaker's sound sliced at a clean cut, where no spread fits
  *   apply-strikes               Apply ~~struck~~ markdown back as blocked taus (--from <file>)
  *   apply-effects               Add compressor + limiter to sequence scenes (legacy; dynamics now in auphonic-enhance)
+ *   clear-effects               Take every effect off the tracks (one History row; `descript revert` puts them back)
  *   create-composition          Create a composition from a sequence
  *   resolve-slivers             Absorb / delete / dismiss trim-residue slivers (lib/fst/sliver-plan.ts)
  *   reset-sequence-words        Set the stored sequence text's word picks to ours where they differ, nothing else
@@ -109,7 +110,7 @@ import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { computeEffectsEdits } from "../lib/apply-effects-edits.js";
+import { computeClearEffectsEdits, computeEffectsEdits } from "../lib/apply-effects-edits.js";
 import { computeTrimSilenceEdits } from "../lib/audio/compute-trim-edits.js";
 import { trimSilenceToFixpoint } from "../lib/audio/trim-fixpoint.js";
 import { computeSpeedSilenceEdits } from "../lib/audio/compute-speed-edits.js";
@@ -396,6 +397,17 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (effects)",
     hasChanges: (stats) => (stats.effectsAdded ?? 0) > 0,
+  },
+  "clear-effects": {
+    description: "Take every effect off the tracks (an older episode's compressor and limiter: the recordings have their own dynamics now, and export-wav refuses them); undone in one",
+    run: async (project) => {
+      const { edits, stats } = computeClearEffectsEdits(project);
+      if (edits.length === 0) return { doc: project.doc, stats };
+      const updated = applyEdits(project, edits, { share: true });
+      return { doc: updated.doc, stats, edits };
+    },
+    nameSuffix: " (no effects)",
+    hasChanges: (stats) => stats.tracks.length > 0,
   },
   "reset-sequence-words": {
     description: "Set the stored sequence text's words to our roll-up's picks where they differ (after the app re-rolled it), with the composition clips over them; separators are reset-sequence-breaks'",

@@ -2,7 +2,7 @@ import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
-import { computeEffectsEdits } from "../lib/apply-effects-edits.js";
+import { computeClearEffectsEdits, computeEffectsEdits } from "../lib/apply-effects-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument, SequenceScene, Effect } from "../lib/types.js";
 
@@ -133,5 +133,18 @@ describe("computeEffectsEdits", () => {
     expect(resultScene.effects).toHaveLength(2);
     expect(resultScene.effects![0].type).toBe(COMPRESSOR_TYPE);
     expect(resultScene.effects![1].type).toBe(LIMITER_TYPE);
+  });
+});
+
+describe("computeClearEffectsEdits", () => {
+  it("takes every effect off each track that has any, one edit a track, and then there is nothing to do", () => {
+    const off = { ...makeEffect(LIMITER_TYPE), isDisabled: true };
+    const project = resolveProject(buildDoc([makeScene("scene-1", [makeEffect(COMPRESSOR_TYPE), off]), makeScene("scene-2")]));
+    const { edits, stats } = computeClearEffectsEdits(project);
+    expect(edits).toEqual([{ type: "setSceneEffects", sceneId: "scene-1", effects: [] }]);
+    expect(stats.tracks).toEqual([{ track: "Track", effects: ["compressor", "limiter (off)"] }]);
+    const after = applyEdits(project, edits);
+    expect(after.doc.sequenceScenes?.map((s) => s.effects?.length)).toEqual([0, 0]);
+    expect(computeClearEffectsEdits(after).edits).toEqual([]);
   });
 });

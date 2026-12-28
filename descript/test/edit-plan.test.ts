@@ -107,6 +107,7 @@ const SAMPLES: { [K in OperationName]: OpStats[K][] } = {
   "remove-fillers": [{ compositionName: "c", totalTaus: 9, detected: { free: 3, near: 2, embedded: 1 }, pool: "auto", hesitationFree: 3, underOther: 1, ignored: 1, lowConfSkipped: 1, covered: 2, tausEdited: 2, timeSaved: 0.8, bySpeaker: { don: { count: 2, seconds: 0.8 } }, sample: [{ time: "0:01.0", text: "um", speaker: "don" }] }],
   "redact-bleeds": [{ compositionName: "c", findings: { mute: 3, listenFirst: 1 }, ignored: 1, targets: 2, byWhat: { word: 1, noise: 1 }, applied: 1, skipped: [{ spec: { speaker: "don", s0: 1, s1: 1.5 } as never, reason: "gone" }], bySpeaker: { don: { count: 1, seconds: 0.25 } }, sample: [{ time: "0:01.0", speaker: "don", span: "1.0-1.5" }] }],
   "apply-effects": [{ scenesModified: 2, scenesSkipped: 1, effectsAdded: 4 }],
+  "clear-effects": [{ tracks: [{ track: "ann", effects: ["compressor", "limiter (off)"] }] }, { tracks: [] }],
   "silence": [{ totalTimeSaved: 3 } as OpStats["silence"]],
   "reset-sequence-words": [{ sequence: "s", stretches: 1, onlyStored: 1, onlyOurs: 2, comps: 1, range: [asSeq(1), asSeq(2)] }, { sequence: "s", stretches: 2, onlyStored: 2, onlyOurs: 1, comps: 0 }],
   "reset-sequence-breaks": [{ sequence: "s", compared: 90, byKind: {}, changed: 3, causes: "2 by the app", words: picks, range: [asSeq(1), asSeq(2)] }, { sequence: "s", compared: 90, byKind: {}, changed: 0, causes: "", words }],

@@ -1,5 +1,5 @@
 /**
- * apply-effects-edits.ts — Compute store-layer edits for adding compressor + limiter effects.
+ * apply-effects-edits.ts — Compute store-layer edits for adding compressor + limiter effects, and for taking every effect off the tracks.
  *
  * Bridge between apply-effects detection logic and the store Edit pattern.
  * Does NOT mutate the project — returns Edit[] for applyEdits to apply.
@@ -13,6 +13,20 @@ export interface ApplyEffectsStats {
   scenesModified: number;
   scenesSkipped: number;
   effectsAdded: number;
+}
+
+export interface ClearEffectsStats {
+  /** each track that had any, with their types */
+  tracks: { track: string; effects: string[] }[];
+}
+
+/** Every effect on the project's tracks taken off: the recordings have their own dynamics. */
+export function computeClearEffectsEdits(project: ResolvedProject): { edits: Edit[]; stats: ClearEffectsStats } {
+  const had = (project.doc.sequenceScenes ?? []).filter((s) => s.effects?.length);
+  return {
+    edits: had.map((s) => ({ type: "setSceneEffects", sceneId: s.id, effects: [] })),
+    stats: { tracks: had.map((s) => ({ track: s.name ?? s.id, effects: (s.effects ?? []).map((e) => `${e.type.split(".").at(-1)}${e.isDisabled ? " (off)" : ""}`) })) },
+  };
 }
 
 const COMPRESSOR_TYPE = "com.descript.webaudio.compressor";

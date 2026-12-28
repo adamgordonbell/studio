@@ -189,6 +189,17 @@ export const FIX_OPS: readonly FixOp[] = [
     note: "legacy; the inverse restores each scene's effects list by scene id",
   },
   {
+    name: "clear-effects",
+    source: "edit",
+    writes: ["sequence"],
+    rebuild: "none",
+    history: "inverse",
+    undoExact: "unproven",
+    auto: false,
+    shiftsTime: false,
+    note: "the inverse restores each scene's effects list by scene id",
+  },
+  {
     name: "silence",
     source: "edit",
     writes: ["composition"],

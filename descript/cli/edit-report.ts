@@ -3,7 +3,7 @@
  * to print out. Knows nothing of the project, the op's code or the console.
  */
 
-import type { ApplyEffectsStats } from "../lib/apply-effects-edits.js";
+import type { ApplyEffectsStats, ClearEffectsStats } from "../lib/apply-effects-edits.js";
 import type { ApplyStrikesStats } from "../lib/apply-strikes-edits.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
 import type { MergeContiguousStats } from "../lib/merge-contiguous-edits.js";
@@ -44,6 +44,7 @@ export interface OpStats extends Record<OperationName, object> {
   "remove-fillers": RemoveFillersStats;
   "redact-bleeds": RedactBleedsStats;
   "apply-effects": ApplyEffectsStats;
+  "clear-effects": ClearEffectsStats;
   "silence": TrimStats | SpeedSilenceStats;
   "reset-sequence-words": ResetWordsStats;
   "reset-sequence-breaks": ResetBreaksStats;
@@ -224,6 +225,7 @@ const REPORTS: { [K in OperationName]: (stats: OpStats[K]) => string[] } = {
     out.push(`${stats.effectsAdded} effects added`);
     return out;
   },
+  "clear-effects": ({ tracks }) => (tracks.length ? ["", ...tracks.map((t) => `${t.track}: ${t.effects.join(", ")} taken off`)] : ["\nNo track has an effect"]),
   // the trim and the speed-up print their own reports as they plan
   "silence": () => [],
   "reset-sequence-words": (stats) => {

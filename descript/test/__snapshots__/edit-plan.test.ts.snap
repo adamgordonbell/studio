@@ -37,6 +37,14 @@ Skipped taus are NOT applied — a drift early in the file cascades; fix the fil
 Blocked taus stay in the composition (muted + skipped) — review/unblock in Descript or FST."
 `;
 
+exports[`formatOpStats > clear-effects 1`] = `
+"
+ann: compressor, limiter (off) taken off
+--
+
+No track has an effect"
+`;
+
 exports[`formatOpStats > create-composition 1`] = `
 "
 Sequence: "s" (1:01)

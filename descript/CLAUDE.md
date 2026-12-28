@@ -15,7 +15,7 @@ just descript build <project> --draft <path> [--scene <camera>]   # composition 
 just descript pin <draft.md> <line-no|fragment> <time|take<N>|--clear> [--project <p> --speakers …]   # set one line's {@t} take anchor (--takes lists them); edits only the draft
 just descript pins <episode> [--dry-run]                    # a {@t} naming the last take on each draft line said again at once (retakes); edits only the drafts
 just descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers … [--apply]   # re-match one line, replace just its clips in an existing comp; DRY RUN + gate
-just descript edit <op> <project> [...]                     # live ops: silence, remove-continuers, remove-fillers, redact-bleeds, apply-strikes (apply-effects = legacy); an op on a composition needs --comp <name> where there are several
+just descript edit <op> <project> [...]                     # live ops: silence, remove-continuers, remove-fillers, redact-bleeds, apply-strikes (apply-effects = legacy; clear-effects takes every effect off the tracks, for export-wav); an op on a composition needs --comp <name> where there are several
 just descript tidy <episode> --comp <name> --judge page.md   # the clean-up pass: ums, then likes, long pauses and run-together cuts as judged on the page (--marks); one edit, dry until --apply (docs/tidy.md)
 just descript problems list --rule filler --mutes --comp <name>   # a light filler pass: um/uh as one mute to paste, like/right to choose by id (docs/filler-removal.md)
 just descript lint <project> [--comp <name>] [--fix]        # report on the whole project, or one composition; --fix needs --comp where there are several (but for a --rule that repairs the document or the sequence)

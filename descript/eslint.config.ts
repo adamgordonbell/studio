@@ -6,7 +6,7 @@ const WIDGET_LEAVES = [
   "store", "time", "registry", "dom", "util", "hint", "api", "mount", "keymap", "page-sync", "click-guard", "trim-drag", "space-drag", "edge-keys", "wheel-zoom",
   "peaks", "paint", "layers", "lane-geometry", "marker-lane", "tile-painter", "label-painter",
   "fold-frame", "fold-paint", "source-frame", "source-paint", "marquee-drag", "transport-tick",
-  "aud-policy", "preview-player", "preview-schedule", "reality-schedule", "reality-buffers", "reality-render", "audio-store", "audio-fill", "stutters",
+  "aud-policy", "preview-player", "preview-schedule", "reality-schedule", "reality-buffers", "reality-render", "room-under", "audio-store", "audio-fill", "stutters",
 ];
 const SOURCE = ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"];
 

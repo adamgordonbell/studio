@@ -12,7 +12,7 @@ const UNDO = 40_000;
 
 interface Seg { type: string; tauId?: string; sourceStart: number; sourceEnd: number; outStart: number; outEnd: number; x: number; w: number }
 interface Snap { scrollX: number; pxps: number; total: number; headC: number; segs: Seg[]; edge: { tauId: string; edge: string } | null; playing: boolean; aud: { range: [number, number] | null; stoppedAtEnd: boolean } }
-type Win = Window & { __fst(): Snap; __optimisticStats: Record<string, number>; heard: { starts: [number, number][]; blobs: Blob[] } };
+type Win = Window & { __fst(): Snap; __optimisticStats: Record<string, number>; heard: { starts: [number, number][]; room: [number, number][]; blobs: Blob[] } };
 
 const snap = (page: Page): Promise<Snap> => page.evaluate(() => (window as unknown as Win).__fst());
 const gaps = (s: Snap): Seg[] => s.segs.filter((c) => c.type === "silence");
@@ -194,13 +194,14 @@ test("the menu on a cut adds space; esc and a click elsewhere only close it", as
 });
 
 for (const rate of [1, 2]) {
-  test(`a space just added is heard as silence of its length at ${rate}×`, { tag: "@timing" }, async ({ page }) => {
+  test(`a space just added is heard as room of its length at ${rate}×`, { tag: "@timing" }, async ({ page }) => {
     // What is played: the clip pieces handed to Web Audio at 1×, the rendered file at other speeds.
     await page.evaluate(() => {
       const w = window as unknown as Win, start = AudioBufferSourceNode.prototype.start, url = URL.createObjectURL;
-      w.heard = { starts: [], blobs: [] };
+      w.heard = { starts: [], room: [], blobs: [] };
       AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, dur?: number) {
-        if (this.context instanceof AudioContext) w.heard.starts.push([when, when + (dur ?? 0)]);
+        // the room under a pause is a buffer at the render's rate; the clips are decoded at the context's
+        if (this.context instanceof AudioContext) (this.buffer!.sampleRate === 16000 ? w.heard.room : w.heard.starts).push([when, when + (dur ?? 0)]);
         return dur === undefined ? start.call(this, when, offset) : start.call(this, when, offset, dur);
       };
       URL.createObjectURL = (b: Blob | MediaSource) => { if (b instanceof Blob && b.type.startsWith("audio")) w.heard.blobs.push(b); return url.call(URL, b); };
@@ -220,19 +221,22 @@ for (const rate of [1, 2]) {
     await page.waitForFunction(() => { const n = (window as unknown as Win).__fst(); return !n.playing && n.aud.stoppedAtEnd; }, undefined, { timeout: 60_000 });
     expect(Math.abs((Date.now() - t0) / 1000 - (b - s.headC) / rate), "the space takes its time").toBeLessThan(1.5);
     const quiet = await page.evaluate(async (at) => {
-      const { starts, blobs } = (window as unknown as Win).heard;
+      const { starts, room, blobs } = (window as unknown as Win).heard;
       if (at.rate === 1) {   // the longest stretch between pieces with none sounding
         const sorted = starts.slice().sort((x, y) => x[0] - y[0]);
-        let end = sorted[0]?.[1] ?? 0, most = 0;
-        for (const [from, to] of sorted) { most = Math.max(most, from - end); end = Math.max(end, to); }
-        return most;
+        let end = sorted[0]?.[1] ?? 0, most = 0, at = 0;
+        for (const [from, to] of sorted) { if (from - end > most) { most = from - end; at = end; } end = Math.max(end, to); }
+        return { most, dead: room.some(([from, to]) => from <= at && to >= at + most) ? 0 : most };
       }
       const wav = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blobs[blobs.length - 1].arrayBuffer()), pcm = wav.getChannelData(0);
-      let run = 0, most = 0;
-      for (const v of pcm) { run = v === 0 ? run + 1 : 0; most = Math.max(most, run); }
-      return most / wav.sampleRate;
+      let run = 0, most = 0, zeros = 0, dead = 0;
+      for (const v of pcm) { zeros = v === 0 ? zeros + 1 : 0; dead = Math.max(dead, zeros); }
+      for (let i = 0; i + 80 <= pcm.length; i += 80) {   // 5 ms frames under -50 dB
+        run = pcm.subarray(i, i + 80).reduce((q, v) => q + v * v, 0) / 80 < 1e-5 ? run + 80 : 0; most = Math.max(most, run); }
+      return { most: most / wav.sampleRate, dead: dead / wav.sampleRate };
     }, { rate });
-    expect(quiet).toBeGreaterThan(0.97);
-    expect(quiet).toBeLessThan(1.5);
+    expect(quiet.most, "no clip sounds in it").toBeGreaterThan(0.97);
+    expect(quiet.most, "at 2× it is a level, so the talk's own quiet beside the space counts too").toBeLessThan(rate === 1 ? 1.5 : 2);
+    expect(quiet.dead, "and the room does, all through").toBeLessThan(0.02);
   });
 }

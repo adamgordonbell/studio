@@ -23,6 +23,10 @@
  * Read-only on the project: one document read, then per asset either one artifacts GET + the
  * original's download, or (app-proxy) one playlist POST that mints signed URLs + fragment GETs.
  *
+ * A pause put into the composition (a gap: a clip with no recording) is digital silence in the app's mix.
+ * Where the tape around it has a room you can hear, that is a hole, so here the gap gets a quiet moment
+ * of that tape (lib/audio/room-fill.ts). --silent-gaps leaves them as the app does; so does app-proxy.
+ *
  * Refuses (rather than approximates) anything the port has not been checked against: speed
  * changes, clip/track/comp effects (Studio Sound, EQ...), pins/layers, ducking, room tone,
  * a struck clip on a track, comp gain ≠ 1. The message names what it found. A struck clip of the
@@ -31,7 +35,7 @@
  * Flags: --comp <name> (exact or unique substring; default the only comp) · --out <file>
  *        (default "<comp>.wav"; never overwritten) · --range <a>-<b> comp time (s, m:ss, h:mm:ss) to render
  *        a piece — the WAV then starts at a · --source original (default) | app-proxy ·
- *        --force (read a doc failing validation)
+ *        --silent-gaps · --force (read a doc failing validation)
  */
 
 import fs from "node:fs";
@@ -47,10 +51,13 @@ import { buildMixTimeline, type MixTimeline } from "../lib/mixdown.js";
 import { renderMix, totalFrames, wavHeader, SAMPLE_RATE, placeClip, type MediaSource } from "../lib/audio/mixdown-render.js";
 import { FragmentMedia, OriginalMedia, prepareOriginal, type SegmentFiles } from "../lib/audio/mixdown-media.js";
 import { downloadMediaArtifact, ensureFreshJwt, fetchAudioPlaylist, MtsSegments } from "../lib/descript-api.js";
+import { deadStretches, fillGap, ROOM_REACH_S, type Span } from "../lib/audio/room-fill.js";
+import { compPlaces } from "../lib/coordinate-clock.js";
+import { formatTimeHundredths } from "../lib/utils.js";
 import { mustGet } from "../lib/maps.js";
 import { runMain } from "./exit.js";
 
-const USAGE = "Usage: descript export-wav <project> [--comp <name>] [--out <file.wav>] [--range <a>-<b>] [--source original|app-proxy] [--force]";
+const USAGE = "Usage: descript export-wav <project> [--comp <name>] [--out <file.wav>] [--range <a>-<b>] [--source original|app-proxy] [--silent-gaps] [--force]";
 const SOURCES = ["original", "app-proxy"] as const;
 type Source = (typeof SOURCES)[number];
 
@@ -96,8 +103,46 @@ export function neededFragments(tl: MixTimeline, providers: Map<string, SegmentF
   return need;
 }
 
+/** Fill `into` from the file: one read gives at most 2 GB, and may give less than was asked. */
+function readAll(fd: number, into: Buffer, at: number): void {
+  for (let got = 0; got < into.length; ) {
+    const n = fs.readSync(fd, into, got, Math.min(into.length - got, 1 << 28), at + got);
+    if (n === 0) throw new Error("the rendered file ended early");
+    got += n;
+  }
+}
+
+/** Put the room under the gaps of a rendered file, and say what became of them. */
+function fillGaps(file: string, headerBytes: number, all: Span[]): void {
+  const fd = fs.openSync(file, "r+");
+  try {
+    const frames = (fs.fstatSync(fd).size - headerBytes) / 2;
+    const put = all.map(([a, b]): Span => [Math.max(0, a), Math.min(frames, b)]).filter(([a, b]) => b > a);
+    // and where every track is muted at once
+    const whole = new Int16Array(frames);
+    readAll(fd, Buffer.from(whole.buffer), headerBytes);
+    const muted = deadStretches(whole, SAMPLE_RATE).filter(([a, b]) => a > 0 && b < frames && !put.some(([x, y]) => a < y && b > x));
+    const gaps = [...put, ...muted];
+    const left: string[] = [];
+    const reach = ROOM_REACH_S * SAMPLE_RATE;
+    for (const [a, b] of gaps) {
+      const w0 = Math.max(0, a - reach), w1 = Math.min(frames, b + reach);
+      const pcm = new Int16Array(w1 - w0);
+      const bytes = Buffer.from(pcm.buffer);
+      fs.readSync(fd, bytes, 0, bytes.length, headerBytes + w0 * 2);
+      const near = gaps.filter(([x, y]) => y > w0 && x < w1).map(([x, y]): Span => [x - w0, y - w0]);
+      const got = fillGap(pcm, [a - w0, b - w0], near, SAMPLE_RATE);
+      if (got.filled) fs.writeSync(fd, bytes, 0, bytes.length, headerBytes + w0 * 2);
+      else left.push(`${formatTimeHundredths(a / SAMPLE_RATE)} (${got.why})`);
+    }
+    if (gaps.length > 0) console.log(`5. Dead stretches: ${put.length} pause(s) put in, ${muted.length} where every track is muted; ${gaps.length - left.length} of ${gaps.length} filled with the room beside them${left.length > 0 ? `; left silent: ${left.join(", ")}` : ""}`);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags("export-wav", { values: ["comp", "range", "source"], writes: ["out"], booleans: ["force"] });
+  const { positional, options } = commandFlags("export-wav", { values: ["comp", "range", "source"], writes: ["out"], booleans: ["force", "silent-gaps"] });
   if (positional.length === 0) throw new Error(USAGE);
 
   const source = (options.source ?? "original") as Source;
@@ -169,6 +214,10 @@ async function main(): Promise<void> {
   });
   fs.closeSync(fd);
   media.close?.();
+  if (source === "original" && options["silent-gaps"] !== "true") {
+    const gaps = compPlaces(resolved.compositions.find((c) => c.composition === comp.composition)?.taus ?? []).filter((p) => !p.tau.audioSegment?.mediaRefId && p.end > p.start); // the app's own gap clips too, which isSpacer does not count
+    fillGaps(tmp, header.length, gaps.map((p): Span => [Math.round(p.start * SAMPLE_RATE) - f0, Math.round(p.end * SAMPLE_RATE) - f0]));
+  }
   fs.renameSync(tmp, out);
   console.log(`   → ${out}`);
 }

@@ -24,6 +24,11 @@ Code: `lib/mixdown.ts` (timeline), `lib/audio/mixdown-render.ts` (engine),
 `lib/audio/mixdown-media.ts` (original reader + conversion; proxy decode), `lib/transport/assets.ts`
 (original download), `lib/transport/mts.ts` (proxy fetch).
 
+**One thing is added on purpose:** a pause put into the composition (a gap) is digital silence in the app's mix. The
+default render puts a quiet moment of the tape beside it under the gap, when the room there is within 55 dB of the
+voice (lib/audio/room-fill.ts), and says how many it filled. A stretch where every track is muted at once is filled too. `--silent-gaps` leaves them as the app does, and
+`--source app-proxy` always does. Nothing outside the gap and the 5 ms fades beside it changes.
+
 ## Sources (`--source`)
 
 **`original` (default).** For each asset, the artifact with `quality: "original"`

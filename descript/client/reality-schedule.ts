@@ -20,6 +20,8 @@
  *    advance the clock but emit no slice; excised source time simply isn't there.
  *  - Tau gain is IGNORED, because renderCompWindow ignores it. Don't "fix" it here:
  *    if the server ever honors gain, Gate 2 breaks and both sides move together.
+ *  - A pause is silence here as it is in /audio. The room heard under it goes on after the mix
+ *    (room-under.ts, at the places deadSpans gives), so it is no part of this parity.
  *  - `eligible=false` routes the window to the /audio fallback (with awaitServerTruth
  *    exactly as today). Ineligible: any speed≠1 slice (Web Audio playbackRate
  *    pitch-shifts; the server also renders sped chunks unresampled), a window mixing
@@ -36,6 +38,7 @@
 import type { CompT, RefT } from "../lib/clock-types.js";
 import type { TrackWindowSlices, WindowSlice } from "./preview-schedule.js";
 import { bufferKey } from "./preview-schedule.js";
+import { DEAD_MIN_S } from "../lib/audio/room-fill.js";
 import { isSpedSegment, compose, outEnd, type TrackSeg } from "../lib/coordinate-clock.js";
 
 /** The seg fields realityWindow reads — a structural subset of
@@ -172,19 +175,47 @@ export function realityWindow(
   };
 }
 
+/** A window does not end in a pause or this near one, in seconds: the pause would get its room in two pieces. */
+const CLEAR_S = 0.02;
+/** How far back into the clip before the pause it ends then, and the least of a window that leaves. */
+const BACK_S = 0.5, LEAST_S = 1;
+
 /** Where the window from `c0` ends: `win` seconds on, or sooner where the comp goes over to another recording.
- *  A window that plays one recording has a schedule here; one that plays two has to come from the server. */
+ *  A window that plays one recording has a schedule here; one that plays two has to come from the server.
+ *  Sooner too where it would end in a pause: then it ends inside the clip before it, where the sound runs on. */
 export function windowEnd(segs: readonly RealitySeg[], c0: number, total: number, win: number): number {
   const c1 = Math.min(total, c0 + win);
-  let ref: string | null = null;
+  let ref: string | null = null, before: { from: number; to: number } | null = null, end = c1;
   for (const s of segs) {
-    if (!s || !s.playable || s.type === "silence" || s.sourceId == null || s.outStart == null || s.outEnd == null) continue;
-    if (s.outEnd <= c0) continue;
+    if (!s || !s.playable || s.outStart == null || s.outEnd == null || s.outEnd <= c0) continue;
+    if (s.type === "silence") {
+      if (c1 < total && before && s.outStart - CLEAR_S < c1 && c1 < s.outEnd + CLEAR_S) {
+        const back = before.to - Math.min(BACK_S, (before.to - before.from) / 2);
+        if (back >= c0 + LEAST_S) end = back;
+      }
+      continue;
+    }
+    if (s.sourceId == null) continue;
     if (s.outStart >= c1) break;
     if (ref !== null && s.sourceId !== ref) return s.outStart;
     ref = s.sourceId;
+    before = { from: Math.max(c0, s.outStart), to: s.outEnd };
   }
-  return c1;
+  return end;
+}
+
+/** Where no lane plays, in seconds into the window: a pause of the composition, or a place where every track is
+ *  muted at once. One lane still playing, however quiet, is not one. For a window mapped to raw (mapWindowToRaw),
+ *  as the mutes are in that hop. Shorter than DEAD_MIN_S is over before it is heard. */
+export function deadSpans(rw: RealityWindow): [from: number, to: number][] {
+  const plays = rw.windowSlices.flatMap((tw) => tw.slices).map((sl) => ({ from: sl.destTime, to: sl.destTime + sl.dur / sl.speed })).sort((a, b) => a.from - b.from);
+  const out: [number, number][] = [];
+  let at = 0;
+  for (const p of [...plays, { from: rw.windowDur, to: rw.windowDur }]) {
+    if (p.from - at >= DEAD_MIN_S) out.push([at, p.from]);
+    at = Math.max(at, p.to);
+  }
+  return out;
 }
 
 /** Rebase absolute ref-clock srcOffsets onto a fetched buffer starting at `base`. */

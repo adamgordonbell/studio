@@ -17,6 +17,8 @@
 import type { PreviewSchedule } from "./preview-schedule.js";
 import { PreviewPlayer, PLAY_LEAD_IN } from "./preview-player.js";
 import { RENDER_SR } from "./reality-schedule.js";
+import { deadStretches } from "../lib/audio/room-fill.js";
+import { layRoom, roomUnder, type GapSpan } from "./room-under.js";
 
 /** Mono 16-bit PCM WAV encode (the browser twin of lib/audio encodeWav16). */
 export function encodeWavBlob(samples: Float32Array, sr: number): Blob {
@@ -68,7 +70,19 @@ export async function renderSchedulePcm(schedule: PreviewSchedule, buffers: Map<
   return ch.slice(base, base + Math.max(0, m));
 }
 
-/** renderSchedulePcm encoded as a 16-bit WAV blob — the element window payload. */
-export async function renderScheduleWav(schedule: PreviewSchedule, buffers: Map<string, AudioBuffer>, sr = RENDER_SR): Promise<Blob> {
-  return encodeWavBlob(await renderSchedulePcm(schedule, buffers, sr), sr);
+/** renderSchedulePcm with the room under its pauses, as a 16-bit WAV blob — the element window payload. */
+export async function renderScheduleWav(schedule: PreviewSchedule, buffers: Map<string, AudioBuffer>, gaps: readonly GapSpan[], sr = RENDER_SR): Promise<Blob> {
+  const pcm = await renderSchedulePcm(schedule, buffers, sr);
+  layRoom(pcm, roomUnder(pcm, gaps, sr));
+  return encodeWavBlob(pcm, sr);
+}
+
+/** A window the server rendered (16-bit mono at RENDER_SR, a 44-byte header), with the room where it is dead. */
+export async function roomInWav(wav: Blob): Promise<Blob> {
+  const had = new Int16Array(await wav.arrayBuffer(), 44), gaps = deadStretches(had, RENDER_SR).map(([a, b]): GapSpan => [a / RENDER_SR, b / RENDER_SR]);
+  if (gaps.length === 0) return wav;
+  const pcm = new Float32Array(had.length);
+  for (let i = 0; i < had.length; i++) pcm[i] = had[i] / 32767;
+  layRoom(pcm, roomUnder(pcm, gaps, RENDER_SR));
+  return encodeWavBlob(pcm, RENDER_SR);
 }

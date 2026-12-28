@@ -383,7 +383,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     return had?had.then((b)=>b??localWindowBlob(c0)):localWindowBlob(c0); }
   /** The window as the server renders it: for one that has no local schedule, like a cut from one recording to
    *  another. Waits for the server to have the edits on screen, or it would render from before them. */
-  const serverWindow=(c0: number): Promise<Blob>=>awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1:endOf(c0)})).then(roomInWav);
+  const serverWindow=(c0: number): Promise<Blob>=>awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1:endOf(c0)})).then((b)=>roomInWav(b).catch(()=>b));   // no room is no reason not to play
   function localWindowBlob(c0: number): Promise<Blob | null> {
     const { rw } = deriveWindow(c0);
     const mixer = rw.eligible ? rpEnsure() : null;

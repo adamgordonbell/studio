@@ -33,7 +33,8 @@ import { twoPress } from "../../lib/fst/two-press.js";
 import { reanchor, rowNow, stepTarget } from "../../lib/fst/row-cursor.js";
 import { lintIsCurrent } from "../../lib/fst/page-sync.js";
 import { afterRowChange, historyFailed, lintFailed, lintReplies, type Asked, type Shown } from "../../lib/fst/lint-reply.js";
-import { historyRowModel, rowModel, tombstoneModel, type RowModel } from "../../lib/fst/row-model.js";
+import { historyLines } from "../../lib/fst/history-lines.js";
+import { historyRowModel, historyRunModel, rowModel, tombstoneModel, type RowModel } from "../../lib/fst/row-model.js";
 
 /**
  * Where a finding is on the timeline RIGHT NOW, resolved from its source anchor.
@@ -279,7 +280,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
           PR.view="todo"; PR.typeSel=""; } },
       { on:PR.view==="done", html:"Done"+cct(m.done), id:"doneView", tip:"what you already handled — resolved by an edit (✓, with ↩ revert) or ignored (✗, with un-ignore)", click:()=>{ if(PR.view!=="done"){ PR.sort.key="when"; PR.sort.dir=-1; }   // what you did last comes first
           PR.view="done"; PR.typeSel=""; } },
-      { on:PR.view==="history", html:"History", id:"historyChip", tip:"everything you did, in the order you did it — resolves, ignores, manual edits, reverts (newest first). "
+      { on:PR.view==="history", html:"History", id:"historyChip", tip:"everything you did, in the order you did it — resolves, ignores, manual edits, reverts (newest first). What a command did is one line: click it for its edits. "
           +"The durable record: it survives restarts and Descript-side edits, and each ↩ is recomputed against the live document.",
         click:()=>{ PR.view="history"; } },
     ]));
@@ -425,15 +426,17 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   }
   /** ↩ on a resolved row or a History entry. The view goes to the spot first, so the change is seen
    *  where it lands; nothing is armed, since the revert would move an armed range. */
-  function revert(tr: HTMLTableRowElement, i: { entryId?: string; compTime?: CompT | null }, op?: string){
+  function revert(tr: HTMLTableRowElement, i: { entryId?: string; run?: string; compTime?: CompT | null }, op?: string){
     if(SY.frozen){ showHint("editing is frozen — nothing was sent",true); return; }
     queueRow(tr);
     if(i.compTime!=null) exec("fold.showRange",{t:i.compTime,arm:false});
-    exec("edit.revert",{id:i.entryId,op,failed:renderProbs});
+    exec("edit.revert",{id:i.entryId,run:i.run,op,failed:renderProbs});
   }
 
   // ── History: the action log and the ignores, newest first ──
   // Fetched on every render (every edit changes it, and it is small). Not in PROBNAV: F8 walks problems.
+  /** the runs opened to their rows, until the page is loaded again */
+  const openRuns=new Set<string>();
   function renderHistory(){
     const comp=V.comp, stale=()=>PR.view!=="history"||V.comp!==comp;
     const say=(t: string)=>{ const tt=A("#probtitle"); if(tt) tt.textContent=t; };
@@ -445,14 +448,22 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       if(!r.ok||!d){ say(historyFailed(r.status,d?.error||"HTTP "+r.status)); return; }
       const entries=d.entries??[];
       say(entries.length+" action"+(entries.length!==1?"s":"")+" · newest first");
-      for(const e of entries){
+      const showRow=(e: HistoryRow, inRun=false)=>{
         const tr=renderRow(historyRowModel(e,{edit:EDIT,recorded:fmtWhen(e.at)}),{
-          revert:()=>revert(tr,e,e.op),
+          revert:()=>revert(tr,{entryId:e.entryId,compTime:e.compTime},e.op),
           // the list behind this view still has it ignored: ask again once it isn't
           ...(e.kind==="ignore"?{ ignore:(on: boolean)=>{ queueRow(tr); exec("edit.ignore",{i:rowOfDismissal(e),on,done:loadLint}); } }:{}),
         });
         const t=e.compTime; if(t!=null) tr.onclick=()=>exec("fold.showRange",{t});
+        if(inRun) tr.classList.add("inrun");
+        body.appendChild(tr); };
+      for(const l of historyLines(entries)){
+        if(l.kind!=="run"){ showRow(l); continue; }
+        const id=l.batch.id, open=openRuns.has(id);
+        const tr=renderRow(historyRunModel(l,{edit:EDIT,open,recorded:[fmtWhen(l.at[0]),fmtWhen(l.at[1])]}),{ revert:()=>revert(tr,{run:id},l.batch.by) },"↩ revert all");
+        tr.onclick=()=>{ if(open) openRuns.delete(id); else openRuns.add(id); renderHistory(); };
         body.appendChild(tr);
+        if(open) for(const e of l.rows) showRow(e,true);
       }
     }).catch((err: unknown)=>{ if(!stale()) say(historyFailed(null,err instanceof Error?err.message:String(err))); });
   }

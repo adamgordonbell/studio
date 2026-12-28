@@ -32,6 +32,7 @@ import { isAnswered, isPointMark, rowQuestion, type MarkSet, type PointMark, typ
 import { isResolvedEntry, listedInComp, resolvedText, reversalOf, reversedIds, REVERSED_IN_LOG, type ActionEntry } from "./resolved.js";
 import type { RevertPlan } from "./revert.js";
 import type { FindingRow, HistoryRow, LintResponse, LintRow, PanelMarkRow, QuestionSetSummary } from "./routes.js";
+import { batchesOf } from "./history-runs.js";
 import { seqMappers, type SeqMappers } from "./seq-mappers.js";
 import { planSliver } from "./sliver-plan.js";
 import { findingTier } from "./tier.js";
@@ -74,7 +75,7 @@ export interface LintRowsInput extends PanelInput {
 function revertVerdicts(log: ActionEntry[], revertPlan: PanelInput["revertPlan"]): (e: ActionEntry) => { ok: boolean; reason?: string } {
   const reversed = reversedIds(log);
   return (e) => {
-    if (e.id && reversed.has(e.id)) return { ok: false, reason: REVERSED_IN_LOG };
+    if (e.id && reversed.has(e.id)) return { ok: false, reason: REVERSED_IN_LOG, undone: true };
     const plan = revertPlan(e);
     return plan.ok ? { ok: true } : { ok: false, reason: plan.reason };
   };
@@ -394,7 +395,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     return places.find((p) => ids.has(p.tau.id))?.start ?? null;
   };
   const rows: HistoryRow[] = [];
-  const verdict = revertVerdicts(log, revertPlan);
+  const verdict = revertVerdicts(log, revertPlan), batches = batchesOf(log);
   for (const e of log) {
     // Going-forward only: entries recorded before slice 0 (no id) have no
     // applied data — every affordance on them is dead weight, so they don't
@@ -402,11 +403,11 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     // their own comp; comp-less rows (track-level ops) belong to every comp.
     if (!e.id) continue;
     if (!listedInComp(e, compName)) continue;
-    const revert = verdict(e);
+    const revert = verdict(e), run = e.runStamp && batches.get(e.runStamp.id), batch = run && { batch: run };
     if (isResolvedEntry(e)) {
       let compTime = spreadJump(e); // a spread-resolved row jumps by its live spacer
       if (compTime == null) compTime = whereNow(e)?.start ?? null;
-      rows.push({ at: e.at, op: e.op, kind: "resolve", rule: e.rule, speaker: e.speaker, message: [resolvedText(e, compTime), ...(e.mended ?? [])].join(" · also: "), compTime, entryId: e.id, revert, s0: e.s0, s1: e.s1, run: e.run });
+      rows.push({ at: e.at, op: e.op, kind: "resolve", rule: e.rule, speaker: e.speaker, message: [resolvedText(e, compTime), ...(e.mended ?? [])].join(" · also: "), compTime, entryId: e.id, revert, s0: e.s0, s1: e.s1, run: e.run, ...batch });
     } else {
       const lanes = e.applied ?? [];
       const secs = lanes.reduce((s, l) => s + playedLen(l.bands.reduce((x, b) => x + (b[1] - b[0]), 0), l.clip?.audioSegment?.speed), 0);
@@ -432,7 +433,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
       const who = lanes.find((l) => l.track)?.track;
       const done = lanes.length > 0 ? `${e.op} — ${kinds} ${secs.toFixed(2)}s${who ? ` (${who})` : ""}` : e.op;
       const desc = [done, ...(e.mended ?? [])].join(" · also: ");
-      rows.push({ at: e.at, op: e.op, kind: "manual", message: desc, compTime, entryId: e.id, revert, seconds: secs });
+      rows.push({ at: e.at, op: e.op, kind: "manual", message: desc, compTime, entryId: e.id, revert, seconds: secs, ...batch });
     }
   }
   for (const ig of ignores) {

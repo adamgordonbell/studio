@@ -110,3 +110,50 @@ it("all that one command writes is one run", async () => {
   expect(runs[0]).toBe(runs[1]);
   expect(runs[2]).not.toBe(runs[0]);
 });
+
+describe("a command's run", () => {
+  type Row = { op: string; entryId?: string; batch?: { id: string; by: string; of: number }; revert?: { ok: boolean } };
+  const history = async () => ((await (await app.get(`/history?comp=${COMP}`)).json()) as { entries: Row[] }).entries;
+  const threeMutes = async () => {
+    for (const s0 of [1, 3, 6]) await command(s0);
+    const rows = log().slice(-3);
+    return { rows, run: rows[0].runStamp?.id ?? "" };
+  };
+
+  it("is taken back as one write, which History shows as a run and takes back; ⌘Z takes back all of that undo", async () => {
+    await cut(1);
+    const { hash } = (await state()).head, { rows, run } = await threeMutes(), full = (await state()).head.hash;
+    expect((await history()).map((e) => e.batch)).toEqual([...rows.map(() => ({ id: run, by: "mute", of: 3 })), undefined]);
+
+    const undone = await post("/edit/revert", { run });
+    expect([undone.head.hash, undone.last?.ok]).toEqual([hash, true]);
+    expect(rows.map(live)).toEqual([false, false, false]);
+    const back = (await history())[0].batch;
+    expect(back).toMatchObject({ by: "↩ mute", of: 3 });
+
+    expect((await post("/undo")).head.hash, "⌘Z: the whole run is there again").toBe(full);
+    expect((await post("/redo")).head.hash, "⌘⇧Z: and gone").toBe(hash);
+    expect((await post("/undo")).head.hash).toBe(full);
+    // the next ⌘Z is of the editor's own cut, under the run
+    await post("/undo");
+    expect([live(log()[0]), ...rows.map(live)]).toEqual([false, true, true, true]);
+  });
+
+  it("the undo is taken back from History too, by its own run", async () => {
+    const { rows, run } = await threeMutes(), full = (await state()).head.hash;
+    await post("/edit/revert", { run });
+    expect((await post("/edit/revert", { run: (await history())[0].batch?.id })).head.hash).toBe(full);
+    expect(rows.map(live)).toEqual([true, true, true]);
+    expect((await history())[0].batch).toMatchObject({ by: "↪ mute", of: 3 });
+  });
+
+  it("one row of it goes by itself, and the rest with the run; a run that is gone, or never was, is refused", async () => {
+    const { rows, run } = await threeMutes();
+    await post("/edit/revert", { id: rows[1].id });
+    expect(rows.map(live)).toEqual([true, false, true]);
+    await post("/edit/revert", { run });
+    expect(rows.map(live)).toEqual([false, false, false]);
+    expect((await post("/edit/revert", { run })).last).toMatchObject({ ok: false, error: expect.stringMatching(/already undone/) as string });
+    expect((await post("/edit/revert", { run: "nobody" })).last).toMatchObject({ ok: false, error: expect.stringMatching(/no such run/) as string });
+  });
+});

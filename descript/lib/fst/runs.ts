@@ -52,7 +52,7 @@ export const runName = (id: string): string => id.slice(0, 8);
 
 /** Rows without those that say only which finding a write cleared, somewhere else, when another row of the same
  *  write says what it did: there is nothing of theirs to undo, and a run undone whole is not "partly refused". */
-function holding(rows: ActionEntry[]): ActionEntry[] {
+export function holding(rows: ActionEntry[]): ActionEntry[] {
   const holds = new Set(rows.flatMap((e) => (reversalOf(e).by === "none" ? [] : [`${e.at} ${e.op}`])));
   return rows.filter((e) => reversalOf(e).by !== "none" || !holds.has(`${e.at} ${e.op}`));
 }

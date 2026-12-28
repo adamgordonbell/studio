@@ -553,7 +553,12 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // action-log entry. Round-trip only (the guard+builder consult the server's live head;
   // no client-side twin to run optimistically). The revert is an ordinary forward edit —
   // relint re-opens the finding, and ⌘Z undoes the revert itself.
-  function doRevert(a: RevertArg){ if(!a||!a.id){ showHint("no revert handle on this row",true); return; }
+  function doRevert(a: RevertArg){
+    if(a?.run){ showHint("taking back "+(a.op||"the run")+"…");
+      void roundTrip("revert",{comp:V.comp,run:a.run},function(did){ const left=did?.notUndone??[];
+        return left.length ? "taken back, but for "+left.length+" of it: "+left[0].why : "taken back, all of it (⌘Z puts it back)"; }).then(function(r){ if(r.refused) a.failed?.(); });
+      return; }
+    if(!a||!a.id){ showHint("no revert handle on this row",true); return; }
     showHint("reverting "+(a.op||"edit")+"…");
     void roundTrip("revert",{comp:V.comp,id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").then(function(r){ if(r.refused) a.failed?.(); }); }
   function doRemovePool({pool,n,conf}: RemovePoolArg){ showHint("removing "+n+" fillers…");

@@ -120,6 +120,9 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   .whynot{color:var(--mut);font-size:10px;margin-left:6px}
   .tdtag.lowconf{margin-left:4px;border-color:#6e5a2a;background:#241d0e;color:#ffd24e}
   .tdtag.spedtag{margin-left:6px;border-color:#2a4a6e;background:#0e1824;color:#7db8ff}
+  .tdtag.bytag{margin-left:4px;border:1px solid #6b5426;background:#241d0e;color:#d9a94e;font-variant-numeric:tabular-nums}
+  .tdtag.bytag.undone{border-style:dashed;background:none}
+  #probtable tr.run{cursor:pointer} #probtable tr.inrun .c-time{padding-left:14px;border-left:2px solid #2a4a6e}
   .tdtag.rescconf{margin-left:4px;border-color:#2a4a6e;background:#0e1824;color:#7db8ff}
   #probscroll{flex:1 1 auto;overflow:auto;min-height:0}
   #probtable{width:100%;border-collapse:collapse;font-size:12px}
@@ -280,8 +283,8 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
 </div>
 <div id="footer">
   <button id="relintBtn" title="re-fetch the edited composition and re-run lint (reuses decoded audio — use after editing in Descript)">&#8635; refresh</button>
-  <button id="undoBtn" title="undo the last inline edit (trim / redact / cut) &#8212; THIS SESSION ONLY. It does not survive a restart; the durable record is the history chip, whose &#8617; reverts are recomputed against the live document." style="display:none">&#8634; undo</button>
-  <button id="redoBtn" title="redo the last undone edit &#8212; this session only (see undo)" style="display:none">&#8631; redo</button>
+  <button id="undoBtn" title="undo the last edit made in the editor (&#8984;Z). What a command did is taken back in History." style="display:none">&#8634; undo</button>
+  <button id="redoBtn" title="make again what undo took back (&#8984;&#8679;Z)" style="display:none">&#8631; redo</button>
   <span id="status"></span>
   <span class="grp" style="margin-left:auto">
     <span id="thrgrp" class="grp" style="gap:6px"><span class="lab">removed&le;</span>

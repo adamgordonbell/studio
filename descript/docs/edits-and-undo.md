@@ -70,6 +70,13 @@ are the ones `lib/fst/fix-ops.ts` marks `history: none`: `adopt-rollup` and most
 append-only and has no length limit: a later write reads it, and an old row can still be undone. A write
 whose save failed has no row. What cannot be undone from the log is still in Descript's own commit history.
 
+- **What one command did is one line** (`lib/fst/history-runs.ts`, `history-lines.ts`): the command, how many edits, and from where to
+  where they play. It opens to its rows, each with its own ↩. The line's ↩ takes back all of the run that is still
+  in effect, as one write, by the engine of `descript revert --run` (`undoRows`); it is refused when the text would not be
+  back as it was before the run, and says which rows it could not take. That undo is a line too, with its own ↩,
+  and ⌘Z takes back the whole of it, or nothing (`test/undo-run-exact.test.ts`). A run is known by its rows' run id,
+  and as a command's by `maker`, or in an older log by the text it keeps from before the run (`runStamp.pre`); a run
+  of one edit is a plain row with the command's name on it.
 - **A row shows under the composition it was made in.** What was done while working on another one is not
   this one's history.
 - **A dismissal holds in every composition.** It is a judgement on the recording, so the same spot stays

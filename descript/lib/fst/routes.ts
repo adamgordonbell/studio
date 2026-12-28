@@ -177,7 +177,7 @@ interface RowCommon {
 }
 
 /** Whether a logged row's edit can be taken back, and why not. */
-export interface RevertOffer { ok: boolean; reason?: string }
+export interface RevertOffer { ok: boolean; reason?: string; /** it is undone already */ undone?: true }
 
 type Resolution = { resolvedOp: string; resolvedAt: string; entryId: string; revert: RevertOffer };
 /** What became of a finding: it is open; an edit cleared it (the log's row, which can be reverted by its
@@ -339,6 +339,9 @@ export type HistoryRow = {
   op: string;
   message: string;
   compTime: CompT | null;
+  /** The run it is part of, where that is a command's, or an undo of several rows: one line in the list
+   *  (history-lines.ts). `of`: how many rows of it there are, in every composition. */
+  batch?: { id: string; by: string; of: number };
 } & (
   | ({ kind: "resolve"; entryId: string; revert: RevertOffer } & RecordedFinding)
   | { kind: "manual"; entryId: string; revert: RevertOffer; seconds: number }
@@ -561,12 +564,17 @@ export interface DeleteRangeTrackBody extends EditCommon {
 
 export type DeleteRangeBody = DeleteRangeCompBody | DeleteRangeTrackBody;
 
-export interface RevertBody extends EditCommon {
-  /** an action-log entry id */
-  id: string;
-  /** more of them, to undo in the same write: track silences only */
-  with?: string[];
-}
+export type RevertBody = EditCommon & (
+  | {
+      /** an action-log entry id */
+      id: string;
+      /** more of them, to undo in the same write */
+      with?: string[];
+      run?: undefined;
+    }
+  /** a run's id (`HistoryRow.batch`): every row of it that is still in effect, in one write */
+  | { run: string; id?: undefined; with?: undefined }
+);
 
 /** Which planned gaps of a composition a trim-silence takes: every un-dismissed one, or one by the
  *  identity of its row. */

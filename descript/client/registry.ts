@@ -64,8 +64,8 @@ export interface IgnoreArg { i: FindingRowLike; on: boolean; /** once the server
 /** edit.removePool — batch-apply a pool chip's visible rows as one commit. `conf`: the one
  *  confidence band on the list, or "pool" for the bands the pool takes. */
 export interface RemovePoolArg { pool: FillerPool; n: number; conf: PoolBand; }
-/** edit.revert — ↩ unresolve one action-log entry (id = the server's revert handle; op for the msg). */
-export interface RevertArg { id?: string; op?: string; /** it was refused, or never got there */ failed?: () => void; }
+/** edit.revert — ↩ unresolve one action-log entry (id = the server's revert handle; op for the msg), or all of a run. */
+export interface RevertArg { id?: string; run?: string; op?: string; /** it was refused, or never got there */ failed?: () => void; }
 /** fold.showRange — zoom+center the fold lane on a comp-time [t,tEnd] range (the old jumpToProblem).
  *  arm:false = NAVIGATE ONLY (e.g. the revert pre-jump, where an edit fires immediately after):
  *  the jump disarms instead of arming the audition range. Default (absent/true) arms, with

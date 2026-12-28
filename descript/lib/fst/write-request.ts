@@ -32,8 +32,10 @@ export type WriteRequest =
   | { kind: "silence-range"; range: TrackRedactRangeSpec }
   /** silence many words, each on its speaker's own track, as one write; every one is a row of its own in History */
   | { kind: "silence-fillers"; spans: TrackRedactSpan[] }
-  /** reverse one action-log row, by entry id; `with`: and these in the same write (track silences only) */
-  | { kind: "revert"; id: string; with?: string[] }
+  /** reverse one action-log row, by entry id; `with`: and these in the same write */
+  | { kind: "revert"; id: string; with?: string[]; run?: undefined }
+  /** … or all of a run that is still in effect */
+  | { kind: "revert"; run: string }
   /** every open sliver in one comp, each by its plan (absorb / delete / dismiss / leave) */
   | { kind: "resolve-slivers"; comp: string }
   /** one planned gap, named as its tau-silence row is, or every un-dismissed gap in the comp as one commit */

@@ -21,10 +21,10 @@ import type { LintPlane } from "./lint-plane.js";
 import { contentHash, hashDoc, type Place, type Session, type View } from "./session.js";
 import type { Watcher } from "./shadow.js";
 import { availOf } from "../../lib/fst/avail.js";
-import { didOf } from "../../lib/fst/did.js";
+import { didOf, together } from "../../lib/fst/did.js";
 import { addIgnore, readIgnores, type IgnoreEntry } from "../../lib/fst/ignores.js";
 import { addResolved, newActionId, readResolved, removeActions, reversalOf as reversedBy, staleHeadRefusal, type ActionEntry } from "../../lib/fst/resolved.js";
-import { noWayBack, notHeld } from "../../lib/fst/recorded-row.js";
+import { noWayBack, notHeld, type AppliedWrite } from "../../lib/fst/recorded-row.js";
 import type { RefusedReply } from "../../lib/fst/refusal.js";
 import { UNDONE } from "../../lib/receipt.js";
 import type { ApiErrorBody, EditAvail, EditCommon, LastWrite, Refusal } from "../../lib/fst/routes.js";
@@ -366,7 +366,7 @@ export class WritePipeline {
     let view = w.place.view;
     let op = at.op;
     let last: LastWrite;
-    let made: Pick<Made, "write" | "edits" | "rev" | "before"> = {};
+    let made: Pick<Made, "write" | "steps" | "rev" | "before"> = {};
     let did = false;
     let mended: string[] | undefined;
     if (c?.base !== undefined) {
@@ -413,11 +413,11 @@ export class WritePipeline {
       const pre = view.project;
       did = plan.did;
       if (did) {
-        const after = applyEdits(pre, plan.edits, { share: true });
+        const after = plan.steps?.at(-1)?.after ?? applyEdits(pre, plan.edits, { share: true });
         const mend = plan.mends ? null : this.mend(pre, after);
         this.apply(view, mend?.project ?? after);
         mended = mend?.mended ?? plan.stats.mended;
-        made = { before, write: { ...recorded(plan, { pre, after: view.project, comp: w.comp }), ...(w.maker ? { maker: typeof w.maker === "object" ? { command: w.maker.command } : w.maker } : {}), ...(mended ? { mended } : {}) }, edits: [...plan.edits, ...(mend?.edits ?? [])] };
+        made = { before, write: { ...recorded(plan, { pre, after: view.project, comp: w.comp }), ...(w.maker ? { maker: typeof w.maker === "object" ? { command: w.maker.command } : w.maker } : {}), ...(mended ? { mended } : {}) }, steps: [...(plan.steps ?? [{ pre, edits: plan.edits, after }]), ...(mend ? [{ pre: after, edits: mend.edits, after: mend.project }] : [])] };
       }
       // Made from the same content as in the page, if by another name, it is again the same. A page that makes
       // something else of it on the very same document is not to be believed.
@@ -508,7 +508,7 @@ export class WritePipeline {
   /** What follows the answer, before the next write's turn: its rows, then the relint. The rows come first:
    *  they are the only record of the write, and a lint can be worked out again. */
   private async after(w: WriteOrder, made: Made): Promise<void> {
-    const { op, view, write, edits = [], rev, before } = made;
+    const { op, view, write, steps = [], rev, before } = made;
     if (!rev) return;
     let relinted = false;
     try {
@@ -527,19 +527,19 @@ export class WritePipeline {
         const rows = rowsForWrite(write, before && after ? { before, after } : undefined);
         // One write can leave several rows, and one command makes several writes. They are one run: neighbours in time are not, and an undo of
         // "the last run" took back the edit before it too.
-        const run = write.reversed || rows.length === 0 ? undefined : ((typeof w.maker === "object" && w.maker.run) || newActionId());
+        const run = rows.length === 0 ? undefined : (typeof w.maker === "object" && w.maker.run) || (write.reversed && rows.length === 1 ? undefined : newActionId());
         if (run) for (const r of rows) r.runStamp = { id: run };
         this.record(view, rev, rows, write.reversed);
         made.rows = rows;
         const last = this.outcomes.get(rev.ticket)?.last;
         if (last?.ok) {
-          if (run) last.run = run;
+          if (run && !write.reversed) last.run = run;
           if (w.request.kind === "silence-fillers" && last.fillers) {
             const ids = rowsOfSpans(write.pre, w.request.spans, rows);
             last.fillers = last.fillers.map((f, i) => (f.left === undefined ? { row: ids[i] } : f));
           }
           const noUndo = write.reversed ? UNDONE : noWayBack(rows);
-          const did = didOf({ ...write, edits });
+          const did = together(steps.map(didOf)), edits = steps.flatMap((s) => s.edits);
           last.receipt = { did: { ...did, also: [...did.also, ...(write.mended ?? [])] }, left: notHeld(edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: reversedBy(rows[0]) }), ...(noUndo ? { noUndo } : {}) };
         }
       }
@@ -688,8 +688,8 @@ interface Made {
   view: View;
   outcome: Outcome;
   write?: RecordedWrite;
-  /** all it did: a row is recorded from the part that is its own (`write.edits`) */
-  edits?: Edit[];
+  /** all it did, one on another: a row is recorded from the part that is its own (`write.edits`) */
+  steps?: AppliedWrite[];
   rev?: Revision;
   /** its History rows, once they are written */
   rows?: ActionEntry[];

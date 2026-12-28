@@ -11,7 +11,7 @@
  */
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
-import { editAvailability, newestRedoable, newestUndoable, type ActionEntry } from "./resolved.js";
+import { editAvailability, newestRedoable, newestUndoable, undoneWith, type ActionEntry } from "./resolved.js";
 import { editorRevertPlanOf } from "./revert-memo.js";
 import type { EditAvail } from "./routes.js";
 
@@ -22,6 +22,7 @@ const PLAN_MAX_BYTES = 256 * 1024;
 export function availOf(project: ResolvedProject, log: ActionEntry[], seq: number): EditAvail {
   const planFor = (target: ActionEntry | undefined): Edit[] | undefined => {
     if (!target) return undefined;
+    if (undoneWith(log, target).length > 1) return undefined; // several edits, one on another: the key asks
     if (/^(?:revert:)*repair$/.test(target.op)) return undefined; // the page asks for the document after it, and with it the notice of what stops a save
     try {
       const p = editorRevertPlanOf(project, target, log);

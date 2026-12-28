@@ -21,13 +21,16 @@ import type { ResolvedProject } from "../types.js";
 import type { LabelsByRef } from "../label-lift.js";
 import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits, heardPart } from "./edits.js";
 import { dismissalsOf, ignoredIn, type IgnoreEntry } from "./ignores.js";
-import { liveActions, newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, type ActionEntry } from "./resolved.js";
+import { liveActions, newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, undoneWith, type ActionEntry } from "./resolved.js";
 import { editorRevertPlanOf } from "./revert-memo.js";
 import type { LastWrite } from "./routes.js";
 import { plannedGapOf } from "./silence-row.js";
 import { SPED_WHY } from "./sped-clips.js";
 import { editsSpedClip } from "./sped-writes.js";
-import { onlySilenced, undoRows } from "./undo-rows.js";
+import { undoRows } from "./undo-rows.js";
+import { holding, selfChecks } from "./runs.js";
+import { describeSelfCheck, rowsOfRun } from "./run-check.js";
+import type { AppliedWrite } from "./recorded-row.js";
 import { opLabel, type OpLabel, type WriteRequest } from "./write-request.js";
 
 /** What takes a while to work out and only some writes read. */
@@ -56,6 +59,8 @@ export interface WritePlan {
   /** false: nothing to do, so nothing to apply, save or record */
   did: boolean;
   edits: Edit[];
+  /** made already, one on another: `edits` are then all of theirs, and the last one's `after` is the document */
+  steps?: AppliedWrite[];
   /** what the row is made from: the edits, less the re-joins of a reversal (editor-revert.ts) */
   rowEdits: Edit[];
   stats: WriteStats;
@@ -104,11 +109,19 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan {
     case "redo": {
       const log = rowsInScope(at.log(), project.scope);
       const target = r.kind === "undo" ? newestUndoable(log) : newestRedoable(log);
+      const together = target && undoneWith(log, target);
+      if (together && together.length > 1) return severalUndone(together.map((e) => e.id ?? ""), log, project, op, r.kind);
       if (target) return reversal(r.kind, target, log, project, op);
       // Never the document before the last write in its place: that write may be a command's.
       return sweep([], {});
     }
     case "revert": {
+      if (r.run !== undefined) {
+        const log = rowsInScope(at.log(), project.scope), rows = holding(rowsOfRun(log, r.run)), live = new Set(liveActions(log).map((e) => e.id)), left = rows.filter((e) => live.has(e.id));
+        if (rows.length === 0) throw new NotPlanned("revert: no such run in the log of this sequence", op);
+        if (left.length === 0) throw new NotPlanned(`revert: ${REVERSED_IN_LOG}`, op);
+        return severalUndone(left.map((e) => e.id ?? ""), log, project, op);
+      }
       if (r.with) return severalUndone([r.id, ...r.with], rowsInScope(at.log(), project.scope), project, op);
       const all = at.log();
       const log = rowsInScope(all, project.scope);
@@ -177,17 +190,23 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan {
   }
 }
 
-/** Several silences given back as one write, each with a row of its own. One that cannot be is left, and said. */
-function severalUndone(ids: readonly string[], log: ActionEntry[], project: ResolvedProject, op: OpLabel): WritePlan {
+/** Several rows undone as one write, newest first, each with a row of its own. One that cannot be is left, and said;
+ *  for a key (`via`) it is all or nothing. Where that undoes a command's run and the text is not as it was before
+ *  it, nothing is undone (run-check.ts). */
+function severalUndone(ids: readonly string[], log: ActionEntry[], project: ResolvedProject, op: OpLabel, via?: "undo" | "redo"): WritePlan {
   const asked = new Set(ids), rows = log.filter((e) => e.id && asked.has(e.id));
-  const u = undoRows(project, rows, { live: new Set(liveActions(log).map((e) => e.id)), log, refuse: (e) => (onlySilenced(e) ? null : "it is no silence on a track: undo it by itself") });
+  const u = undoRows(project, rows, { live: new Set(liveActions(log).map((e) => e.id)), log });
+  const made = u.done.map(({ entry }) => (via ? { ...entry, via } : entry)), after = [...log, ...made];
   // the rows of one silence go together: the undo of the first took the others with it
-  const live = new Set(liveActions([...log, ...u.done.map((d) => d.entry)]).map((e) => e.id));
+  const live = new Set(liveActions(after).map((e) => e.id));
   const why = new Map(u.refused.map((x) => [x.row.id, x.why]));
   const notUndone = [...asked].filter((id) => live.has(id) || !rows.some((e) => e.id === id)).map((id) => ({ id, why: why.get(id) ?? "it is not in the log of this sequence" }));
-  if (u.done.length === 0 || !u.batch) throw new NotPlanned(`revert: ${u.refused[0]?.why ?? "no such row"}`, op);
-  const target = u.done[0].row;
-  return { op: `revert:${target.op}`, did: true, ...u.batch, stats: notUndone.length ? { notUndone } : {}, reversed: target, rows: u.done.map((d) => d.entry), dismiss: [] };
+  if (u.done.length === 0) throw new NotPlanned(`revert: ${u.refused[0]?.why ?? "no such row"}`, op);
+  if (via && notUndone.length > 0) throw new NotPlanned(`${via}: ${notUndone.length} of ${asked.size} cannot be taken back: ${notUndone[0].why}`, op);
+  const off = selfChecks(u.project, after, u.done, "").find((c) => c.check.status === "mismatch");
+  if (off) throw new NotPlanned(`revert: the text would not be back as it was before the run (it was changed since): undo its rows one by one. ${describeSelfCheck(off.check)}`, op);
+  const target = u.done[0].row, edits = u.steps.flatMap((s) => s.edits);
+  return { op: `revert:${target.op}`, did: true, edits, rowEdits: edits, steps: u.steps, stats: notUndone.length ? { notUndone } : {}, reversed: target, rows: made, ...(via ? { via } : {}), dismiss: [] };
 }
 
 /** The plan that reverses `target`. One that cannot be reversed is refused with the row it was. */

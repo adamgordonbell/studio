@@ -10,7 +10,7 @@ import { followEpisode } from "../lib/episode/follow.js";
 import { didOf, together, type Did } from "../lib/fst/did.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { notHeld, noWayBack, type AppliedWrite } from "../lib/fst/recorded-row.js";
-import { addResolved, reversalOf, type ActionEntry } from "../lib/fst/resolved.js";
+import { addResolved, newActionId, reversalOf, type ActionEntry } from "../lib/fst/resolved.js";
 import { describeSelfCheck, selfCheckRun, stampRun } from "../lib/fst/run-check.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { carrySteps, receiptOf } from "../lib/receipt.js";
@@ -254,6 +254,8 @@ function rowsOfParts(parts: HistoryPart[]): { rows: ActionEntry[]; left: string[
     getOrMake(runs, p.run ?? "", () => ({ pre: p.pre, rows: [] })).rows.push(...rows);
   }
   for (const { pre, rows } of runs.values()) {
+    const back = rows.filter((r) => r.reverts), id = newActionId();
+    if (back.length > 1) for (const r of back) r.runStamp = { id }; // one line in History, as the run it undoes
     try {
       stampRun(rows.filter((r) => !r.reverts), pre);
     } catch (e) {

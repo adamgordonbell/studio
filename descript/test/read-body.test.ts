@@ -43,6 +43,8 @@ describe("reading a write's body", () => {
 
   it("an undo of several names them all; a list of silences with one that is none is refused whole", () => {
     expect(read("/edit/revert", { id: "a", with: ["b", "c"] })).toEqual({ kind: "revert", id: "a", with: ["b", "c"] });
+    expect(read("/edit/revert", { run: "r" })).toEqual({ kind: "revert", run: "r" });
+    for (const body of [{ run: "" }, { run: 1 }, { run: "r", id: "a" }]) expect(read("/edit/revert", body)).toMatchObject({ error: expect.stringContaining("run") as string });
     for (const spans of [[], "x", [{ track: ADAM, s0: 1, s1: 2 }, { track: ADAM, s0: 3, s1: NaN }], [{ s0: 1, s1: 2 }]]) expect(read("/edit/silence-fillers", { spans }), JSON.stringify(spans)).toEqual({ error: expect.any(String) as string });
   });
 

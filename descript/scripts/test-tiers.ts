@@ -33,7 +33,7 @@ export const EXACT_TESTS = [
   // lib/fst/page-sync.ts, cli/fst/command-ledger.ts or cli/fst/write-pipeline.ts
   "test/outbox-exact.test.ts",
   "test/undo-past-later-exact.test.ts",
-  "test/undo-beside-command-exact.test.ts",
+  "test/undo-beside-command-exact.test.ts", "test/undo-run-exact.test.ts",
   // every case on the slice of ui-edit, a few on the whole episode (EPISODES, test/ui-edit-slice.ts)
   "test/silence-off-grid-undo.test.ts",
   "test/silence-preview.test.ts",

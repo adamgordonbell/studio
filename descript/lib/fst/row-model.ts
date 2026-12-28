@@ -8,6 +8,7 @@
  * Every state is a glyph first and a colour second: the owner is red-green colourblind.
  */
 import type { LintRow, HistoryRow } from "./routes.js";
+import type { RunLine } from "./history-lines.js";
 import type { RowAction, RowOffer } from "./row-offer.js";
 import { reasons } from "./cut-rows.js";
 import { SPED_WHY } from "./sped-clips.js";
@@ -118,12 +119,42 @@ export function historyRowModel(e: HistoryRow, p: { edit: boolean; recorded: str
     title: e.compTime != null ? undefined : "no timeline position — this span no longer plays in the comp (cut or silenced), so there's nowhere to jump",
     data, sev: DID[e.kind],
     time: { text: clock(e.compTime), title: e.at ? `recorded ${p.recorded} · ${e.at}` : undefined },
-    tags: [{ cls: "", text: e.op }], message: e.message, notes: [],
+    tags: [{ cls: "", text: e.op }, ...(e.batch && e.batch.of < 2 ? [madeByTag(e.batch.by)] : [])], message: e.message, notes: [],
     revert: p.edit && e.entryId && e.revert ? revertModel(e.revert, "undo just this action (a new forward edit — itself undoable with ⌘Z)") : null,
     buttons: [],
     dismiss: e.kind === "ignore" && e.rule && e.s0 != null && e.s1 != null ? { label: "Unignore", on: false, title: "bring this finding back into the problems list" } : null,
   };
 }
+
+const PASSED_OVER = "⌘Z passes over it, since it was not done in the editor. ↩ takes it back.";
+const madeByTag = (by: string): Tag => ({ cls: "bytag", text: `› ${by}`, title: `done by \`descript ${by}\` from the command line. ${PASSED_OVER}` });
+
+/** What one command did, or an undo of several edits, as one line; its rows show under it when it is open. `recorded`:
+ *  the clock times of its first and last rows, in words. */
+export function historyRunModel(l: RunLine, p: { edit: boolean; open: boolean; recorded: [first: string, last: string] }): RowModel {
+  const { by, of } = l.batch, n = l.rows.length, back = /^[↩↪] /.test(by), [from, to] = l.plays ?? [], [first, last] = p.recorded;
+  const kinds = new Map<string, number>();
+  for (const e of l.rows) kinds.set(shortOp(e.op, by), (kinds.get(shortOp(e.op, by)) ?? 0) + 1);
+  return {
+    cls: `run${p.open ? " open" : ""}`, title: p.open ? "click to close" : `click for its ${n} edits, each with its own ↩`,
+    data: { kind: "run", run: l.batch.id, open: String(p.open) },
+    sev: { glyph: p.open ? "▾" : "▸", color: "#8fc7ff", title: back ? "an undo of several edits" : "one run of a command" },
+    time: { text: from === undefined ? "–" : clock(from) === clock(to) ? clock(from) : `${clock(from)}–${clock(to)}`, title: `where its edits play, first to last\nrecorded ${first === last ? first : `${first} to ${last}`}` },
+    tags: [{ cls: "bytag", text: `${back ? "" : "› "}${by} ×${of}`, title: back ? "several edits taken back, or made again, as one" : `done by \`descript ${by}\` from the command line. ${PASSED_OVER}` }],
+    message: [...kinds].map(([op, k]) => (k > 1 ? `${op} ×${k}` : op)).join(" · "),
+    notes: [
+      ...(l.undone > 0 ? [{ cls: "bytag undone", text: `↩ ${l.undone}/${n}`, title: `${l.undone} of these ${n} are undone` }] : []),
+      ...(of > n ? [{ cls: "bytag", text: `+${of - n}`, title: `${of - n} more, not on this composition: ↩ takes them back too` }] : []),
+    ],
+    revert: p.edit && l.undone < n ? revertModel(l.revert, `take back all of it that is still in effect, as one edit (its own line here, and undone by ⌘Z)`) : null, // all undone: the badge says so
+    buttons: [], dismiss: null,
+  };
+}
+/** An edit's name without the command's before it. */
+const shortOp = (op: string, by: string): string => {
+  const own = op.replace(/^(?:revert:)+/, ""), name = by.replace(/^[↩↪] /, "");
+  return own.startsWith(`${name} `) ? own.slice(name.length + 1) : own;
+};
 
 /** The finding just handled, held greyed in its place until you move on, so the list does not close up
  *  under the cursor. `undo` offers the last edit back: the one that resolved it. */

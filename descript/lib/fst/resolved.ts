@@ -110,8 +110,9 @@ interface ActionCommon {
   via?: "undo" | "redo";
   /** The run this row belongs to: every row one command applied for one fix type, or one write of
    *  the editor's, shares the id. A command's first row also carries the document's text fingerprint
-   *  from before the run, which the undo self-check compares against (run-check.ts). Absent on rows
-   *  recorded before it, on the editor's from before 2026-12-23, and on an undo's. */
+   *  from before the run, which the undo self-check compares against (run-check.ts). An undo of several rows is a
+   *  run of its own; an undo of one has none. Absent on rows recorded before it, and on the editor's from before
+   *  2026-12-23. */
   runStamp?: RunStamp;
   /** Who made it, since 2026-12-28. ⌘Z and ⌘⇧Z take the editor's rows and no other. A row from before it does not
    *  say, and nothing else in it does: a command that went through the editor's server left the same row as a
@@ -545,6 +546,13 @@ export function newestRedoable(entries: ActionEntry[]): ActionEntry | undefined 
     if (live[i].via === "undo" && byEditor(live[i]) && invertible(live[i])) return live[i];
   }
   return undefined;
+}
+
+/** The rows that are one undo with `target`, itself among them: an undo of several edits is one thing done, so a key
+ *  takes back all of it. Any other row is by itself. */
+export function undoneWith(entries: ActionEntry[], target: ActionEntry): ActionEntry[] {
+  const id = target.reverts && target.runStamp?.id;
+  return id ? liveActions(entries).filter((e) => e.reverts && e.runStamp?.id === id) : [target];
 }
 
 /** The rows of the sequence twin `scope` names (lib/sequence-twins.ts): one recorded in another twin is

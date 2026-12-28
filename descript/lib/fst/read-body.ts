@@ -307,6 +307,10 @@ const readDeleteRange = (b: Raw<DeleteRangeBody>): WriteRequest | Refusal => {
 };
 
 const readRevert = (b: Raw<RevertBody>): WriteRequest | Refusal => {
+  if (b.run !== undefined) {
+    const run = nonEmpty(b.run);
+    return run && b.id === undefined && b.with === undefined ? { kind: "revert", run } : { error: "revert needs {run} (a run's id), and nothing beside it, or {id}" };
+  }
   const id = str(b.id) ?? "", more = b.with === undefined ? undefined : idList(b.with);
   if (!id || (b.with !== undefined && !more)) return { error: "revert needs {id} (an action-log entry id), and `with` to be more of them when given" };
   return { kind: "revert", id, ...(more ? { with: more } : {}) };

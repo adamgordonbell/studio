@@ -40,7 +40,7 @@ import { atRest, planFor, shown, whyNotNow, type Effect, type Held, type Touched
 import { hashDocAsync } from "../lib/hash-doc.js";
 import { makeHere, NEEDS_SERVER, tapeOf, type LocalEdit, type MadeHere } from "../lib/fst/made-here.js";
 import { Outbox, type Kept, type PostFailed } from "../lib/fst/outbox.js";
-import { keep, keepNote, tabName, takeUp, type Note } from "./kept-edits.js";
+import { keep, keepNote, leftBehind, tabName, takeUp, type Note } from "./kept-edits.js";
 import { createWaiting } from "./waiting.js";
 import { whenIdle, writeCachedDoc } from "./doc-cache.js";
 import type { WriteName } from "../lib/fst/write-request.js";
@@ -353,6 +353,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     goThere:function(k){ if(k.says.at!==undefined) goTo(k.says.comp,asComp(k.says.at)); },
     drop:function(id){ box.drop(id); } });
   if(box) takeUp().then(function(had){ notes.push(...had.notes); box.load(had.edits); },function(err: unknown){ box.unstored=true; box.load([]); showHint("edits cannot be kept in this browser: "+errText(err),true); });
+  else if(EDIT) leftBehind().then(function(n){ if(n>0) showHint(n+(n===1?" edit made":" edits made")+" with no connection still in this browser: started with --offline-edits, the editor sends them",true); },function(){});
   const waits: Waits | null=box&&{ connected:(h)=>{ box.connected(h); sendNotes(); if(PR.lintError) loadLint(); }, cut:()=>{ box.cut(); }, poke:()=>{ box.poke(); }, saved:(x)=>{ box.saved(x); }, notSaved:(why)=>{ box.notSaved(why); }, stored:()=>box.stored(), down:()=>!box.state.up };
 
   // A write the server works out. It is answered at once with a ticket, and /edit-state tells what became of

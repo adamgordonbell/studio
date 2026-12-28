@@ -73,6 +73,9 @@ const rename = (): string => {
 };
 export const tabName = (): string => (tab ??= sessionStorage.getItem(TAB_KEY)) ?? rename();
 
+/** How many edits wait here, whoever's: said by a page whose server does not want them. */
+export const leftBehind = (): Promise<number> => all<KeptEdit>("edits").then((x) => x.length);
+
 /** What was kept, of this tab and of tabs that are gone; those are this tab's from now on. */
 export async function takeUp(): Promise<{ edits: KeptEdit[]; notes: Note[] }> {
   const page = Math.random().toString(36), others = new Set<string>();

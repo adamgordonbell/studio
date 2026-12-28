@@ -107,6 +107,8 @@ edits wait in the browser until the page opens. It opens on the copy of the docu
 with the waiting edits on it. It has no findings, and only sound that is still loaded. A project with sequence
 twins does not open so: only the server says which twin plays.
 
+A server started without the switch leaves waiting edits where they are, and the page says that they are there.
+
 A tab sends its own edits. One that is closed leaves them to the next tab that opens, which first asks the
 others whether they are still there.
 

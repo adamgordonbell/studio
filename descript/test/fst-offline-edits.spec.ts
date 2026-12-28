@@ -76,13 +76,14 @@ test("the tab is closed with an edit waiting: the next one opened sends it", asy
   await removeRow(page).click();
   await expect(badge(page)).toHaveText("◌ offline · 1");
   await page.waitForTimeout(500); // it is on the disk a moment after it is on the screen
-  await page.close();
-  expect((await onServer(request)).seq).toBe(0);
+  await page.close(); // the browser ends the outage a moment before the page: now and then it still sends the edit itself
   await context.setOffline(false);
   const next = await context.newPage();
   await next.goto("/");
   await expect.poll(async () => (await onServer(request)).seq, { timeout: SETTLE }).toBe(1);
   await expect(badge(next)).toBeHidden({ timeout: SETTLE });
+  await next.waitForTimeout(1_000);
+  expect(await onServer(request), "once, whoever sent it").toEqual({ undo: 1, seq: 1 });
 });
 
 test("a row ignored with no connection is ignored when it is back; a spread is refused at once, and why", async ({ page, request, context }) => {

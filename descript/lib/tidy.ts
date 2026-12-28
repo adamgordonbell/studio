@@ -10,6 +10,7 @@
  */
 import { buildWordTimingMap, planSilence, type SilenceItem, type SilencePlanOptions } from "./audio/silence-plan.js";
 import type { EnergyMap } from "./audio/audio-energy.js";
+import { delta, knownRow } from "./fst/delta.js";
 import { fillerMuteSpan } from "./fst/row-span.js";
 import type { TrackRedactSpan } from "./fst/edits.js";
 import { trackByName } from "./id-types.js";
@@ -58,6 +59,15 @@ export function planTrims(muted: ResolvedProject, comp: string, mix: EnergyMap, 
 /** A time in the trimmed composition, as it was before the trims. */
 export const beforeTrims = (at: number, items: readonly SilenceItem[]): number =>
   [...items].sort((a, b) => a.region.start - b.region.start).reduce((t, it) => (it.region.start < t ? t + it.saved : t), at);
+
+export const openRow = (r: IdRow): boolean => !r.ignored && !r.resolved;
+/** The open rows that were not there before, and those that have come up to the fix tier: but for what a mute is expected to
+ *  leave, a pause or another filler beside it. */
+export function madeOrWorse(before: readonly IdRow[], after: readonly IdRow[]): IdRow[] {
+  const { made, still } = delta(before, after, knownRow);
+  return [...made, ...still.flatMap(({ was, now }) => (was.tier !== "fix" && now.tier === "fix" ? [now] : []))]
+    .filter((r) => openRow(r) && r.tier !== "info" && r.rule !== "tau-filler" && r.rule !== "tau-silence");
+}
 
 /** Each speaker's fillers, beside what is usual for them, and how many fewer that would be. */
 export function rateLines(now: ReadonlyMap<string, Rate>, usual: (speaker: string) => Usual | undefined): string[] {

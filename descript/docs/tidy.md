@@ -18,7 +18,7 @@ hour of tape, once).
 | 1 | mutes um and uh | the sound: a trusted label, and quiet before the word |
 | 2 | mutes like and right | the sound says which may be, whoever reads the page says which do no work |
 | 3 | shortens to 1 s the pauses over 1.3 s that steps 1 and 2 made | the levels |
-| after | lists new Problems rows, and slivers with what would be done to each | an ear |
+| after | lists Problems rows that are new or have come up to the fix tier, and slivers with what would be done to each | an ear |
 
 - **Each step is its own save and its own run in History**, with its `descript revert` line printed. A step whose undo would not
   give everything back is not saved, and the pass stops there.

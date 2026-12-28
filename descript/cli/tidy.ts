@@ -15,7 +15,7 @@
  *   2. the likes and rights named in --mute, muted. The judge is whoever reads the page: a person, or the model that runs
  *      this command. Nothing here calls one. docs/filler-rubric.md is what to go by, and is printed at the top of the page.
  *   3. a pause over 1.3 s that has one of those mutes in it, shortened to 1 s. No other pause is touched.
- * Then the composition is linted again, and every Problems row that was not there before is listed; a trim that would
+ * Then the composition is linted again, and every Problems row that was not there before, or has come up to the fix tier, is listed; a trim that would
  * make one is left out. Slivers are listed with what `edit resolve-slivers` would do, and not touched: the undo of that is
  * not proven exact (lib/fst/fix-ops.ts).
  *
@@ -37,7 +37,6 @@ import { followEpisode } from "../lib/episode/follow.js";
 import { readBaseline, usualFor } from "../lib/filler-baseline.js";
 import { castOf, ratesOf, spokenOf } from "../lib/filler-density.js";
 import { mutesOf } from "../lib/filler-mutes.js";
-import { delta, knownRow } from "../lib/fst/delta.js";
 import { stampFindings } from "../lib/fst/finding-stamp.js";
 import { ignoredIn, readIgnores, type IgnoreEntry } from "../lib/fst/ignores.js";
 import { lintRows } from "../lib/fst/panel-rows.js";
@@ -59,7 +58,7 @@ import { computeAdoptRollupEdits } from "../lib/sequence-breaks.js";
 import { Refused } from "../lib/refused.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { beforeTrims, judgePage, planMutes, planTrims, rateLines, TOO_LONG, type Stretch } from "../lib/tidy.js";
+import { beforeTrims, judgePage, madeOrWorse, openRow, planMutes, planTrims, rateLines, TOO_LONG, type Stretch } from "../lib/tidy.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { formatTimeTenths } from "../lib/utils.js";
 import { EXIT, runMain, type Exit } from "./exit.js";
@@ -94,7 +93,6 @@ const tilesOf = (project: ResolvedProject, tracks: readonly TrackEnergy[], proje
 
 const saidOn = (project: ResolvedProject) => (speaker: string) => project.tracks.flatMap((t, k) => (trackMeta(project, t, k)?.name === speaker ? t.formattedWords : []));
 const isSliver = (r: IdRow): boolean => r.rule === "tau-suspect-sliver" && !r.pause;
-const openRow = (r: IdRow): boolean => !r.ignored && !r.resolved;
 
 /** One step as it will be made: what it changes, and what to say of it. */
 interface Planned { op: OpLabel; edits: Edit[]; left: (string | undefined)[] }
@@ -193,7 +191,7 @@ export async function main(): Promise<void> {
       const all = plan.items.length;
       if (plan.edits.length) {
         // a trim that makes a new Problems row beside it is one for an ear
-        const after = await lookAt(applyEdits(now.project, plan.edits, { share: true }), comp, hear), worse = madeRows(now, after).map((r) => beforeTrims(r.compTime ?? -1, plan.items));
+        const after = await lookAt(applyEdits(now.project, plan.edits, { share: true }), comp, hear), worse = madeOrWorse(now.rows, after.rows).map((r) => beforeTrims(r.compTime ?? -1, plan.items));
         if (worse.length) plan = planTrims(now.project, comp, now.mix, muted, (it) => dismissed(it) || worse.some((t) => t > it.region.start - 0.5 && t < it.region.end + 0.5));
       }
       const said = plan.items.map((it) => `  ${formatTimeTenths(it.region.start)}  ${it.region.duration.toFixed(1)} s → ${it.keep.toFixed(1)} s`);
@@ -242,8 +240,8 @@ export async function main(): Promise<void> {
 
   console.log(`\n${apply ? "As it is now" : "As it would be"}`);
   for (const l of standing(now)) console.log(`  ${l}`);
-  const made = madeRows(began, now);
-  console.log(`  new Problems rows: ${made.length}${made.length ? "" : ", so no join got worse"}`);
+  const made = madeOrWorse(began.rows, now.rows);
+  console.log(`  Problems rows new, or worse than they were: ${made.length}${made.length ? "" : ", so no join got worse"}`);
   for (const r of made) console.log(`    ${r.id}  ${formatTimeTenths(r.compTime ?? 0)}  ${saidOf(r)}${r.rule === "tau-tight-seam" || r.rule === "tau-run-on" ? `; add space there: edit-comp {"op":"pause","at":"${formatTimeTenths(r.compTime ?? 0)}","seconds":0.35}` : ""}`);
   const slivers = now.rows.filter((r) => openRow(r) && isSliver(r));
   for (const r of slivers) console.log(`  sliver ${r.id}  ${formatTimeTenths(r.compTime ?? 0)}: ${r.sliverAction ?? "listen"}${r.sliverWhy ? ` (${r.sliverWhy})` : ""}`);
@@ -257,9 +255,6 @@ export async function main(): Promise<void> {
   process.exit(code);
 }
 
-/** The rows that were not there before, but for what a mute is expected to leave: a pause, another filler beside it. */
-const madeRows = (before: Look, after: Look): IdRow[] =>
-  delta(before.rows, after.rows, knownRow).made.filter((r) => openRow(r) && r.tier !== "info" && r.rule !== "tau-filler" && r.rule !== "tau-silence");
 const counted = (list: readonly string[]): string => {
   const n = new Map<string, number>();
   for (const x of list) n.set(x, (n.get(x) ?? 0) + 1);

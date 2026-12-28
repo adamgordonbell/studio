@@ -13,7 +13,7 @@ import type { ToMute } from "../lib/filler-mutes.js";
 import type { IdRow } from "../lib/problem-loop.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { beforeTrims, judgePage, planMutes, planTrims, rateLines, TOO_LONG } from "../lib/tidy.js";
+import { beforeTrims, judgePage, madeOrWorse, planMutes, planTrims, rateLines, TOO_LONG } from "../lib/tidy.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { compOf, FIXTURES, LENGTH, SAID } from "./edit-table-fixtures.js";
 
@@ -73,6 +73,17 @@ describe("the pauses they leave", () => {
     const trimmed = made(muted.after, "trim-silence", planTrims(muted.after, COMP, mix, at).edits);
     expect(trimmed.rows).not.toHaveLength(0);
     expect(notWhollyUndone(trimmed.after, trimmed.rows)).toBeUndefined();
+  });
+});
+
+describe("the rows it answers for", () => {
+  const talk = (id: string, at: number, more: Partial<IdRow> = {}): IdRow => ({ ...row(id, "", at, at + 0.3), rule: "tau-crosstalk", tier: "check", ...more }) as IdRow;
+  const ids = (before: IdRow[], after: IdRow[]) => madeOrWorse(before, after).map((r) => r.id);
+  it("one that was not there, and one that has come up to the fix tier; not one that is as it was, or answered", () => {
+    const was = [talk("a", 1), talk("b", 3)];
+    expect(ids(was, [talk("a", 1), talk("b", 3, { tier: "fix" }), talk("c", 6)])).toEqual(["c", "b"]);
+    expect(ids(was, [talk("a", 1), talk("b", 3, { tier: "fix", ignored: true })])).toEqual([]);
+    expect(ids([talk("b", 3, { tier: "fix" })], [talk("b", 3, { tier: "fix" })])).toEqual([]);
   });
 });
 

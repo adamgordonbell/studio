@@ -85,7 +85,7 @@ describe("compositionRow", () => {
   });
   it("lists every clip of no source with its words, whether or not the row holds", () => {
     const apart = [{ why: "no source" as const, tau: "t", text: "patched words", lines: [3] }, { why: "recording" as const, tau: "u", text: "stray", lines: [] }, { why: "struck" as const, tau: "v", text: "cut", lines: [] }];
-    const said = ['  clip plays no sequence data.toml names: "patched words" (line 3 of the draft says it)', '  clip plays a recording directly, not through its sequence: "stray" (not in the draft)'];
+    const said = ['  clip plays no sequence data.toml names: "patched words" (line 3 of the draft says it)', '  clip plays a recording directly, not through its sequence: "stray" (no line of the draft says it there, by its speaker and whole: `apply` refuses until one does or the clip is taken out)'];
     expect(compositionRow({ ...facts, pull: { ...pulled, apart } }).lines).toEqual(said);
     expect(compositionRow({ ...facts, pull: { ...pulled, apart, changes } }).lines.slice(-2)).toEqual(said);
   });

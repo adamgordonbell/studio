@@ -6,7 +6,8 @@
  */
 
 import { isActiveAudioTau } from "../coordinate-clock.js";
-import type { ResolvedProject, Tau } from "../types.js";
+import { speakerLabelFor } from "../script.js";
+import type { AudioSegment, ResolvedProject, Tau } from "../types.js";
 import { wordKeys } from "../word-key.js";
 import { wordsIn, type Tape } from "./tape.js";
 
@@ -26,6 +27,8 @@ export interface Apart {
   text: string;
   /** the voice it is set to, lower case, when it has one */
   voice?: string;
+  /** who says its words, as a draft line's reader names them (lib/episode/sources.ts): known of a source's recording */
+  says?: string;
 }
 
 /** Is it heard? The rest is in the composition as text only. */
@@ -39,6 +42,18 @@ export const isApart = (p: Played): p is Apart => "why" in p;
 export function playsOf(project: ResolvedProject, taus: readonly Tau[], tape: Tape): Played[] {
   const tracks = new Set<string>(tape.sources.flatMap((s) => s.seq?.tracks.map((t) => t.mediaRef.id) ?? []));
   const out: Played[] = [];
+  /** Who talks in a stretch of a source's recording: the one voice of its sequence, else the voice its track's words have there. */
+  const sayer = ({ mediaRefId, offset, duration }: AudioSegment): string | undefined => {
+    const source = tape.sources.find((s) => s.seq?.tracks.some((t) => t.mediaRef.id === mediaRefId));
+    if (!source) return undefined;
+    const all = new Set(tape.toks.slice(source.from, source.to).map((t) => t.spk));
+    if (all.size === 1) return [...all][0];
+    const words = source.seq?.tracks.find((t) => t.mediaRef.id === mediaRefId)?.formattedWords ?? [];
+    const mid = words.filter((w) => { const m = (w.startTime + w.endTime) / 2; return m >= offset && m < offset + duration; });
+    const names = new Set(mid.map((w) => project.voiceMap.byId.get(w.speaker?.speakerId ?? "")));
+    const [name] = names;
+    return names.size === 1 && name ? speakerLabelFor(name).toLowerCase() : undefined;
+  };
   for (const tau of taus) {
     const text = (tau.text?.string ?? "").replace(/\s+/g, " ").trim();
     const source = isActiveAudioTau(tau) ? tape.sources.find((s) => s.seq?.mediaRef.id === tau.audioSegment.mediaRefId) : undefined;
@@ -50,7 +65,8 @@ export function playsOf(project: ResolvedProject, taus: readonly Tau[], tape: Ta
     if (!wordKeys(text).length) continue;
     const why: ApartWhy = isActiveAudioTau(tau) ? (tracks.has(tau.audioSegment.mediaRefId) ? "recording" : "no source") : tau.isBlocked ? "struck" : "text";
     const voice = project.voiceMap.byId.get(tau.defaultSpeaker?.speakerId ?? "")?.toLowerCase();
-    out.push({ why, tau: tau.id, text, ...(voice ? { voice } : {}) });
+    const says = why === "recording" && tau.audioSegment ? sayer(tau.audioSegment) : undefined;
+    out.push({ why, tau: tau.id, text, ...(voice ? { voice } : {}), ...(says !== undefined ? { says } : {}) });
   }
   return out;
 }

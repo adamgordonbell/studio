@@ -20,7 +20,7 @@ import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { dumpComposition } from "../lib/dump.js";
 import { chainLinks, syncSource } from "../lib/episode/chain-check.js";
 import { editClips, type WalkedEpisode } from "../lib/episode/walk-edits.js";
-import { pullComposition, type Pull } from "../lib/episode/comp-plays.js";
+import { notPlayed, pullComposition, type Pull } from "../lib/episode/comp-plays.js";
 import { sinceRecord, type Since } from "../lib/episode/step-record.js";
 import { HESITATIONS } from "../lib/filler-detect.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -154,9 +154,12 @@ export async function tryApply(ep: Episode, recorded?: string): Promise<Applied 
   const project = resolveProject(structuredClone(ep.doc));
   const plan = await planDraft(project, ep.sources, COMP, ep.draft, recorded);
   if (plan.asPush.unplaced.length) return { refused: plan.asPush.unplaced.map((u) => `${u.words.join(" ")}: ${u.why}`) };
+  if (plan.unsaid.length) return { refused: plan.unsaid.map((u) => `no line says the clip: ${u.text}`) };
   const result = applyPush(project, plan.map, plan.plan);
   const said = pushVerdict(plan.plan, result, twinCopies(plan.map, result.pulled), false);
   if (said.refusals.length) return { refused: [...said.refusals, ...said.lines.filter((l) => l.includes("✗")), ...plan.plan.refusals.map((r) => `${r.words.join(" ")}: ${r.why}`)] };
+  const wrong = plan.pull ? notPlayed(await pullComposition(structuredClone(result.project.doc), ep.sources, COMP, ep.draft)) : [];
+  if (wrong.length) return { refused: wrong.map((c) => `the draft is not played at line ${c.line}: ${c.before} / ${c.after.join(" / ")}`) };
   return { after: { ...ep, doc: result.project.doc }, plan, result };
 }
 

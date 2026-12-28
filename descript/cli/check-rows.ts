@@ -201,7 +201,7 @@ export function pullNotes(p: Pick<Pull, "asText" | "bareIsText" | "unpinned" | "
   const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.asText.includes(l)));
   return [
     ...p.headings.map((h) => `  ${describeHeading(h)}`),
-    ...apart.slice(0, SHOW).map((a) => `  clip ${WHY[a.why]}: "${clip(a.text, 100)}" ${a.lines.length ? `(line ${a.lines.join(", ")} of the draft says it)` : a.why === "text" ? "(no line of the draft waits for it)" : "(not in the draft)"}`),
+    ...apart.slice(0, SHOW).map((a) => `  clip ${WHY[a.why]}: "${clip(a.text, 100)}" ${a.lines.length ? `(line ${a.lines.join(", ")} of the draft says it)` : a.why === "text" ? "(no line of the draft waits for it)" : a.why === "recording" ? "(no line of the draft says it there, by its speaker and whole: `apply` refuses until one does or the clip is taken out)" : "(not in the draft)"}`),
     ...(apart.length > SHOW ? [`  … and ${apart.length - SHOW} more such clips. If they play a sequence of the episode, name it in data.toml ([[descript.sequence]])`] : []),
     ...(p.asText.length ? [`  line ${p.asText.join(", ")}: text in the composition, so not heard. ${say("apply", at.episode, { flags: comp(at) })} puts its recording in. If a build found no place for it, reword it to words its transcript says in a row, or take it out`] : []),
     ...(p.bareIsText ? ["  bare paragraphs of the draft are text only (no sequence in data.toml is unlabelled): one added, cut or moved is not noticed here, and not applied"] : []),

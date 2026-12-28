@@ -60,11 +60,12 @@ import { inputPath, outputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
+import { clipName } from "../lib/clip-name.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
 import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
 import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
 import { takeTimes } from "../lib/build/repeats.js";
-import { inStep, pullComposition, sourceTexts, type Pull } from "../lib/episode/comp-plays.js";
+import { inStep, notPlayed, pullComposition, sourceTexts, type ApartClip, type Pull } from "../lib/episode/comp-plays.js";
 import { episodeComposition, openEpisode, sourcesOfProject } from "./open-episode.js";
 import type { GuessedLine } from "../lib/episode/takes.js";
 import { readRecord, sinceRecord, writeRecord } from "../lib/episode/step-record.js";
@@ -128,6 +129,13 @@ export const unplacedLines = (unplaced: DraftPlan["asPush"]["unplaced"]): string
   `\n${unplaced.length} line(s) found nowhere on the tape:`,
   ...unplaced.map((u) => `   ${saidOn(u)}\n      ${u.why}`),
   `Nothing written. Fix the words.`,
+];
+
+/** The refusal of a draft that does not say, at its place, what a clip of no sequence is heard saying. */
+export const unsaidLines = (unsaid: readonly ApartClip[], at: { draft: string; comp: string; projectId: string }): string[] => [
+  `\n${unsaid.length} clip(s) of "${at.comp}" play a recording directly, and no line of ${at.draft} says one at its place, by its speaker, whole:`,
+  ...unsaid.map((a) => `   ${clipName(a.tau)}: "${a.text.slice(0, 110)}"`),
+  `Nothing written: \`apply\` neither takes such a clip out nor moves or trims it. To cut one, put [{"op":"remove","clip":["${clipName(unsaid[0].tau)}"]}] in a file and run ${adviceFrom("apply")("edit-comp", at.projectId, { more: ["<edits.json>"], flags: { comp: at.comp } })}, then apply again. To keep it, give the draft its line where it is heard.`,
 ];
 
 async function pull(rest: string[]): Promise<void> {
@@ -207,8 +215,8 @@ interface PushRun {
   seamsBase?: string;
   /** what the commit says made it (lib/commit-note.ts) */
   op: string;
-  /** what to say of the would-be result, once it is known */
-  ofResult?: (res: PushResult) => Promise<string[]>;
+  /** what to say of the would-be result, once it is known, and why it is not to be saved */
+  ofResult?: (res: PushResult) => Promise<{ lines: string[]; refusals: string[] }>;
   /** printed after a save in place of the stale-map reminder */
   afterSave?: () => void;
 }
@@ -267,12 +275,13 @@ async function planVerifySave({ jwt, projectId, store, project, map, plan, apply
   const verdict = pushVerdict(plan, res, twinCopies(map, res.pulled), allowRefused);
   for (const line of verdict.lines) console.log(line);
   if (!verdict.unchanged) for (const line of (await newRoughJoins(project, res.project, map.comp, projectId)).lines) console.log(`   ${line}`);
-  if (ofResult) for (const line of await ofResult(res)) console.log(line);
+  const asked = ofResult ? await ofResult(res) : { lines: [], refusals: [] };
+  for (const line of asked.lines) console.log(line);
 
   const saved = await finishLiveEdit({
     store, projectId, project: res.project, apply,
     note: { ops: [op] },
-    refusals: verdict.refusals,
+    refusals: [...verdict.refusals, ...asked.refusals],
     // trims, cuts and restored spans have rows; a clip moved to another place has none, and then nor has the push
     history: res.steps.map(({ pre, edits }) => ({ op, comp: map.comp, pre, edits })),
     wholeOnly: true,
@@ -342,6 +351,11 @@ export async function applyDraft(rest: string[]): Promise<void> {
   }
   const { map, asPush, plan } = planned;
   if (planned.pull) for (const n of pullNotes(planned.pull, at)) console.log(n);
+  if (planned.unsaid.length) {
+    store.discard(projectId);
+    for (const line of unsaidLines(planned.unsaid, { draft: rel(pair.draft), comp: pair.name, projectId })) console.error(line);
+    process.exit(EXIT.refused);
+  }
   if (planned.inStep) {
     store.discard(projectId);
     writeRecord(ptr, pair.name, draft);
@@ -393,10 +407,13 @@ export async function applyDraft(rest: string[]): Promise<void> {
     jwt, projectId, store, project, map, plan, apply, allowRefused: false, seams: options.seams, op: "apply",
     // the relation check and pull ask, asked of the result: the words are the round trip's to answer, the takes are not
     ofResult: async (res) => {
-      if (!planned.pull || !sources) return [];
+      if (!planned.pull || !sources) return { lines: [], refusals: [] };
       left = await pullComposition(structuredClone(res.project.doc), sources, pair.name, draft);
-      if (inStep(left)) return [`   in step:      ✓ check will pass and a pull would change nothing`];
-      return [`   in step:      ✗ not yet. Run ${pullIt} after this: it would write`, ...left.headings.map((h) => `                 ${describeHeading(h)}`), ...left.changes.flatMap((c) => c.after.map((a) => `                 line ${c.line}: ${a.slice(0, 60)}${a.length > 60 ? ` […] ${a.slice(-24)}` : ""}`))];
+      // The round trip asks whether the plan was carried out; this asks the draft itself, so a plan that misread it is caught.
+      const wrong = notPlayed(left);
+      const refusals = wrong.length ? [`the result would not play the draft at line ${wrong.map((c) => c.line).join(", ")} (see "in step" above)`] : [];
+      if (inStep(left)) return { lines: [`   in step:      ✓ check will pass and a pull would change nothing`], refusals };
+      return { refusals, lines: [`   in step:      ✗ not yet. Run ${pullIt} after this: it would write`, ...left.headings.map((h) => `                 ${describeHeading(h)}`), ...left.changes.flatMap((c) => c.after.map((a) => `                 line ${c.line}: ${a.slice(0, 60)}${a.length > 60 ? ` […] ${a.slice(-24)}` : ""}`))] };
     },
     afterSave: () => console.log(left && !inStep(left) ? `\nRun ${pullIt} now: a line above plays a take its words alone do not name, and the pull writes the {@t}.` : `\nThe composition now plays the draft. ${say("check", at.episode)} confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
   });

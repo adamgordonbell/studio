@@ -65,7 +65,7 @@ const TABLE = {
   "add-narration": { first: "project", saves: "saves-unless-dry-run", exits: [0, 1, 2, 3, 4], next: ["pull", "check", "revert"] },
   beds: { first: "project", saves: "needs-apply", exits: [0, 1, 2, 4], next: ["check", "revert"] },
   "full-pipeline": { first: "draft", saves: "saves-unless-dry-run", exits: [0, 1, 2, 4], next: ["build"] },
-  apply: { first: "episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["check", "pull", "apply", "pins", "build", "sync", "revert", "dump"] },
+  apply: { first: "episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["check", "pull", "apply", "pins", "build", "sync", "revert", "dump", "edit-comp"] },
   revert: { first: "project-or-episode", project: "required", editorWith: "open", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["revert", "sync", "pull", "check"] },
   tidy: { first: "project-or-episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["tidy", "check", "revert", "label", "edit"] },
   "fix-run": { first: "project-or-episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["fix-run", "lint", "revert", "sync", "pull", "check"] },

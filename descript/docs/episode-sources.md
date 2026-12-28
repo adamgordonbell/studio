@@ -58,7 +58,7 @@ A draft and a composition are in step when all four hold:
 
 Said, but no part of the relation:
 
-- **Clips of no sequence of the episode**: an AI voice's patch, a stray recording, a clip that plays a raw file and not its sequence. `check`, `pull` and `apply` list each with its words. None is written into a draft, and `apply` never moves or removes one. A draft line that such a clip is heard saying stays, and is not asked for on a transcript.
+- **Clips of no sequence of the episode**: an AI voice's patch, a stray recording, a clip that plays a raw file and not its sequence. `check`, `pull` and `apply` list each with its words. None is written into a draft, and `apply` never takes one out. A draft line that such a clip is heard saying stays, and is not asked for on a transcript. Which line that is: one that says the whole of the clip's words, by its speaker where the clip plays a source's own recording, with the words around it that are heard around the clip (`lib/episode/apart-lines.ts`). Where that names no line, or two, the clip has none. `apply` then refuses and names the clip, when it plays a source's own recording or when the draft said it the last time the two were in step: cut the clip with `edit-comp`, or give the draft its line.
 - **The level of a heading.** A marker has none, so `#` against `###` is no difference. A pull writes a new heading as `##` and leaves the level of one that stays.
 
 ## What a build adds

@@ -43,7 +43,8 @@
 import { heaviestChain } from "../heaviest-chain.js";
 import { diffWords } from "../text/word-diff.js";
 import { pieceKey } from "../episode/takes.js";
-import { tokenKey } from "../word-key.js";
+import { tokenKey, wordKeys } from "../word-key.js";
+import type { LinePart } from "../episode/apart-lines.js";
 import { parseEdited } from "./push.js";
 import { draftModel } from "../build/draft-model.js";
 import { pushTo } from "../maps.js";
@@ -75,8 +76,8 @@ export interface DraftAsPush {
 export interface Beside {
   /** the pull's words they play, by index: written back where they are, never taken out */
   words: ReadonlySet<number>;
-  /** the draft lines (1-based) they are heard saying: not looked for on the tape */
-  lines: ReadonlySet<number>;
+  /** the draft's words they are heard saying: not looked for on the tape. The rest of such a line is */
+  said: readonly LinePart[];
   /** the draft lines (1-based) that are text in the composition */
   asText: ReadonlySet<number>;
 }
@@ -240,7 +241,7 @@ function mapWords(dk: string[], ck: string[], line: readonly unknown[], lineStar
 
 /** `pulled` is the composition's own markdown (pullComp(...).markdown). `recorded`: the draft the two were
  *  last in step with, when it is known (lib/episode/step-record.ts). */
-export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<string>, meant?: MeantPlaces, apart: Beside = { words: new Set(), lines: new Set(), asText: new Set() }, recorded?: string): DraftAsPush {
+export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<string>, meant?: MeantPlaces, apart: Beside = { words: new Set(), said: [], asText: new Set() }, recorded?: string): DraftAsPush {
   // the pull: its words in order, each knowing its line
   const comp: (Tok & { line: number; first: boolean })[] = [];
   const name = new Map<string, string>();
@@ -251,7 +252,12 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
   });
 
   const unknown = new Set<string>();
-  const dw = draftWords(draft, name, unknown, meant?.unlabelled).filter((w) => !apart.lines.has(w.line ?? 0));
+  const inLine = new Map<number, number>(); // line → how many of its words are read
+  const dw = draftWords(draft, name, unknown, meant?.unlabelled).filter(({ line = 0, t }) => {
+    const at = inLine.get(line) ?? 0;
+    inLine.set(line, at + wordKeys(t).length);
+    return !apart.said.some((p) => p.line === line && at >= p.from && at < p.to);
+  });
   const key = (w: Tok) => `${w.sp.toLowerCase()}|${w.n}`;
   /** `but`: draft words that are none of the composition's. */
   const mapped = (but?: ReadonlySet<number>) =>

@@ -11,7 +11,7 @@ import { advice, PROJECT } from "../command-line.js";
 import { resolveProject } from "../doc-helpers.js";
 import { HESITATIONS } from "../filler-detect.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
-import { headingSides, inStep, pullComposition, saidApart, type Pull } from "../episode/comp-plays.js";
+import { headingSides, inStep, pullComposition, unsaidClips, type ApartClip, type Pull } from "../episode/comp-plays.js";
 import { tapePlayed } from "../episode/plays.js";
 import { pickSequence } from "../episode/sequence-markdown.js";
 import { draftReader, type Sources } from "../episode/sources.js";
@@ -35,6 +35,8 @@ export interface DraftPlan {
   saidAgain: RepeatPin[];
   /** lines that go in at the nearest of several places, with no line around them that says which */
   guessed: GuessedLine[];
+  /** heard clips the plan can neither take out nor match to a line: nothing is to be applied while there are any */
+  unsaid: ApartClip[];
   /** what a pull says of the two; undefined when the transcripts are not the sequences' text */
   pull?: Pull;
 }
@@ -74,11 +76,15 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
     };
   }
 
+  const had = texts && pull && recorded !== undefined && pull.apart.some((a) => a.why === "no source" && !a.lines.length)
+    ? await pullComposition(structuredClone(project.doc), texts, comp, recorded) : undefined;
+  const unsaid = pull ? unsaidClips(pull, had) : [];
+
   // clips of none of the sources: their words stay
   const mine = new Set<string>(seqs.map((s) => s.mediaRef.id));
   const refOf = new Map(findTaus(project, comp).map((t) => [t.id, t.audioSegment?.mediaRefId]));
   const notMine = new Set(map.words.flatMap((w, i) => (mine.has(refOf.get(w.tau) ?? "") ? [] : [i])));
-  const asPush = draftAsPush(draft, pulled.markdown, HESITATIONS, meant, { words: notMine, lines: new Set(pull ? saidApart(pull) : []), asText: new Set(pull?.asText) }, recorded);
+  const asPush = draftAsPush(draft, pulled.markdown, HESITATIONS, meant, { words: notMine, said: (pull?.apart ?? []).flatMap((a) => a.parts ?? []), asText: new Set(pull?.asText) }, recorded);
 
   // the text clips of lines that now play their recording
   const placed = new Set(asPush.added.map((a) => a.line));
@@ -88,14 +94,14 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   // by the draft, not by the pull's words: a heading may stand before a line that is text in the composition, or a patch
   if (texts && pull) plan.headings = (after) => headingSides(after, texts, comp, draft);
   const saidAgain = texts && asPush.placed.length ? (await unpinnedRepeats(readTape(resolveProject(structuredClone(project.doc)), texts), draft)).filter((r) => asPush.placed.includes(r.line)) : [];
-  return { inStep: done, map, asPush, plan, saidAgain, guessed: guesses.filter((g) => asPush.placed.includes(g.line)), ...(pull ? { pull } : {}) };
+  return { inStep: done, map, asPush, plan, unsaid, saidAgain, guessed: guesses.filter((g) => asPush.placed.includes(g.line)), ...(pull ? { pull } : {}) };
 }
 
 /** Would an apply of the draft leave the composition as it is? Then what still differs is a pull's to write: a
  *  `{@t}` that was taken out, or one that names no take. */
 export async function applyDoesNothing(doc: DescriptDocument, sources: Sources<string>, comp: string, draft: string): Promise<boolean> {
-  const project = resolveProject(structuredClone(doc)), { asPush, map, plan } = await planDraft(project, sources, comp, draft);
-  if (asPush.unplaced.length || plan.refusals.length) return false;
+  const project = resolveProject(structuredClone(doc)), { asPush, map, plan, unsaid } = await planDraft(project, sources, comp, draft);
+  if (unsaid.length || asPush.unplaced.length || plan.refusals.length) return false;
   const { touched, moves, headings } = applyPush(project, map, plan);
   return touched.size === 0 && moves === 0 && headings.length === 0;
 }

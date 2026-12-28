@@ -46,6 +46,9 @@ file): a `descript pull` takes them into the draft first. Afterwards the composi
 frozen (`lib/episode/stage.ts`), which it already was if anything but a build and its passes
 had touched it. The other direction is `descript pull`.
 
+The round trip compares the result with the markdown the plan was made from. `apply` also asks the draft itself
+(`notPlayed` in `lib/episode/comp-plays.ts`): a result whose words are not the draft's, fillers apart, is not saved.
+
 The dry run of `apply` and `comp-push` also lists the new joins that would land on a sound, loud at the
 edge or the other speaker's (`lib/lint/rough-joins.ts`): `tau-cut-sound` run on the composition as it is and as
 it would be. It is a warning and stops nothing. It goes by the audio already on this machine, and says when

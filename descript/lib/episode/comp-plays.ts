@@ -15,7 +15,7 @@ import { HESITATIONS } from "../filler-detect.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import { draftModel, type DraftModelLine } from "../build/draft-model.js";
 import { readTextClip } from "../build/line-outcome.js";
-import { patchDraft, type PullResult } from "./comp-to-draft.js";
+import { patchDraft, type PullChange, type PullResult } from "./comp-to-draft.js";
 import { cutFromSources, loadEpisodePointers, type EpisodePointers } from "./pointers.js";
 import { isApart, isHeard, playsOf, type Apart, type Played } from "./plays.js";
 import { draftReader, labelledLines, mapTranscripts, type Sources } from "./sources.js";
@@ -23,12 +23,14 @@ import { parse } from "./sync-text.js";
 import type { HeadingDiff, HeadingSides } from "../comp-roundtrip/headings.js";
 import { findComp } from "../comp-edits.js";
 import { followHeadings, placeHeadings, speakerOfLine, type SaidWord } from "./headings.js";
-import { getOrMake } from "../maps.js";
+import { getOrMake, mustGet } from "../maps.js";
+import { clipWords, partsSaid, type LinePart } from "./apart-lines.js";
 import { append, readTape, type Tape } from "./tape.js";
 import { closeJoins, pinTakes, type Pinned } from "./takes.js";
 
-/** A clip that is no source's, and the draft lines that say it (1-based; none: the draft lacks it). */
-export interface ApartClip extends Apart { lines: number[] }
+/** A clip that is no source's, and the draft lines that say it (1-based; none: no line does, or nothing tells
+ *  which). `parts`: of a heard one, the words of each line that are its own. */
+export interface ApartClip extends Apart { lines: number[]; parts?: LinePart[] }
 
 export interface Pull extends PullResult {
   /** lines that got a `{@t}`: the composition plays another place on the tape than the line meant */
@@ -60,8 +62,8 @@ export const inStep = (p: StepFacts): boolean => outOfStep(p) === 0;
 /** How many places keep a draft and its composition out of step. */
 export const outOfStep = (p: StepFacts): number => p.changes.length + p.asText.length + p.unpinned.length + p.headings.length;
 
-/** The draft lines a clip apart from the tape says: a run of the clip's words is the whole line, or
- *  the clip's words are a run inside one. */
+/** The draft lines a text clip says: a run of the clip's words is the whole line, or the clip's words
+ *  are a run inside one. (What a heard clip says is lib/episode/apart-lines.ts's.) */
 function linesSaying(lines: { line: DraftModelLine; norms: string[] }[], words: string[], used: Set<DraftModelLine>): DraftModelLine[] {
   const text = ` ${words.join(" ")} `;
   const inLine = lines.find((l) => !used.has(l.line) && ` ${l.norms.join(" ")} `.includes(text));
@@ -93,7 +95,9 @@ function stream(tape: Tape, plays: readonly Played[], draft: string, sources: So
     return count(said, run.replaceAll(" ", "  ").slice(1, -1)) < lines.filter((l) => read(l.line) === spk && plain(l.norms) === run).length;
   };
   const used = new Set<DraftModelLine>();
-  for (const p of plays) {
+  const own = partsSaid(plays, (t) => tape.toks[t], lines.map(({ line, norms }) => ({ line: line.first, who: read(line), norms })));
+  const lineAt = new Map(lines.map(({ line }) => [line.first, line]));
+  for (const [i, p] of plays.entries()) {
     if (!isApart(p)) {
       for (const t of p.toks) {
         played.push(t);
@@ -104,10 +108,11 @@ function stream(tape: Tape, plays: readonly Played[], draft: string, sources: So
     }
     // a line the build left as text names its speaker; brackets no line of the draft is labelled with are words
     const clip = p.why === "text" ? readTextClip(p.text) : { text: p.text };
-    const own = lines.filter((l) => labelledLines(l.line) === clip.speaker?.toLowerCase());
-    const file = parse(own.length ? clip.text : p.text, { who: () => "", voice: { key: "", label: "" } });
-    const said = p.why === "struck" ? [] : linesSaying((own.length ? own : lines).filter((l) => p.why !== "text" || waits(l)), file.toks.map((t) => t.norm), used);
-    apart.push({ ...p, lines: said.map((l) => l.first) });
+    const theirs = lines.filter((l) => labelledLines(l.line) === clip.speaker?.toLowerCase());
+    const file = parse(theirs.length ? clip.text : p.text, { who: () => "", voice: { key: "", label: "" } });
+    const parts = isHeard(p) ? own.get(i) ?? [] : undefined;
+    const said = parts ? parts.map((x) => mustGet(lineAt, x.line, "line")) : p.why === "text" ? linesSaying((theirs.length ? theirs : lines).filter(waits), file.toks.map((t) => t.norm), used) : [];
+    apart.push({ ...p, lines: said.map((l) => l.first), ...(parts ? { parts } : {}) });
     if (!said.length) continue;
     // a clip inside a longer line leaves the line open for the clips that say the rest of it
     if (said.length > 1 || said[0].pieces.flatMap((x) => x.words).length <= file.toks.length) for (const l of said) used.add(l);
@@ -159,6 +164,22 @@ export async function pullComposition(doc: DescriptDocument, sources: Sources<st
     if (c) c.after = c.after.map((l) => l.replace(mark, () => after));
   }
   return { ...words, ...rest, changes };
+}
+
+/** The clips heard that no line of the draft says, and that an apply of it cannot pass over: `apply` neither
+ *  takes such a clip out nor moves it, so the composition would not play the draft. One that plays a source's
+ *  own recording is always one. One of a recording of no source is, when the draft said it before: `had`, a
+ *  pull into the draft the two were last in step with. */
+export const unsaidClips = (p: Pick<Pull, "apart">, had?: Pick<Pull, "apart">): ApartClip[] => {
+  const said = new Set(had?.apart.flatMap((a) => (isHeard(a) && a.lines.length ? [a.tau] : [])));
+  return p.apart.filter((a) => isHeard(a) && !a.lines.length && clipWords(a).length > 0 && (a.why === "recording" || said.has(a.tau)));
+};
+
+/** The draft's lines whose words are not the ones played, fillers apart: `p` is a pull into it. A `{@t}`, a
+ *  ` ... ` and a line break say nothing of the words. */
+export function notPlayed(p: Pick<Pull, "changes">): PullChange[] {
+  const words = (text: string) => draftModel(text).lines.flatMap((l) => l.pieces.flatMap((x) => x.words.map((w) => w.norm))).filter((n) => !HESITATIONS.has(n)).join(" ");
+  return p.changes.filter((c) => words(c.before) !== words(c.after.join("\n\n")));
 }
 
 /** The draft lines (1-based) a clip that is no source's is heard saying. Their words are on no tape,

@@ -200,6 +200,19 @@ describe("comp-roundtrip", () => {
     expect(from("gg hh", "ww", "aa bb")).toEqual(["too short to place without neighbours"]);
   });
 
+  it.each<[string, string, number[][]]>([
+    ["after them", "aa bb cc dd ee ff {@0}", [[0, 6], [7, 8]]],
+    ["between them", "aa bb cc dd ee ... hh {@0}", [[0, 5], [7, 8]]],
+  ])("a line that names its take, and whose first words play from there: the words put back %s go in", (_, md, spans) => {
+    const project = buildProject(makeComp("Cut", [{ id: "tau-1", text: "aa bb\n", offset: 0, duration: 2 }, { id: "tau-2", text: "hh\n", offset: 7, duration: 1 }]));
+    const { map } = pullComp(project, "Cut");
+    const lines = [md, ...(md.includes("hh") ? [] : ["hh"])].map((l) => `> Unknown: ${l}\n`).join("\n");
+    const plan = planPush(project, map, lines), res = applyPush(project, map, plan);
+    expect(plan.refusals).toEqual([]);
+    expect(audioTaus(findComp(res.project, "Cut")).map((t) => [t.audioSegment!.offset, t.audioSegment!.offset + t.audioSegment!.duration])).toEqual(spans);
+    expect(res.verify).toMatchObject({ streamEqual: true, preservedOk: true, doubled: [] });
+  });
+
   it("refuses a word that is not on tape and keeps the word it replaced", () => {
     const { plan, res, repull } = push((md) => md.replace("cc dd", "zz dd"));
     expect(plan.refusals).toEqual([expect.objectContaining({ words: ["zz"] })]);

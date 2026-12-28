@@ -411,6 +411,8 @@ function playedBy(tau: Tau): string {
 
 /** Where words of an edited line are in a recording: the src index of each, or the span right against a kept clip. */
 interface Hit extends Copy { src: RefWords; pos: number[]; inGap: boolean; adjacent?: { s: RefT; e: RefT } }
+/** Does a kept word play the one a copy starts with? */
+const playsAt = (w: PullMap["words"][number], { start }: Pick<Copy, "start">): boolean => Math.abs(w.s - start) < 1e-3;
 const placeKey = (line: number, k: number): string => `${line}|${k}`;
 /** s — how far past the kept word on one side of it a line's own words are looked for, when it has none on the other. */
 const GAP_REACH = 30;
@@ -438,9 +440,15 @@ function placesOf(
       const src = tape.wordsOf(ref);
       return findSeq(project, src, norms, sp, lo, hi).map((pos) => ({ ref, src, pos, inGap, start: src[pos[0]].startTime, end: src[pos[pos.length - 1]].endTime }));
     };
+    let take: Hit | undefined;
     if (at !== undefined && toks.length) {
       const norms = toks.map((t) => t.n), copies = tape.recordingsOf(sp).flatMap((ref) => said(ref, norms));
-      if (copies.length) return add(placeKey(ei, 0), toks.length, copies, { pin: at });
+      if (copies.length) {
+        // its first word plays from there already: that much of the line stays, and the rest of it comes from the same take
+        const named = copies.reduce((a, b) => (Math.abs(b.start - at) < Math.abs(a.start - at) ? b : a)), [g0] = assign[ei];
+        if (g0 === null || !playsAt(W[g0], named)) return add(placeKey(ei, 0), toks.length, copies, { pin: at });
+        take = named;
+      }
     }
     for (let k = 0, k2: number; k < toks.length; k = k2) {
       const g = assign[ei][k];
@@ -457,6 +465,11 @@ function placesOf(
       const adjacent = tape.adjacent(norms, sp, gp, gn, !!toks[k].cut, k2 < toks.length && !!toks[k2].cut);
       if (adjacent) {
         add(placeKey(ei, k), norms.length, [{ ref: adjacent.ref, start: adjacent.s, end: adjacent.e, src: [], pos: [], inGap: false, adjacent }]);
+        continue;
+      }
+      if (take) {
+        const { ref, src } = take, pos = take.pos.slice(k, k2);
+        add(placeKey(ei, k), norms.length, [{ ref, src, pos, inGap: gp !== null && gn !== null, start: src[pos[0]].startTime, end: src[pos[pos.length - 1]].endTime }]);
         continue;
       }
       let copies: Hit[] = [];
@@ -553,7 +566,7 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
     if (el.at !== undefined && el.toks.length) {
       const { ref, src, pos } = chosen.get(placeKey(ei, 0)) ?? { ref: compRef, src: [], pos: undefined };
       const g0 = assign[ei][0];
-      if (pos && !(g0 !== null && Math.abs(W[g0].s - src[pos[0]].startTime) < 1e-3)) {
+      if (pos && !(g0 !== null && playsAt(W[g0], { start: src[pos[0]].startTime }))) {
         for (const g of assign[ei]) if (g !== null) used[g] = 0;
         bringIn(ref, src, pos, el.toks, el.sp, false, { before: false, after: false });
         return;

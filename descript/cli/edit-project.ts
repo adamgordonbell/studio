@@ -12,6 +12,8 @@
  *
  * Options:
  *   --dry-run                 Show what would change without applying
+ *   --apply                   Save. Only for adopt-rollup, and a run with it among its operations: it has no undo,
+ *                             so without this flag it is a dry run
  *   --no-sync                 After a live edit, do not run `descript sync` on the episode that names this project
  *   --composition <name>      Target composition. The ops that work in one composition (silence, remove-fillers,
  *                             resolve-slivers, merge-contiguous, redact-bleeds, apply-strikes)
@@ -58,7 +60,8 @@
  *                               `reset-sequence-words,reset-sequence-breaks`: the stored text becomes
  *                               our roll-up byte for byte, one History row each
  *   adopt-rollup                Rebuild the whole sequence text under our current roll-up rule and
- *                               record its version in the commit (--sequence <name>; an undo barrier;
+ *                               record its version in the commit (--sequence <name>; an undo barrier, so a
+ *                               dry run without --apply;
  *                               docs/app-rollup.md "Versions")
  *
  * Transcript cleaning (fillers, retakes, paragraphs) happens outside the program:
@@ -76,7 +79,7 @@
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { commandFlags, filledIn, GATE_FLAGS, orFlagExit } from "./flags.js";
-import { plannedOp, planEditRun, type OperationName, type OpOptions, type OptionTexts, type PlannedOp } from "./edit-plan.js";
+import { howItSaves, plannedOp, planEditRun, type OperationName, type OpOptions, type OptionTexts, type PlannedOp } from "./edit-plan.js";
 import { formatOpStats, spreadBatchStats, type OpStats, type SpreadCrosstalkStats } from "./edit-report.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
@@ -432,7 +435,7 @@ export const OPERATIONS: OperationMap = {
     hasChanges: (stats) => stats.changed > 0,
   },
   "adopt-rollup": {
-    description: "Rebuild the whole sequence text (words, times, separators) under our current roll-up rule; the commit records the rule's version (an undo barrier)",
+    description: "Rebuild the whole sequence text (words, times, separators) under our current roll-up rule; the commit records the rule's version (an undo barrier: a DRY RUN without --apply)",
     run: async (project, options) => {
       const { edits, stats } = computeAdoptRollupEdits(project, options);
       const updated = applyEdits(project, edits, { share: true });
@@ -526,10 +529,9 @@ export function loadEditDefaults(): Record<string, OptionTexts | undefined> {
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags("edit", {
     values: ["name", "composition", "speed", "sequence", "pool", "only", "max-spread", "range"], reads: ["draft", "from"],
-    booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],
+    booleans: ["dry-run", "apply", "force", "no-sync", ...GATE_FLAGS],
     aliases: { "silent-speed": "speed" }, // the flag's old name
   });
-  const dryRun = "dry-run" in options;
   const force = "force" in options;
   if (positional.length === 0) {
     console.error("Usage: descript edit <operation> [project] [composition] [options]");
@@ -553,6 +555,7 @@ export async function main(): Promise<void> {
   }
   const { ops: sortedOps, input, notes, options: namedOptions, needsReturnGate } = run.plan;
   for (const note of notes) console.log(note);
+  const { dryRun, toSave } = howItSaves(sortedOps, options);
 
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
@@ -655,7 +658,7 @@ export async function main(): Promise<void> {
   // adopt-rollup's word in the note is the rule's version, which is what lib/episode/rollup-version.ts reads
   const noteOps = sortedOps.map((o) => (o === "adopt-rollup" ? rollupNoteOp(ROLLUP_VERSION) : o));
   const saved = await finishLiveEdit({
-    store, projectId, project, apply: !dryRun, step: 4, forcePastGate: force, toSave: "run without --dry-run to save",
+    store, projectId, project, apply: !dryRun, step: 4, forcePastGate: force, toSave,
     note: { ops: noteOps },
     history,
     ...(episodeToml ? { follow: { dataToml: episodeToml, inStep: inStepBefore } } : {}),

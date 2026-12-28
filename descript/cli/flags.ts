@@ -14,7 +14,7 @@
  *
  * `options` is typed by the declaration, so reading `options.x` of a flag not declared does not compile.
  */
-import { CONTRACTS, savesHow, type CommandName, type ContractOf, type NamesProject } from "../lib/command-table.js";
+import { CONTRACTS, savesHow, waitsForApply, type CommandName, type ContractOf, type NamesProject } from "../lib/command-table.js";
 import { fillIn, namingProject, typedLine } from "../lib/command-line.js";
 import { parseProjectId } from "../lib/project-id.js";
 import { inputPath, inputPaths, outputPath } from "./typed-path.js";
@@ -188,7 +188,7 @@ type SavingFlags = { "saves-unless-dry-run": "dry-run"; "needs-apply": "apply"; 
 /** `unknown` when a command that works on the project the editor has loaded takes the flag that names it. */
 type NamesIt<N extends CommandName, S extends FlagSpec> = ContractOf<N> extends { readonly project: NamesProject } ? ("project" extends NamesIn<S["values"]> ? unknown : { "its row in lib/command-table.ts wants": "project" }) : unknown;
 type Declared<S extends FlagSpec> = NamesIn<S["booleans"]>;
-type Wanted<N extends CommandName> = SavingFlags[ContractOf<N>["saves"]] | (4 extends ContractOf<N>["exits"][number] ? (typeof GATE_FLAGS)[0] : never);
+type Wanted<N extends CommandName> = SavingFlags[ContractOf<N>["saves"]] | (ContractOf<N> extends { readonly applyFor: readonly string[] } ? "apply" : never) | (4 extends ContractOf<N>["exits"][number] ? (typeof GATE_FLAGS)[0] : never);
 /** `unknown` when a declaration has the saving flag its row says, no other one, the return gate's flags where
  *  the gate can end it, and the flag that names the project where its row says it does; else a type nothing is, which names the flags that are wrong. */
 export type Agrees<N extends CommandName, S extends FlagSpec> = NamesIt<N, S> & Saving<N, S>;
@@ -200,7 +200,9 @@ type Saving<N extends CommandName, S extends FlagSpec> =
 /** `--apply` or `--dry-run` typed at a command that has the other way of saving, or none: which way it
  *  has, and the line to type. Where leaving the flag out would save what was only to be looked at, no line. */
 function wrongSaving(name: CommandName, argv: readonly string[], spec: FlagSpec): FlagError | undefined {
-  const typed = (["apply", "dry-run"] as const).find((f) => argv.includes(`--${f}`) && !spec.booleans?.includes(f));
+  // a command that takes --apply for some of its operations takes it for those only
+  const has = (f: "apply" | "dry-run") => !!spec.booleans?.includes(f) && (f === "dry-run" || !CONTRACTS[name].applyFor || argv.some((w) => waitsForApply(name, w)));
+  const typed = (["apply", "dry-run"] as const).find((f) => argv.includes(`--${f}`) && !has(f));
   if (!typed) return undefined;
   const row = CONTRACTS[name], says = `${name} ${savesHow(row)}.`;
   const wouldSave = row.saves === "saves-at-once" && (!row.onlyWith || row.onlyWith.some((f) => argv.includes(`--${f}`)));

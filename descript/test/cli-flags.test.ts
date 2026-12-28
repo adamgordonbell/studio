@@ -154,6 +154,11 @@ describe("the other way of saving", () => {
     expect(said(() => commandFlags("pull", { values: ["composition"], booleans: ["dry-run"] }, ["122", "--apply", "--composition", "draft 2"])))
       .toBe('pull saves unless --dry-run. Leave out --apply: descript pull 122 --composition "draft 2"');
   });
+  it("--apply on an operation that saves without it, of a command that takes it for another", () => {
+    const edit = (...argv: string[]) => said(() => commandFlags("edit", { booleans: ["dry-run", "apply", ...GATE_FLAGS] }, argv));
+    expect(edit("silence", "p1", "--apply")).toMatch(/^edit saves unless --dry-run, but for adopt-rollup, .* Leave out --apply: descript edit silence p1$/);
+    expect(commandFlags("edit", { booleans: ["dry-run", "apply", ...GATE_FLAGS] }, ["adopt-rollup", "p1", "--apply"]).options).toEqual({ apply: "true" });
+  });
   it("--dry-run on a command that is one; and with --apply too, the line does not save", () => {
     const says = "apply is already a dry run: nothing is saved until --apply. Leave out --dry-run: descript apply 122";
     expect(said(() => commandFlags("apply", { booleans: ["apply", ...GATE_FLAGS] }, ["122", "--dry-run"]))).toBe(says);

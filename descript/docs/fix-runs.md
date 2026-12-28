@@ -138,7 +138,7 @@ The return gate (`lib/episode/return-gate.ts`) runs before anything applies chan
 |---|---|---|
 | equal | anything | goes on, silently |
 | differs | an app or server commit touched the tracks or sequence since our last commit | reset to ours automatically, words then breaks, one History row each (exact undo), one line saying so, then goes on |
-| differs | none, and the text is under an older roll-up rule | a notice naming `descript edit adopt-rollup`; not done automatically, because it is an undo barrier |
+| differs | none, and the text is under an older roll-up rule | a notice naming `descript edit adopt-rollup --apply`; not done automatically, because it is an undo barrier |
 | differs | none since ours, but one before it since the text was last ours | stops: the app's text may have been carried along by our later commits, or a tool changed it; check, then `descript edit reset-sequence-words,reset-sequence-breaks` |
 | differs | none at all | ALARM: a regression or bug in our tools; stops and lists the first few places that differ |
 | differs | unreadable, partial, or a commit with no author on the tracks | stops; it does not guess |

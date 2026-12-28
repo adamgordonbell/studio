@@ -1,9 +1,11 @@
 /** What a `descript edit` command line asks for (cli/edit-plan.ts), and what each op reports (cli/edit-report.ts). */
 import { describe, expect, it } from "vitest";
-import { plannedOp, planEditRun, PIPELINE_ORDER, type EditFlags, type OperationName, type PlannedOp } from "../cli/edit-plan.js";
+import { howItSaves, plannedOp, planEditRun, PIPELINE_ORDER, type EditFlags, type OperationName, type PlannedOp } from "../cli/edit-plan.js";
 import { formatOpStats, spreadBatchStats, type OpStats } from "../cli/edit-report.js";
 import { OPERATIONS } from "../cli/edit-project.js";
 import { FlagError } from "../cli/flags.js";
+import { commandLine } from "../lib/command-line.js";
+import { waitsForApply } from "../lib/command-table.js";
 import { asSeq } from "../lib/clock-types.js";
 
 const plan = (words: string, flags: EditFlags = {}) => {
@@ -49,6 +51,16 @@ describe("planEditRun", () => {
   });
   it.each<EditFlags>([{ speed: "fast" }, { "max-spread": "0" }, { range: "5" }, { pool: "all" }])("refuses %j", (flags) => {
     expect(() => planEditRun(["silence", "p"], flags)).toThrow(FlagError);
+  });
+});
+
+describe("an op with no undo saves nothing without --apply", () => {
+  it.each([["adopt-rollup", true], ["silence,adopt-rollup", true], ["silence", false], ["reset-sequence-words", false]])("%s: %s", (ops, waits) => {
+    expect(waitsForApply("edit", ops)).toBe(waits);
+    expect(commandLine("edit", ops, { more: ["p"] })).toBe(`descript edit ${ops} p${waits ? " --apply" : ""}`);
+    expect(commandLine("edit", ops, { more: ["p"], preview: true })).toBe(`descript edit ${ops} p${waits ? "" : " --dry-run"}`);
+    const dry = (flags: object) => howItSaves(plan(`${ops} p`).ops, flags).dryRun;
+    expect([dry({}), dry({ apply: "true" }), dry({ apply: "true", "dry-run": "true" })]).toEqual([waits, false, true]);
   });
 });
 

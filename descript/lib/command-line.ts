@@ -7,7 +7,7 @@
  *   owns    how a word is quoted, and what a line may not leave out
  *   not     which command to advise (the caller's), nor what a command takes (lib/command-table.ts)
  */
-import { CONTRACTS, type CommandName, type ContractOf, type FirstArg, type NextOf } from "./command-table.js";
+import { CONTRACTS, waitsForApply, type CommandName, type ContractOf, type FirstArg, type NextOf } from "./command-table.js";
 
 /** One word as a shell reads it back whole. */
 const inQuotes = (s: string): string => (/["$`\\!]/.test(s) ? `'${s.replaceAll("'", `'\\''`)}'` : `"${s}"`);
@@ -40,7 +40,8 @@ export interface Rest {
 
 /** The line that runs `name` on `first`. */
 export function commandLine<N extends CommandName>(name: N, first: First<N>, { more = [], typed, flags = {}, preview = false }: Rest = {}): string {
-  const { saves, onlyWith, first: takes, editorWith } = CONTRACTS[name];
+  const { onlyWith, first: takes, editorWith } = CONTRACTS[name];
+  const saves = first !== null && waitsForApply(name, first) ? "needs-apply" : CONTRACTS[name].saves;
   const inEditor = takes === "open-editor" || (editorWith !== undefined && flags[editorWith] !== undefined);
   const all = { ...flags, ...(!onlyWith && (preview ? saves === "saves-unless-dry-run" : saves === "needs-apply") ? { [preview ? "dry-run" : "apply"]: true as const } : {}) };
   return ["descript", name, ...(first === null || inEditor ? [] : [word(first)]), ...more.map(word),

@@ -4,6 +4,7 @@
  * of the project, the ops' code or the console.
  */
 
+import { waitsForApply } from "../lib/command-table.js";
 import { SCOPABLE_OPS } from "../lib/edit-scope.js";
 import type { FillerPool } from "../lib/remove-fillers-edits.js";
 import { asSeq, type SeqT } from "../lib/clock-types.js";
@@ -124,6 +125,12 @@ const READ_OPTIONS: { [K in OperationName]: (o: OptionTexts) => OpOptions[K] } =
   "reset-sequence-breaks": inRange,
   "adopt-rollup": (o) => ({ sequenceName: o.sequence }),
 };
+
+/** Is this run a dry one, and what would make it save? An op with no undo, alone or among others, waits for `--apply`. */
+export function howItSaves(ops: readonly OperationName[], flags: { "dry-run"?: string; apply?: string }): { dryRun: boolean; toSave: string } {
+  const waits = waitsForApply("edit", ops.join(","));
+  return { dryRun: flags["dry-run"] !== undefined || (waits && flags.apply === undefined), toSave: waits ? "pass --apply to save" : "run without --dry-run to save" };
+}
 
 /** One op and its own options. */
 export type PlannedOp<K extends OperationName = OperationName> = { [P in K]: { op: P; options: OpOptions[P] } }[K];

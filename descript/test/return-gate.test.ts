@@ -60,7 +60,7 @@ describe("decideReturnGate", () => {
   it("differs only under an older roll-up rule: a notice naming adopt-rollup, not an alarm, no reset", () => {
     const v = decideReturnGate([differs], st({ rollupVersion: 1, appTouchedTracksOrSequenceSince: "yes" }));
     expect(v).toMatchObject({ action: "notice", proceed: true });
-    expect(v.message).toMatch(/descript edit adopt-rollup/);
+    expect(v.message).toMatch(/descript edit adopt-rollup \S+ --apply/);
     expect(v.message).toMatch(/not done automatically/);
   });
 

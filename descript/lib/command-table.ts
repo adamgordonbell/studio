@@ -45,6 +45,9 @@ export type Contract<Name extends string = string> = InEditor & {
   readonly saves: Saves;
   /** it only reads unless one of these flags is given; `saves` is how it saves then */
   readonly onlyWith?: readonly string[];
+  /** of a command that takes operations: the ones that save nothing without `--apply`, having no undo. A run with
+   *  one of them in it is a dry run until then */
+  readonly applyFor?: readonly string[];
   readonly exits: readonly ExitCode[];
   readonly next: readonly Name[];
 };
@@ -55,7 +58,7 @@ const TABLE = {
   pin: { first: "draft", saves: "saves-unless-dry-run", exits: [0, 2], next: ["apply", "build"] },
   pins: { first: "episode", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["apply", "pull", "sync"] },
   swap: { first: "project", saves: "needs-apply", exits: [0, 1, 2, 4], next: ["pin", "pull", "check", "revert"] },
-  edit: { first: "operation", saves: "saves-unless-dry-run", exits: [0, 1, 2, 4], next: ["sync", "pull", "check", "revert", "clone"] },
+  edit: { first: "operation", saves: "saves-unless-dry-run", applyFor: ["adopt-rollup"], exits: [0, 1, 2, 4], next: ["sync", "pull", "check", "revert", "clone"] },
   "edit-comp": { first: "project", saves: "needs-apply", exits: [0, 1, 2, 4], next: ["pull", "check", "revert"] },
   "comp-pull": { first: "project", saves: "read-only", exits: [0, 2], next: ["comp-push"] },
   "comp-push": { first: "project", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["comp-pull", "pull", "check", "revert"] },
@@ -164,9 +167,13 @@ export const CONTRACTS: Readonly<Record<CommandName, Contract<CommandName>>> = T
 export const COMMAND_NAMES = Object.keys(TABLE) as CommandName[];
 export const isCommandName = (s: string): s is CommandName => Object.hasOwn(TABLE, s);
 
+/** Does a run of these operations, as typed (`a,b`), save nothing until `--apply`? */
+export const waitsForApply = (name: CommandName, operations: string): boolean => operations.split(",").some((op) => CONTRACTS[name].applyFor?.includes(op));
+
 /** How it saves, as the end of a sentence that begins with its name. */
-export function savesHow({ saves, onlyWith }: Contract): string {
+export function savesHow({ saves, onlyWith, applyFor }: Contract): string {
   const how = { "saves-unless-dry-run": "saves unless --dry-run", "needs-apply": "is already a dry run: nothing is saved until --apply", "read-only": "only reads: it saves nothing", "saves-at-once": "saves at once: it has no --dry-run" }[saves];
+  if (applyFor) return `${how}, but for ${applyFor.join(", ")}, which has no undo and saves nothing until --apply`;
   return onlyWith ? `only reads without ${onlyWith.filter((f) => f !== "dry-run").map((f) => `--${f}`).join(" or ")}; with that it ${how}` : how;
 }
 

@@ -2,7 +2,7 @@
 import { checkHolds, namesPull, wordsOff } from "../lib/episode/live-walk.js";
 import type { WordPlace } from "../lib/episode/step-words.js";
 import { describe, expect, it } from "vitest";
-import { CONTRACTS, isCommandName } from "../lib/command-table.js";
+import { CONTRACTS, isCommandName, waitsForApply } from "../lib/command-table.js";
 import { advice, fillIn, PROJECT } from "../lib/command-line.js";
 import type { PairNamed } from "../lib/episode/pointers.js";
 import type { Moved } from "../lib/episode/three-way.js";
@@ -177,7 +177,7 @@ describe("what the rows say to run can be run as it is printed", () => {
     if (wants === "episode") expect(first).toBe(AT.episode);
     else if (wants === "project") expect(first).toBe(AT.projectId);
     else expect([wants, rest[0]]).toEqual(["operation", AT.projectId]);
-    expect(rest.includes("--apply")).toBe(saves === "needs-apply");
+    expect(rest.includes("--apply")).toBe(saves === "needs-apply" || waitsForApply(name, first));
     const text = source[COMMANDS.find((c) => c.name === name)?.file ?? ""];
     for (const f of rest.filter((w) => w.startsWith("--"))) expect(text).toContain(`"${f.slice(2)}"`);
   });

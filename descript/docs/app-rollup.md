@@ -175,7 +175,8 @@ word clock to the microsecond and honoured the Filler flag ("Energy"). Rule 3 is
 never swallows a word ("Words the merge leaves out"). A project's text moves to the current rule only
 by a deliberate full rebuild:
 
-    descript edit adopt-rollup [--sequence <name>]
+    descript edit adopt-rollup <project> [--sequence <name>]            # dry run: what would change
+    descript edit adopt-rollup <project> [--sequence <name>] --apply
 
 Its commit note is `studio: rollup-<n>`, now `rollup-3` (`lib/commit-note.ts`). That note is an undo barrier
 (`SEQUENCE_REWRITE_NOTES`): History rows from before it cannot be undone exactly. A partial rebuild

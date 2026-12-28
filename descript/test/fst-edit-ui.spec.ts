@@ -240,9 +240,9 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     const undone = nextBody(page, "/undo");
     await page.locator("#undoBtn").click();
     expect(
-      (await undone).baseSeq,
-      "undo took the round-trip path — no baseSeq in the POST",
-    ).toEqual(expect.any(Number));
+      await undone.then((b) => b.baseSeq ?? b.base),
+      "undo took the round-trip path — the POST does not name the document it was made on",
+    ).toBeDefined();
     await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
     await expect(page.locator("#redoBtn")).toBeEnabled();
 

@@ -17,6 +17,8 @@ import { test, expect, inject } from "./fst-offline-server.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
 import { COMP, SETTLE, getLintRows, freeFillers, postBody } from "./fst-e2e-helpers.js";
 
+test.use({ offlineEdits: false }); // what a failure does to an edit that is not kept
+
 type FstWin = Window & typeof globalThis & { __optimisticStats: Record<string, number>; __fst(): { segs: unknown[] } };
 
 async function openEditor(page: Page): Promise<void> {

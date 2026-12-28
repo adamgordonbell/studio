@@ -18,7 +18,7 @@ import { DIRECT_CLOCK } from "../../audio/track-clock.js";
 import { earlier, later, plus, refAsTrack, type RefT, type TrackT } from "../../clock-types.js";
 import { AT_EDGE, clip, outEnd, outOf, trackPlaces, trackSegs, type Seg } from "../../coordinate-clock.js";
 import { isAudioTau, type ResolvedProject, type ResolvedTrack, type TrackTau } from "../../types.js";
-import { mapSpacers } from "../revert.js";
+import { mapSpacers } from "../spacer-spans.js";
 
 export type Band = readonly [TrackT, TrackT];
 /** Track scene id (or a recording's ref, for a clip that cites one) → its bands, in the order they play. */

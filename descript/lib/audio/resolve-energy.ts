@@ -24,7 +24,9 @@ import {
   type AudioFetcher,
 } from "./audio-energy.js";
 import type { ResolvedProject, Tau } from "../types.js";
-import { asTrackName, type TrackName } from "../id-types.js";
+import type { TrackName } from "../id-types.js";
+import { trackMeta } from "./track-meta.js";
+export { trackMeta };
 import { kthSmallest, positives } from "./order-stat.js";
 
 /** One source track's energy, keyed to a speaker. The list form lets a caller
@@ -75,35 +77,6 @@ export function trackSnapThreshold(rms: Float64Array): number {
  * fallback). Used to judge a cut on the KEPT speaker's own track — in overlaps
  * the combined envelope is masked by the other speaker. Empty if no sources.
  */
-/** Per-track metadata (speaker, name, word spans) without energy — shared by the
- *  sync (local-WAV) and async (download-capable) resolvers, and by the label
- *  producer (`cli/ensure-labels.ts`) which needs name+words per track. */
-export function trackMeta(
-  project: ResolvedProject,
-  t: ResolvedProject["tracks"][number],
-  idx: number,
-): { speakerId: string; name: TrackName; words: TrackEnergy["words"] } | null {
-  // The speaker is on the track's alignment words — read it there, so finding a track's NAME
-  // doesn't pair its whole transcript (formattedWords; ~15k words a track on a long episode,
-  // and the spread batch asks for the name several times per row).
-  const speakerId =
-    (t.alignment as { speaker?: { speakerId?: string } }[] | undefined)?.find((w) => w?.speaker?.speakerId)?.speaker?.speakerId ??
-    t.formattedWords.find((w) => w.speaker)?.speaker?.speakerId;
-  if (!speakerId) return null;
-  const name = asTrackName(((project.voiceMap.byId.get(speakerId) as unknown as string) ?? `track${idx}`).toString().toLowerCase());
-  const meta = { speakerId, name } as { speakerId: string; name: TrackName; words: TrackEnergy["words"] };
-  let words: TrackEnergy["words"] | null = null;
-  Object.defineProperty(meta, "words", {
-    enumerable: true,
-    get: () =>
-      (words ??= t.formattedWords
-        .filter((w) => w.startTime != null && w.endTime != null && w.endTime > w.startTime)
-        .map((w) => ({ t: w.startTime, e: w.endTime, w: w.bare ?? "" })) // a track's own words: track time
-        .sort((a, b) => a.t - b.t)),
-  });
-  return meta;
-}
-
 const trackEntry = (meta: NonNullable<ReturnType<typeof trackMeta>>, rms: Float64Array): TrackEnergy => ({
   ...meta,
   rms,

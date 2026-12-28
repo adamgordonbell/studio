@@ -8,7 +8,7 @@
  */
 import { FIXTURES, SEQ, clipsOf, type FixtureName } from "./edit-table-fixtures.js";
 import { mulberry32 } from "./seeded-rng.js";
-import { halved, settled, silenced, uneven } from "./undo-harness.js";
+import { WRITES, halved, settled, silenced, uneven, write as anyWrite, type WriteKind } from "./undo-harness.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { compPlaces, trackPlaces } from "../lib/coordinate-clock.js";
@@ -277,6 +277,31 @@ export function besideASpread(p: ResolvedProject, name: string, rnd: Rnd, t: Tal
   const y = replay(after, a, ca.command);
   const tape = () => (sameChange(tapeChanged(heardIn(after), heardIn(y.project)), tapeChanged(heardIn(p), heardIn(a.after))) ? null : "it takes or gives other tape");
   count(t, { is: "made", project: both }, y, apart, () => `${name}: ${JSON.stringify([a.write, spread.plan])}`, apart ? undefined : () => heardApart(heardIn(both), heardIn(y.project)) && tape());
+}
+
+/** A write replayed on what somebody else has made meanwhile, by whichever way there is of changing a document:
+ *  it takes or gives the tape it took or gave where it was made, or says that it cannot. */
+export function besideAnything(p: ResolvedProject, name: string, rnd: Rnd, t: Tally, replay: Replay = byCommand): void {
+  const a = ask(p, rnd), kind = pick(rnd, Object.keys(WRITES) as WriteKind[]);
+  if (!a) return;
+  const ca = capture(p, a.write, { page: "a", n: 1 }, []);
+  if (ca.is === "none") { t.unsaid++; return; }
+  const theirs = anyWrite(p, kind, rnd, "editor");
+  if (!theirs) return;
+  const y = replay(theirs.p, a, ca.command);
+  if (y.is === "done") { t.runs++; t.done++; return; }
+  const [mine, others, came] = [clipsChanged(p, a.after), clipsChanged(p, theirs.p), clipsChanged(theirs.p, y.project)];
+  count(t, y, y, !meet(mine, others, FRAME), () => `${name}: ${JSON.stringify([a.write, kind])}`, () => {
+    const more = outside(came, mine), left = outside(outside(mine, came), others);
+    return more.length + left.length === 0 ? null : `it changes ${JSON.stringify(more)} that it was not asked to, and leaves ${JSON.stringify(left)}`;
+  });
+}
+/** What of `a` is in no change of `b` the same way. */
+function outside(a: Change[], b: Change[]): Change[] {
+  return b.reduce((left, [home, rec, from, to, by]) => left.flatMap((c): Change[] => {
+    if (c[0] !== home || c[1] !== rec || Math.sign(c[4]) !== Math.sign(by) || Math.min(c[3], to) <= Math.max(c[2], from)) return [c];
+    return ([[c[0], c[1], c[2], from, c[4]], [c[0], c[1], to, c[3], c[4]]] satisfies Change[]).filter((x) => x[3] - x[2] > NEAR);
+  }), a);
 }
 
 // ─── one page's edits, one after another ────────────────────────────────────

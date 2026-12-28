@@ -18,7 +18,7 @@
  */
 
 import { identitySeg, isActiveAudioTau, outEnd, outOf, segAt, srcOf, toSource, trackSlots, compSegs, compose, type CompSeg, type Seg, type TrackSeg, AT_EDGE, SAME, holds, playsInstant } from "../coordinate-clock.js";
-import { trackMeta } from "./resolve-energy.js";
+import { trackMeta } from "./track-meta.js";
 import type { ResolvedProject, ResolvedTrack, Tau } from "../types.js";
 import { between, earlier, playedLen, later, plus, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";

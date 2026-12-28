@@ -5,22 +5,18 @@
  *   out     found once, with its edits; or already so; or a conflict, with the reason
  *   owns    what counts as found: ALL of the tape, on every track, in one place, with nothing else in it. A
  *           place that is only near, or one of two alike, is a conflict: a guess would change other audio
- *   not     how an edit is made: each goes through the builder of today's write (lib/fst/edits.ts,
- *           lib/fst/editor-revert.ts), which can refuse it too
+ *   not     how an edit is made: each goes through the builder of today's write (lib/fst/edits.ts), which can
+ *           refuse it too. Nor how one is taken back: that reads the log's own code, which reads files, and
+ *           this is in the page as well. It is given (`Undoing`; take-back.ts is the one there is)
  */
 import { plus, refAsSeq, type CompT, type RefT } from "../../clock-types.js";
-import { AT_EDGE, SAME, compSlots, outEnd, outOf, type CompSeg } from "../../coordinate-clock.js";
-import { asTrackName, trackById } from "../../id-types.js";
+import { AT_EDGE, compSlots, outEnd, outOf, type CompSeg } from "../../coordinate-clock.js";
+import { trackById } from "../../id-types.js";
 import { cname } from "../../pick-comp.js";
 import type { Edit } from "../../store/types.js";
 import { isAudioTau, type AudioTau, type ResolvedComposition, type ResolvedProject } from "../../types.js";
-import { Refused } from "../../refused.js";
-import type { AppliedLane } from "../action-log.js";
-import { computeEditorRevert } from "../editor-revert.js";
 import { MIN_TRIM_DUR, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackRedactBatchEdits, buildTrackRestoreEdit } from "../edits.js";
-import { buildActionRow, reversedIds, type ActionEntry } from "../resolved.js";
-import { computeRevert, saidNow } from "../revert.js";
-import { laneComp, laneTrack } from "../lane-home.js";
+import type { ActionEntry } from "../resolved.js";
 import type { Command, CommandId, Deed, Run } from "./command.js";
 import { TOL, findTape, laneOf, lanesOf, partsIn, tapeBetween, tapesMeet, type Band, type Lane, type Span, type Tape } from "./tape.js";
 
@@ -35,31 +31,37 @@ export type Located =
   | { is: "once"; edits: Edit[]; rowEdits: Edit[]; reverses?: ActionEntry }
   | { is: "done" }
   | { is: "conflict"; why: string };
-const AGAIN = "the composition plays this more than once, and which was meant can no longer be told";
-const conflict = (why: string) => ({ is: "conflict", why }) as const;
-const DONE = { is: "done" } as const;
+/** The part of it that needs the action log's own code (take-back.ts). */
+export interface Undoing {
+  /** `bands` of a track heard again out of the middle of a silence, as the undo of a silence gives them */
+  giveBack(project: ResolvedProject, ref: TrackRef, bands: readonly Band[]): Edit[];
+  revert(project: ResolvedProject, does: Extract<Deed, { kind: "revert" }>, rows: Rows): Located;
+}
+export const AGAIN = "the composition plays this more than once, and which was meant can no longer be told";
+export const conflict = (why: string) => ({ is: "conflict", why }) as const;
+export const DONE = { is: "done" } as const;
 /** An edit moves its edge rather than leave a piece shorter than a frame. Where a clip ends that near only on
  *  this document, the builder would take up to a frame more, or less, than was asked, and not say so. */
 const HAIR = "a clip now begins or ends less than a frame from an edge of it, and it would take a hair more than was asked";
 const isHair = (left: number): boolean => left > TOL && left < MIN_TRIM_DUR - TOL;
 const once = (edits: Edit[]): Located => ({ is: "once", edits, rowEdits: edits });
 
-export function locate(project: ResolvedProject, does: Command["does"], rows: Rows): Located {
+export function locate(project: ResolvedProject, does: Command["does"], rows: Rows, undoing: Undoing): Located {
   try {
-    return find(project, does, rows);
+    return find(project, does, rows, undoing);
   } catch (e) {
     return conflict((e as Error).message); // the builder refuses it here
   }
 }
 
-function find(project: ResolvedProject, does: Deed, rows: Rows): Located {
+function find(project: ResolvedProject, does: Deed, rows: Rows, undoing: Undoing): Located {
   switch (does.kind) {
     case "cut":
     case "delete-range": return onComp(project, does.comp, (comp) => take(project, comp, does.runs));
     case "trim": return onComp(project, does.comp, (comp) => (does.way === "in" ? trimIn(project, comp, does) : trimOut(project, comp, does)));
     case "silence": return onTrack(project, does.track, (lane, ref) => silence(project, lane, ref, does.bands));
-    case "restore": return onTrack(project, does.track, (lane, ref) => restore(project, lane, ref, does.bands));
-    case "revert": return revert(project, does, rows);
+    case "restore": return onTrack(project, does.track, (lane, ref) => restore(project, lane, ref, does.bands, undoing));
+    case "revert": return undoing.revert(project, does, rows);
   }
 }
 
@@ -67,7 +69,7 @@ function onComp(project: ResolvedProject, id: string, then: (comp: ResolvedCompo
   const comp = project.compositions.find((c) => c.composition.id === id);
   return comp ? then(comp) : conflict("its composition is gone");
 }
-type TrackRef = ResolvedProject["tracks"][number]["mediaRef"]["id"];
+export type TrackRef = ResolvedProject["tracks"][number]["mediaRef"]["id"];
 function onTrack(project: ResolvedProject, id: string, then: (lane: Lane, ref: TrackRef) => Located): Located {
   const track = project.tracks.find((t) => t.scene.id === id);
   return track ? then(laneOf(track), track.mediaRef.id) : conflict("its track is gone");
@@ -180,7 +182,7 @@ const overlapping = (parts: readonly { band: Band }[]): boolean =>
 
 /** What is still heard of the bands goes silent. Two silences over the same words leave both silent,
  *  whichever came first. */
-function silence(project: ResolvedProject, lane: Lane, ref: TrackRef, bands: readonly Band[]): Located {
+export function silence(project: ResolvedProject, lane: Lane, ref: TrackRef, bands: readonly Band[]): Located {
   const parts = bands.flatMap((b) => partsIn(lane.heard, b));
   if (overlapping(parts)) return conflict(TWICE);
   if (parts.length === 0) return DONE;
@@ -193,7 +195,7 @@ function silence(project: ResolvedProject, lane: Lane, ref: TrackRef, bands: rea
 const seconds = (bands: readonly Band[]): number => bands.reduce((s, [a, b]) => s + b - a, 0);
 
 /** The bands are heard again: all of them silent now, or none. */
-function restore(project: ResolvedProject, lane: Lane, ref: TrackRef, bands: readonly Band[]): Located {
+export function restore(project: ResolvedProject, lane: Lane, ref: TrackRef, bands: readonly Band[], undoing: Undoing): Located {
   const parts = bands.flatMap((b) => partsIn(lane.recorded, b)), heard = bands.flatMap((b) => partsIn(lane.heard, b));
   if (overlapping(parts)) return conflict(TWICE);
   if (seconds(heard.map((p) => p.band)) > seconds(bands) - MIN_TRIM_DUR) return DONE;
@@ -202,69 +204,9 @@ function restore(project: ResolvedProject, lane: Lane, ref: TrackRef, bands: rea
   if (parts.some((p, i) => i > 0 && Math.abs(p.at.from - parts[i - 1].at.to) > TOL)) return conflict("the silence over it is in several places now");
   const s0 = parts[0].at.from, s1 = parts[parts.length - 1].at.to;
   if (lane.heard.some((s) => isHair(s0 - outEnd(s)) || isHair(s.outStart - s1))) return conflict(HAIR);
-  return once(giveBack(project, lane, ref, parts, bands));
-}
-
-/** The restore the editor's drag makes, which starts at an edge of the silence. In the middle of one, which
- *  another silence beside it has made longer, it is given back as the undo of a silence gives it. */
-function giveBack(project: ResolvedProject, lane: Lane, ref: TrackRef, parts: readonly { at: Span }[], bands: readonly Band[]): Edit[] {
-  const s0 = refAsSeq(parts[0].at.from), s1 = refAsSeq(parts[parts.length - 1].at.to);
-  if (lane.heard.some((s) => Math.abs(outEnd(s) - s0) < TOL || Math.abs(s.outStart - s1) < TOL)) return buildTrackRestoreEdit(project, { op: "restore", track: trackById(ref), s0, s1 });
-  const back: AppliedLane = { kind: "silence", refId: ref, track: asTrackName(ref), bands: bands.map(([a, b]) => [a, b]) };
-  const plan = computeRevert(project, buildActionRow({ op: "silence-range", at: "", lanes: [back] }, null));
-  if (!plan.ok) throw new Refused(plan.reason);
-  return plan.edits;
-}
-
-// ─── taking back ────────────────────────────────────────────────────────────
-
-/** The tape under a row's bands, on the document its write was planned on: by lane, then by band. */
-export const tapesOf = (project: ResolvedProject, row: ActionEntry): Tape[][] =>
-  (row.applied ?? []).map((l) => (l.track === undefined ? l.bands.map(([a, b]) => tapeBetween(lanesOf(project, l.refId), a, b)) : []));
-
-/** The row with its bands in compositions where their tape is now. (`computeRevert` moves them by one track's
- *  clock: where a spread came between the two, that gives back other audio than was taken.) */
-function rowHere(project: ResolvedProject, { row, tapes }: Trace): ActionEntry | null {
-  let lost = false;
-  const applied = (row.applied ?? []).map((lane, i): AppliedLane => {
-    if (lane.track !== undefined) return lane;
-    const lanes = lanesOf(project, lane.refId);
-    const bands = lane.bands.map((was, k): [RefT, RefT] => {
-      const spans = findTape(lanes, tapes[i]?.[k] ?? {});
-      if (spans.length !== 1) { lost = true; return was; }
-      return [spans[0].from, spans[0].to];
-    });
-    const by = bands.map((b, k) => [b[0] - lane.bands[k][0], b[1] - lane.bands[k][1]]).flat();
-    const still = by.every((d) => Math.abs(d) < SAME), even = by.every((d) => Math.abs(d - by[0]) < TOL);
-    // the clip it was taken from is known by its span: that has moved too, or been stretched
-    const host = !lane.host || !even ? undefined : still ? lane.host : { ...lane.host, offset: plus(lane.host.offset, by[0]) };
-    const at = { ...lane, bands: still ? lane.bands : bands, src: undefined, ends: undefined };
-    if (at.kind === "unmute" || at.kind === "silence") return at;
-    return { ...at, host, ...(at.said !== undefined && host ? { said: saidNow(project, at.refId, host, at.said) } : {}) };
-  });
-  return lost ? null : { ...row, applied };
-}
-
-function revert(project: ResolvedProject, d: Extract<Deed, { kind: "revert" }>, rows: Rows): Located {
-  const trace = rows.get(d.undoes);
-  if (!trace) return conflict("the edit it takes back was not made here, so there is nothing of it to take back");
-  const log = [...rows.values()].map((t) => t.row), { row } = trace;
-  if (row.id !== undefined && reversedIds(log).has(row.id)) return DONE;
-  // on a track: the opposite must have a place here
-  for (const l of row.applied ?? []) {
-    if (l.track === undefined || (l.kind !== "silence" && l.kind !== "restore")) continue;
-    const track = laneTrack(project, l);
-    const opposite = track && (l.kind === "silence" ? restore : silence)(project, laneOf(track), track.mediaRef.id, l.bands);
-    if (opposite?.is === "conflict") return opposite;
-  }
-  const here = rowHere(project, trace);
-  if (!here) return conflict("the recordings under it are no longer side by side as they were");
-  // what was given back is cut out again, from the first clip that plays it (`buildCompCutBatchEdits`)
-  const twice = (here.applied ?? []).some((l) => {
-    const comp = l.track === undefined && l.kind === "restore" && laneComp(project, l);
-    return comp && l.bands.some(([from, to]) => playsOf(comp, lanesOf(project, l.refId), l.refId, { from, to }).length > 1);
-  });
-  if (twice) return conflict(AGAIN);
-  const plan = computeEditorRevert(project, here, log.map((r) => (r === row ? here : r)));
-  return plan.ok ? { is: "once", edits: plan.edits, rowEdits: plan.laneEdits, reverses: row } : conflict(plan.reason);
+  // the restore the editor's drag makes starts at an edge of the silence; in the middle of one, which another
+  // silence beside it has made longer, it is given back as the undo of a silence gives it
+  const from = refAsSeq(s0), to = refAsSeq(s1);
+  if (lane.heard.some((s) => Math.abs(outEnd(s) - from) < TOL || Math.abs(s.outStart - to) < TOL)) return once(buildTrackRestoreEdit(project, { op: "restore", track: trackById(ref), s0: from, s1: to }));
+  return once(undoing.giveBack(project, ref, bands));
 }

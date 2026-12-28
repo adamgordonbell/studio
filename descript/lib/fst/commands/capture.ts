@@ -17,12 +17,14 @@ import { computeAppliedLanes, type AppliedLane } from "../action-log.js";
 import { MIN_TRIM_DUR, buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactRangeEdits, type FstEdit, type TrimSpec } from "../edits.js";
 import type { WriteRequest } from "../write-request.js";
 import { COMMAND_OF, buildsOn, commandId, type Command, type Deed, type Made, type Run } from "./command.js";
-import { locate, playsOf, type Clip } from "./locate.js";
+import { locate, playsOf, type Clip, type Undoing } from "./locate.js";
 import { endsOnTape, findTape, lanesOf, tapeBetween, type Span } from "./tape.js";
 
 export type Captured = { is: "command"; command: Command } | { is: "none"; why: string };
 const none = (why: string): Captured => ({ is: "none", why });
 class NotATape extends Error {}
+/** Only asked whether the command has its place, not for the edits: and no write here takes one back. */
+const NO_EDITS: Undoing = { giveBack: () => [], revert: () => { throw new NotATape("a revert is made from the command it takes back (`takeBack`)"); } };
 
 export function capture(project: ResolvedProject, write: WriteRequest, made: Made, before: readonly Command[]): Captured {
   const name = write.kind === "edit" ? write.edit.op : write.kind;
@@ -35,7 +37,7 @@ export function capture(project: ResolvedProject, write: WriteRequest, made: Mad
   } catch (e) {
     return none((e as Error).message); // the builder refuses the write, or there is no tape to know it by
   }
-  const at = locate(project, does, new Map());
+  const at = locate(project, does, new Map(), NO_EDITS);
   if (at.is !== "once") return none(at.is === "done" ? "it changes nothing" : at.why);
   return { is: "command", command: commandOf(does, made, before) };
 }

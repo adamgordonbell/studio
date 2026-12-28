@@ -17,7 +17,8 @@ import type { ResolvedProject } from "../../types.js";
 import { rowsForWrite } from "../write-record.js";
 import { commandId, type Command, type CommandId, type Deed, type Made } from "./command.js";
 import { whenUnaware } from "./conflict-rule.js";
-import { locate, tapesOf, type Rows } from "./locate.js";
+import { locate, type Rows } from "./locate.js";
+import { tapesOf, undoing } from "./take-back.js";
 
 export type Outcome =
   | { is: "made" }
@@ -55,7 +56,7 @@ function make(r: Replica, c: Command, at: string): Replica {
   if (lame !== undefined) return settle({ is: "conflict", why: `it builds on ${lame}, which could not be made` });
   const against = inForce(r).find((d) => !c.needs.includes(d.id) && whenUnaware(c.does, d.does) === "conflict");
   if (against) return settle({ is: "conflict", why: `${against.id}, which it was made without knowing of, wants the opposite for the same audio` });
-  const found = locate(r.project, c.does, r.rows);
+  const found = locate(r.project, c.does, r.rows, undoing);
   if (found.is !== "once") return settle(found);
   const after = applyEdits(r.project, found.edits, { share: true });
   const op = c.does.kind === "revert" ? (`revert:${found.reverses?.op ?? ""}` as const) : OP[c.does.kind];

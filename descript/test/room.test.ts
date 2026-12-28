@@ -82,7 +82,7 @@ describe("the rows", () => {
     for (const gain of [0, undefined]) {
       const [row, ...more] = runRule(tauRoomHoleRule, doc(0.3, gain), mix());
       expect(more).toEqual([]);
-      expect(row.message).toMatch(/put in: filled at export/);
+      expect(row.message).toMatch(/put in: .*export-wav/);
       expect(row).toMatchObject({ subject: { id: "pause" }, data: { addedGap: true } });
       expect([row.data.compTime, row.data.compTimeEnd, row.data.srcStart, row.data.srcEnd].map((t) => +t.toFixed(2))).toEqual([15.6, 15.9, 115.6, 115.6]);
       expect(findingTier({ rule: row.rule, ...row.data })).toBe("info");

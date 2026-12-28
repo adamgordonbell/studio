@@ -57,7 +57,8 @@ import { formatTimeHundredths, readTime } from "./utils.js";
 import { found } from "./address.js";
 import { clipName, clipNamed, type ClipRef } from "./clip-name.js";
 import { requireComposition } from "./pick-comp.js";
-import { describePause, heardAround, joinAt, joinBeside, PAUSE_MAX_S, PAUSE_MIN_S, pauseEdits } from "./comp-pause.js";
+import { joinAt, joinBeside, PAUSE_MAX_S, PAUSE_MIN_S, pauseEdits } from "./comp-pause.js";
+import { describePause, heardAround } from "./comp-pause-heard.js";
 import type { TrackEnergy } from "./audio/resolve-energy.js";
 
 // ─── Spec ─────────────────────────────────────────────────────────────────────

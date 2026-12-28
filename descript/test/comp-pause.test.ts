@@ -10,7 +10,8 @@ import { findSilentRegions, outsidePauses, renderAudio } from "../lib/audio/rend
 import { resolveTrackEnergyAsync } from "../lib/audio/resolve-energy.js";
 import { appProblems } from "../lib/app-validate.js";
 import { asComp, asRef, plus } from "../lib/clock-types.js";
-import { heardAround, joinAt, joinBeside, PAUSE_MAX_S } from "../lib/comp-pause.js";
+import { joinAt, joinBeside, PAUSE_MAX_S } from "../lib/comp-pause.js";
+import { heardAround } from "../lib/comp-pause-heard.js";
 import { applyCompEditPlan, findComp, parseCompEditSpecs, planCompEdits, type CompEditSpec } from "../lib/comp-edits.js";
 import { compPlaces } from "../lib/coordinate-clock.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";

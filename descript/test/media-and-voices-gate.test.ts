@@ -23,7 +23,7 @@ vi.mock("../cli/shared.js", async (orig) => ({
 vi.stubGlobal("fetch", async () => { throw new Error("no network in this test"); });
 
 import { applyEdits } from "../lib/store/apply-edits.js";
-import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+import type { DescriptDocument, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import { tierEdit } from "./ui-edit-slice.js";
 import { ourCommands } from "./our-files.js";
 
@@ -116,4 +116,17 @@ it("rename-voices changes the name, and nothing else", async () => {
   const want = structuredClone(doc);
   want.voices![0].name = "Somebody";
   expect(saved()).toEqual(want);
+});
+
+describe("the track replace-media is pointed at", () => {
+  const track = (name: string, asset: string, ref: string) => ({ scene: { name }, mediaRef: { id: ref, assetGuid: asset } }) as unknown as ResolvedTrack;
+  const two = [track("Ann", "aaaaaaaa-1", "11111111-1"), track("Ann", "bbbbbbbb-1", "22222222-1"), track("Bob", "cccccccc-1", "33333333-1")];
+  it.each([["Bob", 2], ["bbbbbbbb", 1], ["11111111-1", 0]])("%s", async (selector, i) => {
+    const { findTrack } = await import("../cli/replace-media.js");
+    expect(findTrack(two, selector)).toBe(two[i]);
+  });
+  it.each([["Ann", /Two tracks are "Ann".*aaaaaaaa.*bbbbbbbb/], ["bbbb", /not found/]])("refuses %s", async (selector, why) => {
+    const { findTrack } = await import("../cli/replace-media.js");
+    expect(() => findTrack(two, selector)).toThrow(why);
+  });
 });

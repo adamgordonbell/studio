@@ -72,13 +72,16 @@ function refAssetGuid(ref: MediaRef): string | undefined {
   return ref.assetGuid || ref.guid || ref.asset?.guid;
 }
 
-/** Resolve a track selector (scene name | source asset GUID | mediaRef id) to a track. */
-function findTrack(tracks: ResolvedTrack[], selector: string): ResolvedTrack | undefined {
-  const byName = tracks.find((t) => (t.scene.name || "") === selector);
-  if (byName) return byName;
-  const byGuid = tracks.find((t) => refAssetGuid(t.mediaRef) === selector);
-  if (byGuid) return byGuid;
-  return tracks.find((t) => t.mediaRef.id === selector);
+/** The one track a selector names: its name, or the id (whole, or its first 8 or more characters) of its
+ *  media or its asset. Refused when it names none or two: the first of two tracks called "Ann" is a guess. */
+export function findTrack(tracks: ResolvedTrack[], selector: string): ResolvedTrack {
+  const list = (ts: ResolvedTrack[]) => ts.map((t) => `${t.scene.name || "(unnamed)"} [${refAssetGuid(t.mediaRef)?.substring(0, 8) ?? "?"}]`).join(", ");
+  const byName = tracks.filter((t) => (t.scene.name || "") === selector);
+  const starts = (id: string | undefined): boolean => selector.length >= 8 && !!id?.startsWith(selector);
+  const hits = byName.length > 0 ? byName : tracks.filter((t) => starts(refAssetGuid(t.mediaRef)) || starts(t.mediaRef.id));
+  if (hits.length === 0) throw new Error(`Track "${selector}" not found. Available tracks: ${list(tracks)}`);
+  if (new Set(hits.map((t) => t.mediaRef.id)).size > 1) throw new Error(`Two tracks are "${selector}": name one by its id. ${list(hits)}`);
+  return hits[0];
 }
 
 function printLength(label: string, a: AudioLength): void {
@@ -208,12 +211,6 @@ async function main(): Promise<void> {
     apply: !dryRun, force,
     resolve: async (p) => {
       const found = findTrack(p.tracks, trackSelector);
-      if (!found) {
-        const available = p.tracks
-          .map((t) => `${t.scene.name || "(unnamed)"} [${refAssetGuid(t.mediaRef)?.substring(0, 8) ?? "?"}]`)
-          .join(", ");
-        throw new Error(`Track "${trackSelector}" not found. Available tracks: ${available}`);
-      }
       const guid = refAssetGuid(found.mediaRef);
       if (!guid) throw new Error(`Track "${found.scene.name}" has no current asset GUID — cannot compare length.`);
       console.log(

@@ -25,7 +25,8 @@
  *
  * Refuses (rather than approximates) anything the port has not been checked against: speed
  * changes, clip/track/comp effects (Studio Sound, EQ...), pins/layers, ducking, room tone,
- * explicit fades, blocked/muted taus, comp gain ≠ 1. The message names what it found.
+ * a struck clip on a track, comp gain ≠ 1. The message names what it found. A struck clip of the
+ * composition takes no time, as in the app.
  *
  * Flags: --comp <name> (exact or unique substring; default the only comp) · --out <file>
  *        (default "<comp>.wav"; never overwritten) · --range <a>-<b> comp time (s, m:ss, h:mm:ss) to render

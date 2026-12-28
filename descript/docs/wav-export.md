@@ -90,6 +90,15 @@ via wavefile; the fixture's Lavf LIST chunk shows it is not the one used.)
   edit**, both sides playing real media. Positive fades are 5 ms ramps inside the clip. Keyframes
   become a `volume` GainNode effect.
 - A clip whose gain is ≤ 0 is not scheduled at all.
+- **A struck composition clip** (`isBlocked`) is stepped over by `he` and by `K`: it takes no time, brings no
+  track, and the clips on its two sides are neighbours (a crossfade, not a gap). The live evidence that it takes
+  no time is in [coordinate-system.md](coordinate-system.md).
+- **Fades set on a composition clip** (`audioFades`). Over a recording they are the clip's own, and `wb` adds the
+  default only on a side that has none. Over a sequence (`Z`, `J`, `X`): a fade below zero, a crossfade, is given to the
+  track clip whose edge is the composition clip's edge, in place of its 5 ms. A fade above zero becomes a volume curve
+  on every track clip it reaches (cropped to the clip by `EA`, 30335.js; none where it is 1 throughout), and the
+  clips keep their own edge fades as well: two gains, multiplied. The app never reads the fade's shape here, so all are linear.
+  Read from the code of two app builds, the same in both; not yet compared with an app export of such a clip.
 ## Engine (bundle 4636, module 86307) — reproduced
 
 - Clip placement (`computeStart/EndSampleFrames`, `c$` = round to 1/1024 frame then ceil/floor):
@@ -148,7 +157,7 @@ which is the intended position (see Verification).
 
 Speed changes (the app time-stretches), clip/track/composition effects (Studio Sound, EQ, a volume
 curve, …; a volume that is one level for the whole clip is applied, as gain),
-pins/layers, ducking, room tone, explicit `audioFades`, blocked taus, `ignoreAlignment` taus,
+pins/layers, ducking, room tone, a struck clip on a track, `ignoreAlignment` taus,
 soloed composition, composition or script gain ≠ 1. Track-scene gain and clip gain are ported
 from the code but the fixture only has gain 1. Normalize-on and output rates other than 48 kHz are not ported. (A non-48 kHz *original* is resampled, see Sources.)
 ## Verification (one full episode draft, 51:13.68)

@@ -349,3 +349,77 @@ describe("a volume set on one clip", () => {
     expect(() => gainOf([{ ...volume([1]), type: "compressor" }])).toThrow(/clip effects/);
   });
 });
+
+/** Two tracks of one sequence, or recording "R", under the composition's `clips`. */
+type Fades = { fadeInDuration?: number; fadeOutDuration?: number };
+interface Laid { ref: "S" | "R"; from: number; long: number; struck?: true; fades?: Fades; speed?: number }
+/** The track of the sequence is one clip of 0-10 s and one of 10-20 s, of file "T" from its 100th second. */
+function mixOf(clips: Laid[]): MixTimeline {
+  const tau = (id: string, mediaRefId: string, offset: number, duration: number, more: object = {}, speed = 1) =>
+    ({ id, text: { string: id }, audioSegment: { mediaRefId, offset, duration, speed, gain: 1, effects: [], ...more } });
+  const comp = {
+    id: "c", name: "comp",
+    timeline: { superTau: { taus: clips.map((c, i) => ({ ...tau(`c${i}`, c.ref, c.from, c.long, c.fades ? { audioFades: c.fades } : {}, c.speed), ...(c.struck ? { isBlocked: true } : {}) })) } },
+  } as unknown as Composition;
+  const doc = {
+    documentVersion: 1, projectId: "t", transcripts: [], compositions: [comp],
+    sequenceScenes: [{ id: "track", name: "Track", type: "sequence", effects: [], timeline: { superTau: { taus: [tau("t0", "T", 100, 10), tau("t1", "T", 110, 10)] } } }],
+    mediaLibrary: { mediaRefs: [
+      { id: "S", audio: { trackSceneIds: ["track"] } }, { id: "T", assetGuid: "GT", audio: {} }, { id: "R", assetGuid: "GR", audio: {} },
+    ] },
+  } as unknown as DescriptDocument;
+  return buildMixTimeline(doc, comp);
+}
+const played = (tl: MixTimeline, asset: "GT" | "GR") => tl.tracks.flatMap((t) => t.clips.filter((c) => c.assetGuid === asset));
+
+describe("a struck clip of the composition", () => {
+  it("is not there: what follows starts where it would have, and crossfades with what is before it", () => {
+    const with_ = mixOf([{ ref: "S", from: 1, long: 2 }, { ref: "S", from: 3, long: 1, struck: true }, { ref: "S", from: 4, long: 2 }]);
+    const without = mixOf([{ ref: "S", from: 1, long: 2 }, { ref: "S", from: 4, long: 2 }]);
+    expect(with_.duration).toBe(4);
+    expect(with_.tracks).toEqual(without.tracks);
+  });
+  it("is not asked what the export cannot play, and brings no track of its own", () => {
+    const tl = mixOf([{ ref: "R", from: 0, long: 2 }, { ref: "S", from: 3, long: 1, struck: true, speed: 2 }]);
+    expect(tl.duration).toBe(2);
+    expect(tl.tracks).toHaveLength(1);
+  });
+});
+
+describe("fades set on a clip of the composition", () => {
+  const at = (n: number): unknown => expect.closeTo(n, 9);
+  const key = (offset: number, value: number) => ({ offset: at(offset), value: at(value) });
+
+  it("on a recording, are its own in place of the 5 ms", () => {
+    const [c] = played(mixOf([{ ref: "R", from: 50, long: 4, fades: { fadeInDuration: 1, fadeOutDuration: 0.5 } }]), "GR");
+    expect(c).toMatchObject({ offset: 0, duration: 4, mediaOffset: 50 });
+    expect(c.keyframes).toEqual([key(50, 0), key(51, 1), key(53.5, 1), key(54, 0)]);
+    expect(c.curves ?? []).toEqual([]);
+  });
+  it("over a sequence, are a curve on each track's clips, times the 5 ms at each clip's edges", () => {
+    // 9-12 s of the sequence: the last second of one clip and the first two of the next, faded in over 2 s
+    const [a, b] = played(mixOf([{ ref: "S", from: 9, long: 3, fades: { fadeInDuration: 2 } }]), "GT");
+    expect(a.curves).toEqual([[key(109, 0), key(110, 0.5)]]);
+    expect(b.curves).toEqual([[key(110, 0.5), key(111, 1)]]);
+    expect(a.keyframes).toEqual([key(109, 0), key(109.005, 1), key(109.995, 1), key(110.005, 0)]);
+  });
+  it("over a sequence, no curve on a clip the fade does not reach", () => {
+    const [a, b] = played(mixOf([{ ref: "S", from: 8, long: 4, fades: { fadeInDuration: 1 } }]), "GT");
+    expect(a.curves).toHaveLength(1);
+    expect(b.curves ?? []).toEqual([]);
+  });
+  it("a crossfade (below zero) goes to the clip at that edge, in place of its 5 ms", () => {
+    const [a, b] = played(mixOf([{ ref: "S", from: 1, long: 2, fades: { fadeOutDuration: -0.1 } }, { ref: "S", from: 5, long: 2, fades: { fadeInDuration: -0.1 } }]), "GT");
+    expect(a).toMatchObject({ offset: 0, duration: at(2.1) });
+    expect(a.keyframes.slice(2)).toEqual([key(102.9, 1), key(103.1, 0)]);
+    expect(b).toMatchObject({ offset: at(1.9), mediaOffset: at(104.9) });
+    expect(b.keyframes.slice(0, 2)).toEqual([key(104.9, 0), key(105.1, 1)]);
+    expect([...(a.curves ?? []), ...(b.curves ?? [])]).toEqual([]);
+  });
+  it("is heard: half as loud half way through the fade", async () => {
+    const x = new Int16Array(SR * 4).fill(16384);
+    const c = clip({ offset: 0, mediaOffset: 0, duration: 4, curves: [[{ offset: 0, value: 0 }, { offset: 2, value: 1 }, { offset: 4, value: 1 }]] });
+    const out = await renderAll(timeline([c], 4), arrayMedia(x));
+    expect([0, 1, 2, 3].map((s) => Math.round(out[s * SR] / 16.384))).toEqual([0, 500, 1000, 1000]);
+  });
+});

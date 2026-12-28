@@ -19,7 +19,7 @@
  *     the app-proxy render can be null-tested against an app export; it is a bug, not a feature.
  */
 
-import type { MixTimeline, MixClip } from "../mixdown.js";
+import type { Keyframe, MixTimeline, MixClip } from "../mixdown.js";
 
 export const SAMPLE_RATE = 48000;
 const BLOCK = 128;
@@ -366,16 +366,17 @@ interface ClipPlan {
   plays: ChunkPlay[];
   lo: number;
   hi: number;
-  env?: { lo: number; v: Float32Array } | null;
+  /** its curves, then its fades, over [lo, hi): made when it is first heard */
+  envs?: { lo: number; v: Float32Array }[];
 }
 
-/** The fade envelope over output frames [lo, hi) (null = no fades: gain 1, an exact copy). */
-export function fadeEnvelopeRange(c: MixClip, lo: number, hi: number, sr = SAMPLE_RATE): { lo: number; v: Float32Array } | null {
-  if (c.keyframes.length === 0) return null;
+/** What one volume curve of a clip multiplies output frames [lo, hi) by (null = no curve: gain 1, an exact copy). */
+function envelopeRange(c: MixClip, keyframes: readonly Keyframe[], lo: number, hi: number, sr = SAMPLE_RATE): { lo: number; v: Float32Array } | null {
+  if (keyframes.length === 0) return null;
   const P = new AudioParam(1, sr);
   P.cancelScheduledValues(0);
-  P.setValueAtTime(c.keyframes[0].value, 0);
-  for (const k of c.keyframes) P.linearRampToValueAtTime(k.value, (k.offset - c.mediaOffset) / c.speed + c.offset);
+  P.setValueAtTime(keyframes[0].value, 0);
+  for (const k of keyframes) P.linearRampToValueAtTime(k.value, (k.offset - c.mediaOffset) / c.speed + c.offset);
   const B0 = Math.floor(lo / BLOCK) * BLOCK;
   const nb = Math.ceil((hi - B0) / BLOCK);
   const all = new Float32Array(nb * BLOCK);
@@ -386,7 +387,7 @@ export function fadeEnvelopeRange(c: MixClip, lo: number, hi: number, sr = SAMPL
 
 /**
  * Render [f0, f1) and hand each window to onWindow as int16. Returns the frame count.
- * Per clip: its chunk plays sum into the clip, × clip gain, × the fade envelope; clips sum into
+ * Per clip: its chunk plays sum into the clip, × clip gain, × each curve, × the fade envelope; clips sum into
  * the track, × track gain; tracks sum into the mix — float32, in the engine's graph order.
  */
 export async function renderMix(tl: MixTimeline, media: MediaSource, opt: RenderOptions = {}): Promise<number> {
@@ -423,7 +424,7 @@ export async function renderMix(tl: MixTimeline, media: MediaSource, opt: Render
         const a = Math.max(p.lo, w0);
         const b = Math.min(p.hi, w1);
         if (b <= a) {
-          if (p.hi <= w0) p.env = undefined;
+          if (p.hi <= w0) p.envs = undefined;
           continue;
         }
         cb.fill(0, 0, b - a);
@@ -435,12 +436,11 @@ export async function renderMix(tl: MixTimeline, media: MediaSource, opt: Render
           for (let k = 0; k < pb - pa; k++) cb[pa - a + k] += x[k];
         }
         const g = Math.fround(p.clip.gain);
-        if (p.env === undefined) p.env = fadeEnvelopeRange(p.clip, p.lo, p.hi, sr);
-        const env = p.env;
+        const envs = (p.envs ??= [...(p.clip.curves ?? []), p.clip.keyframes].flatMap((k) => envelopeRange(p.clip, k, p.lo, p.hi, sr) ?? []));
         for (let k = 0; k < b - a; k++) {
           let v = cb[k];
           if (g !== 1) v = Math.fround(v * g);
-          if (env) v = Math.fround(v * env.v[a + k - env.lo]);
+          for (const env of envs) v = Math.fround(v * env.v[a + k - env.lo]);
           buf[a - w0 + k] += v;
         }
       }

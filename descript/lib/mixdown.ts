@@ -9,13 +9,14 @@
  *   composition taus ─► one track per "layout" (34065.js `K`: a standard track, then one track
  *   per track scene of every sequence the comp uses, in first-use order)
  *     └─► each comp tau over a sequence becomes the track-scene clips under its range
- *         (34065.js `de`), cut clips lose the fade on the cut side
+ *         (34065.js `de`), cut clips lose the fade on the cut side; a struck comp tau is stepped
+ *         over (34065.js `he`, `K`), and one with fades of its own hands them on (`Z`, `J`)
  *   ─► default 5 ms edge fades on every clip with no fade set (48883.js `wb`, A = 0.005):
  *         clip next to a clip → −5 ms (a crossfade), next to a gap or the end → +5 ms
  *   ─► per clip: the fade keyframes, and the clip stretched under a crossfade (2565.js `O`)
  *
  * Everything the app could do that this port has not been checked against (speed changes,
- * effects, pins, ducking, room tone, Studio Sound, explicit fades, blocked taus, ...) is
+ * effects, pins, ducking, room tone, Studio Sound, a struck clip on a track, ...) is
  * REFUSED with a message rather than approximated — see `unsupported()` callers.
  */
 
@@ -54,6 +55,8 @@ export interface MixClip {
   gain: number;
   /** the "fades" volume effect, media time; empty = no fades */
   keyframes: Keyframe[];
+  /** other volume curves on it, media time, each a gain of its own ahead of the fades */
+  curves?: Keyframe[][];
 }
 
 export interface MixTrack {
@@ -88,6 +91,8 @@ interface ClipSeg extends Omit<GapSeg, "type"> {
   speed: number;
   fin?: number;
   fout?: number;
+  /** the part of its composition tau's own fade that is over it, media time */
+  curve?: Keyframe[];
 }
 type Seg = ClipSeg | GapSeg;
 
@@ -124,6 +129,66 @@ function checkTau(t: Tau, where: string): void {
   if ((a as unknown as Record<string, unknown>).enableRoomtone) unsupported(`room tone in ${where}`);
 }
 
+/** The fades set on a tau: `undefined` on a side is none set, and gets the default. */
+interface Fades { fin?: number; fout?: number }
+const fadesOf = (a: AudioSegment): Fades => {
+  const f = (a.audioFades ?? {}) as { fadeInDuration?: number; fadeOutDuration?: number };
+  return { fin: f.fadeInDuration, fout: f.fadeOutDuration };
+};
+
+/** 30335.js `EA`: the keyframes over [a, b], with one at each end that cuts a ramp; undefined when there is none. */
+function cropKeyframes(keys: readonly Keyframe[], a: number, b: number): Keyframe[] | undefined {
+  const out: Keyframe[] = [];
+  let prev: Keyframe | undefined, before: Keyframe | undefined, after: Keyframe | undefined;
+  const step = (k: Keyframe, added: boolean): void => {
+    const cut = (at: number): void => {
+      if (prev && prev.offset < at && k.offset > at && !approxEq(prev.value, k.value)) {
+        out.push({ offset: at, value: prev.value + (k.value - prev.value) * ((at - prev.offset) / (k.offset - prev.offset)) });
+      }
+    };
+    cut(a);
+    cut(b);
+    if (!added && ((a <= k.offset && k.offset < b) || approxEq(a, k.offset) || approxEq(b, k.offset))) out.push(k);
+    if (le(k.offset, a)) before = k;
+    else if (ge(k.offset, b)) after = k;
+    prev = k;
+  };
+  if (keys.length > 0 && keys[0].offset > a) step({ ...keys[0], offset: a }, true);
+  for (const k of keys) {
+    step(k, false);
+    if (k.offset > b) break;
+  }
+  const last = prev;
+  if (last && last.offset < b) step({ ...last, offset: b }, true);
+  if (out.length > 0) return out;
+  const [x, y] = [before, after];
+  if (!x || !y || !approxEq(x.value, y.value)) return undefined;
+  return keys[0].offset < a ? [{ ...x, offset: a }] : [{ ...y, offset: b }];
+}
+
+/** 34065.js `J`/`X`: what a composition tau's fades above zero do to one track clip under it, which plays the
+ *  sequence from `from` to `to`. A curve and not a fade of the clip, whose own edges keep theirs. */
+function curveOver(tau: Fades & { off: number; dur: number }, g: ClipSeg, from: number, to: number): Keyframe[] | undefined {
+  const { fin = 0, fout = 0, off, dur } = tau;
+  const end = off + dur;
+  const keys: Keyframe[] = [];
+  if (fin > 0 && !approxEq(off, off + fin)) keys.push({ offset: off, value: 0 }, { offset: off + fin, value: 1 });
+  if (fout > 0 && !approxEq(end - fout, end)) keys.push({ offset: end - fout, value: 1 }, { offset: end, value: 0 });
+  if (keys.length === 0) return undefined;
+  // 78561.js `X$`: a crossfade of the clip's own reaches past it
+  const cropped = cropKeyframes(keys, from + Math.min(0, g.fin ?? 0), to - Math.min(0, g.fout ?? 0));
+  // 30335.js `pg`, `D8`
+  const shift = g.moff - from;
+  const moved = approxEq(shift, 0) ? cropped : cropped?.map((k) => ({ ...k, offset: k.offset + shift })).filter((k) => k.offset >= 0);
+  return moved?.some((k) => k.value !== 1) ? moved : undefined;
+}
+
+/** 34065.js `Z`: a crossfade (below zero) of the composition tau is the clip's own where their edges meet. */
+function crossfadesOf(tau: Fades & { off: number; dur: number }, g: ClipSeg, from: number, to: number): void {
+  if (tau.fin !== undefined && tau.fin < 0 && approxEq(tau.off, from)) g.fin = tau.fin;
+  if (tau.fout !== undefined && tau.fout < 0 && approxEq(tau.off + tau.dur, to)) g.fout = tau.fout;
+}
+
 /** The simple timeline of a track scene (34065.js `he` for a scene whose taus are raw media). */
 function sceneSegments(scene: SequenceScene, refs: Map<string, MediaRef>): Seg[] {
   const segs: Seg[] = [];
@@ -136,11 +201,10 @@ function sceneSegments(scene: SequenceScene, refs: Map<string, MediaRef>): Seg[]
     const u = renderedDuration(a);
     const ref = a.mediaRefId ? refs.get(a.mediaRefId) : undefined;
     if (ref && ref.audio && !isSequenceRef(ref)) {
-      const fades = (a.audioFades ?? {}) as { fadeInDuration?: number; fadeOutDuration?: number };
       segs.push({
         type: "Clip", id: t.id, offset: 0, duration: u, ref,
         moff: a.offset, mdur: u * (a.speed ?? 1), gain: clipGain(a), speed: a.speed ?? 1,
-        fin: fades.fadeInDuration, fout: fades.fadeOutDuration,
+        ...fadesOf(a),
       });
     } else {
       segs.push({ type: "Gap", id: t.id, offset: 0, duration: u });
@@ -154,8 +218,9 @@ function sceneSegments(scene: SequenceScene, refs: Map<string, MediaRef>): Seg[]
   return segs;
 }
 
-/** 34065.js `de`: the track-scene segments under one comp tau's sequence range. */
-function sliceTrack(segs: Seg[], off: number, dur: number, gain: number): Seg[] {
+/** 34065.js `de`: the track-scene segments under one comp tau's sequence range, with the tau's own fades. */
+function sliceTrack(segs: Seg[], off: number, dur: number, gain: number, fades: Fades): Seg[] {
+  const tau = { ...fades, off, dur };
   const a = off;
   const c = off + dur;
   const out: Seg[] = [];
@@ -165,6 +230,10 @@ function sliceTrack(segs: Seg[], off: number, dur: number, gain: number): Seg[] 
     if (!(g0.offset < c && g0.offset + g0.duration > a)) continue;
     const g = { ...g0 };
     if (ge(g.offset, a) && le(g.offset + g.duration, c)) {
+      if (g.type === "Clip") {
+        g.curve = curveOver(tau, g, g.offset, g.offset + g.duration);
+        crossfadesOf(tau, g, g.offset, g.offset + g.duration);
+      }
       out.push(g);
       r += g.duration;
       continue;
@@ -187,6 +256,8 @@ function sliceTrack(segs: Seg[], off: number, dur: number, gain: number): Seg[] 
       }
       if (cutStart) g.fin = undefined;
       if (cutEnd) g.fout = undefined;
+      crossfadesOf(tau, g, no, no + nd);
+      g.curve = curveOver(tau, g, no, no + nd);
     }
     g.duration = nd;
     out.push(g);
@@ -243,7 +314,7 @@ function scheduleClip(s: ClipSeg, assetGuid: string): MixClip {
     }
     k.push({ offset: n + h - tt, value: 1 }, { offset: n + h, value: 0 });
   }
-  return { id: s.id, mediaRefId: s.ref.id, assetGuid, offset: t, mediaOffset: n, duration: dur, speed: y, gain: s.gain, keyframes: k };
+  return { id: s.id, mediaRefId: s.ref.id, assetGuid, offset: t, mediaOffset: n, duration: dur, speed: y, gain: s.gain, keyframes: k, ...(s.curve ? { curves: [s.curve] } : {}) };
 }
 
 /** Build the export timeline for one composition. Throws UnsupportedMix for anything unported. */
@@ -257,12 +328,10 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
   if ((comp as unknown as Record<string, unknown>).duckingParameters) unsupported("audio ducking");
   if (comp.isSoloed) unsupported("a soloed composition");
   const muted = Boolean(comp.isMuted);
-  const taus = tl.superTau.taus.filter(isTimedTau);
-  for (const t of tl.superTau.taus) {
-    if (t.isBlocked) unsupported(`blocked (muted) tau ${t.id} in the composition`);
-    checkTau(t, "the composition");
-    if (t.audioSegment?.audioFades) unsupported(`explicit fades on composition tau ${t.id}`);
-  }
+  // 34065.js `he`, `K`: a struck clip takes no time, and is no neighbour to fade with
+  const heard = tl.superTau.taus.filter((t) => !t.isBlocked);
+  const taus = heard.filter(isTimedTau);
+  for (const t of heard) checkTau(t, "the composition");
 
   // 34065.js `K`: standard + each track scene of each sequence, first-use order
   type Layout = { seqRef: SequenceRef; sceneId: string } | null;
@@ -302,12 +371,12 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
       if (track && ref && ref.id === track.seqRefId) {
         // 34065.js `de`: a = muted / soloed-out track → 0, else the tau's gain
         const g = track.scene.isMuted || (track.soloGate && !track.scene.isSoloed) ? 0 : muted ? 0 : clipGain(a);
-        segs.push(...sliceTrack(track.segs, a.offset, u * (a.speed ?? 1), g));
+        segs.push(...sliceTrack(track.segs, a.offset, u * (a.speed ?? 1), g, fadesOf(a)));
       } else if (!track && ref && ref.audio && !isSequenceRef(ref)) {
         // loose media straight on the composition
         segs.push({
           type: "Clip", id: t.id, offset: 0, duration: u, ref,
-          moff: a.offset, mdur: u * (a.speed ?? 1), gain: muted ? 0 : clipGain(a), speed: a.speed ?? 1,
+          moff: a.offset, mdur: u * (a.speed ?? 1), gain: muted ? 0 : clipGain(a), speed: a.speed ?? 1, ...fadesOf(a),
         });
       } else {
         segs.push({ type: "Gap", id: t.id, offset: 0, duration: u });

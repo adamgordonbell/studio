@@ -18,7 +18,14 @@ export type Touched = null | "all" | { s0: number; s1: number };
 /** A document that is, or was, the server's. */
 export interface Held<D> { seq: number; hash: string; doc: D }
 /** An edit made here and shown at once: `doc` is what it left. */
-export interface Local<D> { id: number; op: WriteName; touched: Touched; doc: D }
+export interface Local<D> {
+  id: number; op: WriteName; touched: Touched; doc: D;
+  /** Kept in this browser until Descript has it (lib/fst/outbox.ts): it can be made on any document the page
+   *  holds, and wait for the server as long as it takes. */
+  kept?: boolean;
+  /** made on another document than the one on the screen, and not in it: `doc` is the screen as it was */
+  apart?: boolean;
+}
 /** A write the server works out; the page sees it when the head has moved. */
 export interface Ask { id: number; op: WriteName; audio: boolean }
 
@@ -37,8 +44,9 @@ export type PageSync<D> = Common &
     /** holds the head, as far as it knows */
     | { at: "level"; base: Held<D>; asks: readonly Ask[] }
     /** its own edits on top of the head. Only the first is with the server: the next names the head that one
-     *  makes. `asks` wait for them all. `again`: the document is to be asked for once they are answered. */
-    | ({ at: "ahead"; base: Held<D>; writes: readonly [Local<D>, ...Local<D>[]]; asks: readonly Ask[]; again: boolean } & News)
+     *  makes. `asks` wait for them all. `again`: the document is to be asked for once they are answered.
+     *  `apart`: what the server has with them is not what is on the screen; its document is asked for at the end. */
+    | ({ at: "ahead"; base: Held<D>; writes: readonly [Local<D>, ...Local<D>[]]; asks: readonly Ask[]; again: boolean; apart?: boolean } & News)
     /** the head is another document. `base` null: it has shown none of this project yet. `fetch`: the document is
      *  on its way, asked for before (`old`) or after the last news of the head; or it did not come. `over`: an edit of ours that the server has made more of, on the screen until its
      *  document is here. */
@@ -60,12 +68,21 @@ export type SyncEvent<D> =
   | { ev: "edit"; write: Local<D> }
   | { ev: "ask"; ask: Ask }
   /** the server made an edit of ours; `ours`: the hash of what we made; `mended`: it says that it made more of
-   *  it, so that it could be saved */
-  | { ev: "made"; id: number; seq: number; hash: string; ours: string; mended?: boolean }
+   *  it, so that it could be saved. `moved`: it was made on another document than ours, by its tape */
+  | { ev: "made"; id: number; seq: number; hash: string; ours: string; mended?: boolean; moved?: boolean }
   /** the server worked a write out, and stands at `head`; null: it did not say */
   | { ev: "done"; id: number; head: HeadRef | null }
-  /** `moved`: the head was not the one the edit named. `cannot`: the server could not make an edit we could */
-  | { ev: "refused"; id: number; why: "moved" | "cannot" | "failed"; text: string; head?: HeadRef }
+  /** `moved`: the head was not the one the edit named. `cannot`: the server could not make an edit we could.
+   *  Of a kept one. `wait`: not now, and nothing else is known. `held`: never; the ones after it go on */
+  | { ev: "refused"; id: number; why: "moved" | "cannot" | "failed" | "wait" | "held"; text: string; head?: HeadRef }
+  /** the edit in front is to be sent again */
+  | { ev: "resend" }
+  /** the last edit made here never left, and is taken off again */
+  | { ev: "take-off"; id: number }
+  /** nothing the server makes itself can be had now: what waits for it is given up */
+  | { ev: "cut-off"; text: string }
+  /** the edits made here are no longer the server's, or may not be: they are laid on its document afresh */
+  | { ev: "start-over" }
   | { ev: "head"; head: HeadRef; origin: Origin; audio: boolean; changed?: string }
   | { ev: "doc"; n: number; project: string; held: Held<D> }
   | { ev: "no-doc"; n: number; error: string }
@@ -79,6 +96,8 @@ export type Effect<D> =
   | { do: "fetch"; n: number }
   | { do: "no-doc"; error: string }
   | { do: "confirmed"; write: Local<D> }
+  /** a kept edit that cannot be made: somebody has to look at it */
+  | { do: "held"; write: Local<D>; text: string }
   /** not made, or taken back, the first because of `text` and the others with it */
   | { do: "dropped"; ids: number[]; text: string; moved: boolean }
   /** the server makes something else of this kind of edit than the page does */
@@ -97,7 +116,8 @@ export function shown<D>(s: PageSync<D>): D | null {
 
 /** Why an edit cannot be made here now; null when it can. The times of an edit are read off the screen, so it
  *  is made on the document they were read from or not at all. */
-export function whyNotNow<D>(s: PageSync<D>): string | null {
+export function whyNotNow<D>(s: PageSync<D>, kept = false): string | null {
+  if (kept && s.at === "behind" && s.fetch === "failed" && s.base && !s.asks.length) return null;
   if (s.at === "level" || s.at === "ahead") return s.asks.length ? `the server is still at the ${s.asks[0].op} before it` : null;
   if (s.at === "behind") return s.fetch !== "failed" ? "the timeline is being brought up to date" : "the timeline is not up to date: press ↻ refresh";
   return s.at === "opening" ? "the project is still opening" : "the project has to be loaded again";
@@ -142,13 +162,14 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
       return fetch({ base: null, asks: [], heard: -1, audio: true }, giveUp("the project was opened again"), e.project);
 
     case "edit": {
-      const why = whyNotNow(s);
-      if (why !== null || (s.at !== "level" && s.at !== "ahead")) return { state: s, effects: [{ do: "dropped", ids: [e.write.id], text: `not made: ${why}`, moved: false }] };
+      const { write } = e, why = whyNotNow(s, write.kept);
+      if (why !== null || s.at === "opening" || s.at === "forked" || s.at === "elsewhere" || !s.base) return { state: s, effects: [{ do: "dropped", ids: [e.write.id], text: `not made: ${why}`, moved: false }] };
       const draw: Effect<D> = { do: "draw", doc: e.write.doc, touched: null };
-      if (s.at === "ahead") return { state: { ...s, writes: [...s.writes, e.write] }, effects: [draw] };
+      const apart = write.apart === true || s.at === "behind";
+      if (s.at === "ahead") return { state: { ...s, writes: [...s.writes, write], ...(apart ? { apart } : {}) }, effects: write.apart ? [] : [draw] };
       return {
-        state: { ...common, at: "ahead", base: s.base, writes: [e.write], asks: [], again: false, heard: s.base.seq, audio: false },
-        effects: [draw, { do: "send", id: e.write.id, base: s.base.seq }],
+        state: { ...common, at: "ahead", base: s.base, writes: [write], asks: [], again: false, heard: s.at === "behind" ? s.heard : s.base.seq, audio: s.at === "behind", ...(apart ? { apart } : {}) },
+        effects: [...(write.apart ? [] : [draw]), { do: "send", id: e.write.id, base: s.base.seq }],
       };
     }
     case "ask":
@@ -159,6 +180,7 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
     case "made": {
       if (s.at !== "ahead" || s.writes[0].id !== e.id) return same;
       const [mine, ...rest] = s.writes;
+      if (e.moved || s.apart) return goOn(s, [{ do: "confirmed", write: mine }], mine.apart ? undefined : mine.doc, e.seq);
       if (e.mended && e.ours !== e.hash) {
         // As asked for, and a little more: ours stays on the screen until the server's is here, and is held
         // under no number, for the server never had it. What came after was made on ours.
@@ -184,7 +206,25 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
       if (!ask) return same;
       return hear({ ...s, asks: s.asks.filter((a) => a !== ask) }, e.head, ask.audio);
     }
+    case "resend":
+      return s.at === "ahead" ? { state: s, effects: [{ do: "send", id: s.writes[0].id, base: s.base.seq }] } : same;
+    case "take-off": {
+      if (s.at !== "ahead" || s.writes[s.writes.length - 1].id !== e.id) return same;
+      const [first, ...left] = s.writes.slice(0, -1);
+      const now: PageSync<D> = first ? { ...s, writes: [first, ...left] } : { ...common, at: "level", base: s.base, asks: s.asks };
+      const draw: Effect<D>[] = [{ do: "draw", doc: shown(now) ?? s.base.doc, touched: s.writes[s.writes.length - 1].touched }];
+      if (first) return { state: now, effects: draw };
+      draw.push(...s.asks.map((a): Effect<D> => ({ do: "send", id: a.id, base: null })));
+      return s.again || s.apart || s.heard > s.base.seq ? fetch({ base: s.base, asks: s.asks, heard: s.heard, audio: true }, draw) : { state: now, effects: draw };
+    }
+    case "cut-off":
+      return s.at === "ahead" && s.asks.length ? { state: { ...s, asks: [] }, effects: [{ do: "dropped", ids: s.asks.map((a) => a.id), text: e.text, moved: false }] } : same;
+    case "start-over":
+      if (s.at === "ahead") return fetch({ base: s.base, asks: s.asks, heard: s.heard, audio: true, over: shown(s) ?? undefined }, [{ do: "dropped", ids: s.writes.map((w) => w.id), text: "", moved: false }, ...s.asks.map((a): Effect<D> => ({ do: "send", id: a.id, base: null }))]);
+      return s.at === "level" ? fetch({ ...s, heard: s.base.seq, audio: true }) : s.at === "behind" ? fetch(s) : same;
     case "refused": {
+      if (s.at === "ahead" && s.writes[0].id === e.id && e.why === "wait") return same;
+      if (s.at === "ahead" && s.writes[0].id === e.id && e.why === "held") return goOn(s, [{ do: "held", write: s.writes[0], text: e.text }], undefined, e.head?.projectId === s.project ? e.head.seq : s.heard);
       if (s.at === "ahead" && s.writes[0].id === e.id) return tookBack(s, e.head, e.text, e.why === "moved", e.why === "cannot" ? [{ do: "diverged", op: s.writes[0].op }] : []);
       if ((s.at !== "level" && s.at !== "behind") || !s.asks.some((a) => a.id === e.id)) return same;
       const rest = { ...s, asks: s.asks.filter((a) => a.id !== e.id) };
@@ -225,6 +265,16 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
     if (seq !== null && seq <= on.heard) return { state: on, effects: [] };
     const news = { ...on, heard: seq ?? on.heard, audio: on.audio || audio };
     return seq === null || on.fetch === "failed" ? fetch(news) : { state: { ...news, fetch: "old" }, effects: [] };
+  }
+
+  /** The edit in front is dealt with, and what the server has with it is not what is on the screen. The ones after
+   *  it still go out, each to its own place; then the server's document is asked for. `over`: what the screen
+   *  shows till then. */
+  function goOn(on: Extract<PageSync<D>, { at: "ahead" }>, first: Effect<D>[], over: D | undefined, seq: number): Step<D> {
+    const [, next, ...later] = on.writes, heard = Math.max(on.heard, seq);
+    if (next) return { state: { ...on, apart: true, audio: true, heard, writes: [next, ...later] }, effects: [...first, { do: "send", id: next.id, base: on.base.seq }] };
+    const back: Effect<D>[] = over === undefined ? [{ do: "draw", doc: on.base.doc, touched: null }] : [];
+    return fetch({ base: on.base, asks: on.asks, heard, audio: true, ...(over === undefined ? {} : { over }) }, [...first, ...back, ...on.asks.map((a): Effect<D> => ({ do: "send", id: a.id, base: null }))]);
   }
 
   /** The edit in front was not taken as made. The ones after it were made on top of it, and what was asked for

@@ -44,7 +44,7 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     const body = await (isUndo ? x.body().catch(() => ({})) : x.body()); // an undo asks nothing of its body
     const common = readEditCommon(body);
     if (refused(common)) return x.sendError(400, common);
-    const { comp, baseSeq, defer, projectId } = common;
+    const { comp, baseSeq, defer, projectId, id, base, left, does, needs, after, undoes } = common;
     const s = pipeline.session;
     const other = elsewhere(s, projectId, "this edit");
     if (other) return x.sendError(OTHER_PROJECT, other);
@@ -53,16 +53,16 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     const request = isUndo ? { kind: route === "/undo" ? ("undo" as const) : ("redo" as const) } : EDIT_READERS[route as EditBodyPath](body, place.view.project);
     if (refused(request)) return x.sendError(400, request);
 
-    const taken = pipeline.submit({ request, place, comp, baseSeq, defer: !isUndo && defer });
+    const taken = pipeline.submit({ request, place, comp, baseSeq, defer: !isUndo && defer, ...(id === undefined ? {} : { command: { id, base, left, does, needs, after, undoes } }) });
     if ("refused" in taken) return x.sendError(taken.refused.status, taken.refused.body);
     const { ticket, op } = taken;
     const reply = (r: EditReply): void => x.send("application/json", JSON.stringify(r));
     // A write that names the head it was made on has been applied by the page already, and waits to hear
     // that the server made the same document of it. Any other is answered now.
-    if (baseSeq === undefined) return reply({ ok: true, queued: true, op, ticket });
+    if (baseSeq === undefined && base === undefined) return reply({ ok: true, queued: true, op, ticket });
     const done = await taken.applied;
-    if (done.did) return reply({ ok: true, op: done.op, ticket, seq: done.seq, hash: must(done.hash, "document hash for a write that named its head"), undo: done.undo, ...(done.mended ? { mended: done.mended } : {}) });
-    x.sendError(done.conflict ? 409 : 422, { error: done.error, projectId: s.projectId, seq: done.seq, hash: done.hash, ...(done.conflict ? { baseSeq } : {}) });
+    if (done.did) return reply({ ok: true, op: done.op, ticket, seq: done.seq, hash: must(done.hash, "document hash for a write that named its head"), undo: done.undo, ...(done.mended ? { mended: done.mended } : {}), ...(done.moved ? { moved: done.moved } : {}), ...(done.saved ? { saved: done.saved } : {}) });
+    x.sendError(done.conflict ? 409 : 422, { error: done.error, projectId: s.projectId, seq: done.seq, hash: done.hash, ...(done.conflict && baseSeq !== undefined ? { baseSeq } : {}), ...(done.fate ? { fate: done.fate } : {}) });
   };
 
   return {

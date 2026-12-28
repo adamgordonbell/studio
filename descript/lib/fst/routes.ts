@@ -12,6 +12,7 @@
  * Times on lint rows carry the clock brands (lib/clock-types.ts). Request bodies carry
  * plain numbers; each body field's comment names the clock the server reads it on.
  */
+import type { Deed } from "./commands/command.js";
 import type { Did } from "./did.js";
 import type { CompT, RefT, SeqT } from "../clock-types.js";
 import type { RuleName } from "../lint/rule-names.js";
@@ -61,6 +62,10 @@ export interface ApiErrorBody extends Partial<HeadRef> {
   ok?: false;
   /** the head the client applied against, on a compare-and-set 409 */
   baseSeq?: number;
+  /** of an edit with an id */
+  fate?: Refusal;
+  /** more of `error`, when there is more */
+  why?: string;
   /** why the server has no project loaded (the degraded 503) */
   reason?: string;
   /** on an `OTHER_PROJECT` (lib/fst/refusal.ts): the one the request named, and the one that is loaded */
@@ -417,6 +422,23 @@ export interface EditCommon {
   /** the project the edit was made on: refused (`OTHER_PROJECT`) when the server has another one open */
   projectId?: string;
   baseSeq?: number;
+  /** The edit's own name, `<page>:<number>`: sent again under it, it is not made again, and is told what became
+   *  of it (cli/fst/command-ledger.ts). */
+  id?: string;
+  /** The hash of the document it was made on. With it the edit may come late: made as it stands while the head
+   *  is that document, and by `does` on any other. It goes instead of `baseSeq`. */
+  base?: string;
+  /** The hash of what it left there: the name the page goes on by, also when the server has another for the same. */
+  left?: string;
+  /** The same edit by the recorded tape it is over; one that has none can only be made on `base`. */
+  does?: Deed;
+  /** The edits it builds on: it is not made when one of them was not. */
+  needs?: string[];
+  /** The page's edit before it, while the page does not know that saved. When the server does not know it either
+   *  it was undone with a save that failed, and comes again first. */
+  after?: string;
+  /** For an undo: the edit it takes back. */
+  undoes?: string;
   /** One write of a batch a tool is driving: skip the finding diff and the relint after this
    *  write (the caller relints once at the end). The write still gets its History row, with
    *  its full lanes, so it is undoable; the row just names no finding. */
@@ -424,7 +446,7 @@ export interface EditCommon {
 }
 
 /** ⌘Z and ⌘⇧Z take no `defer`: they always relint. */
-export type UndoBody = Omit<EditCommon, "defer">;
+export type UndoBody = Omit<EditCommon, "defer" | "does">;
 
 /** A write to a composition's clips. It names the composition: one that does not is a 400, never an
  *  edit to whichever the server has open. */
@@ -575,7 +597,18 @@ export interface EditConfirmed extends StackDepths {
   hash: string;
   /** What was mended with it: the document is then not the one the page made of the edit. */
   mended?: string[];
+  /** Made on another document than the one it was made on in the page: `hash` is not to be compared. */
+  moved?: true;
+  /** Descript has it. Else it is told by `settled`, with its id. */
+  saved?: true;
 }
+
+/** Why an edit with an id was not made. For good, so that sent again under that id the answer is the same:
+ *  "conflict", it has no place on the document there is now; "lost", the save gate refuses the project with it;
+ *  "unsure", it may have been made: the server ended while it was being saved, and the project is another since.
+ *  "again": the edits before it are not there, and have to be sent first. A refusal without one of these says
+ *  that nothing can be made now, whatever it is. */
+export type Refusal = "conflict" | "lost" | "unsure" | "again";
 
 export type EditReply = EditQueued | EditConfirmed;
 
@@ -816,7 +849,7 @@ export interface SseEvents {
   /** what ⌘Z/⌘⇧Z can reach, after the write's History row landed */
   avail: EditAvail;
   /** a persist landed; failures arrive as persist-failed instead */
-  settled: { seq: number; ok: true };
+  settled: { seq: number; ok: true; ids?: string[] };
   /** the head is now what the backend holds; `failedSeq` is the edit it would not take */
   "persist-failed": HeadRef & { failedSeq: number; error: string | undefined; why?: string; avail: EditAvail };
   "record-failed": { op: OpLabel; seq: number; error: string };

@@ -9,11 +9,16 @@
  *
  * A write is applied in its turn, in memory, and answered; its save goes out behind it, with whatever else
  * waits by then. A save that fails undoes every edit not saved: they were made on top of each other.
+ *
+ * An edit with an id (`Command`) may come late, twice, or from before the server was started: it is made once,
+ * on the document it was made on or where its tape is now, and what became of it is kept (command-ledger.ts).
  */
+import { createHash } from "node:crypto";
+import { Ledger, type Fate, type Refused } from "./command-ledger.js";
 import type { Broadcast } from "./tabs.js";
 import { SaveFailed, type Cursor, type Said, type Saver, type ToSave } from "./saver.js";
 import type { LintPlane } from "./lint-plane.js";
-import type { Place, Session, View } from "./session.js";
+import { contentHash, hashDoc, type Place, type Session, type View } from "./session.js";
 import type { Watcher } from "./shadow.js";
 import { availOf } from "../../lib/fst/avail.js";
 import { didOf } from "../../lib/fst/did.js";
@@ -22,7 +27,8 @@ import { addResolved, newActionId, readResolved, removeActions, reversalOf as re
 import { noWayBack, notHeld } from "../../lib/fst/recorded-row.js";
 import type { RefusedReply } from "../../lib/fst/refusal.js";
 import { UNDONE } from "../../lib/receipt.js";
-import type { EditAvail, LastWrite } from "../../lib/fst/routes.js";
+import type { ApiErrorBody, EditAvail, EditCommon, LastWrite, Refusal } from "../../lib/fst/routes.js";
+import { place } from "../../lib/fst/commands/place.js";
 import { describeSelfCheck, selfCheckRun } from "../../lib/fst/run-check.js";
 import { WriteChain } from "../../lib/fst/write-chain.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type SlowInputs, type WritePlan } from "../../lib/fst/write-plan.js";
@@ -47,14 +53,18 @@ export interface WriteOrder {
   baseSeq?: number;
   /** one of a batch: no finding diff and no relint after it */
   defer?: boolean;
+  command?: Command;
 }
+
+/** What an edit that may be sent again carries (`EditCommon` says what each is). */
+export type Command = { id: string } & Pick<EditCommon, "base" | "left" | "does" | "needs" | "after" | "undoes">;
 
 /** What became of a write once its turn came. `hash`: the document's, for a write that named the head it was
  *  made on; working it out takes a while, and nobody else compares it. */
 export type Outcome =
-  | { did: true; op: OpLabel; seq: number; hash?: string; undo: number; mended?: string[] }
-  /** nothing changed: another write got in first (`conflict`), or it could not be made */
-  | { did: false; conflict: boolean; error: string; seq: number; hash?: string };
+  | { did: true; op: OpLabel; seq: number; hash?: string; undo: number; mended?: string[]; moved?: true; saved?: true }
+  /** nothing changed: another write got in first (`conflict`), or it could not be made. `fate`: nor will it be */
+  | { did: false; conflict: boolean; error: string; seq: number; hash?: string; fate?: Refusal };
 
 /** A write in the line. */
 export interface Ticket {
@@ -77,6 +87,8 @@ interface Revision {
   /** as `ToSave` */
   oldFindingsOk: boolean;
   lost: boolean;
+  /** the edits that may be sent again and stand or fall with it: its own, and any that found their work done */
+  ids: string[];
 }
 
 /** One opening of a project, with everything that is about it alone. A load starts another. */
@@ -89,6 +101,10 @@ interface Opening {
   /** The documents before each write. Only for undoing a write from before the log recorded what a write
    *  did, and only in this opening: the durable record is the log. */
   snapshots: DescriptDocument[];
+  ledger: Ledger<Ticket>;
+  /** Other hashes a page has for a document of this opening. One loaded afresh can have its keys in another order
+   *  than the page's, and so has every document made from it on either side. */
+  names: WeakMap<DescriptDocument, Set<string>>;
 }
 
 /** How many writes back `outcomeOf` can tell. */
@@ -121,9 +137,11 @@ export class WritePipeline {
       onStaleBase: () => void;
       /** told of each edit once it is made, answered and recorded (cli/fst/shadow.ts) */
       watcher?: Pick<Watcher, "saw"> | null;
+      /** where what became of the edits with an id is kept, for a project; null: nowhere */
+      ledgerFile?: (projectId: string) => string | null;
     },
   ) {
-    this.open = opening(first);
+    this.open = this.opening(first);
   }
 
   // ── what others may read ──
@@ -225,7 +243,15 @@ export class WritePipeline {
   /** Take a write in: its place in the line is taken before this returns. Refused, nothing is queued. */
   submit(w: WriteOrder): Ticket | { refused: RefusedReply } {
     const s = this.session;
-    const refuse = (error: string, more = {}) => ({ refused: { status: 409, body: { error, ...more } } });
+    const refuse = (error: string, more: Partial<ApiErrorBody> = {}) => ({ refused: { status: 409, body: { error, ...more } } });
+    const c = w.command, what = c && nameOf(w, c);
+    const had = c && this.open.ledger.fate(c.id);
+    if (had) {
+      if (what !== undefined && this.open.ledger.clashes(c.id, what)) return refuse(`another edit came under the name ${c.id} before`, { fate: "conflict", ...s.head() });
+      if (had.is === "in hand") return had.as;
+      if (had.is === "refused") return refuse(had.error, { fate: had.how, ...(had.why === undefined ? {} : { why: had.why }), ...s.head() });
+      if (had.is === "saved") return { ticket: "", op: had.op, applied: Promise.resolve({ did: true, op: had.op, seq: s.seq, hash: s.hash(), undo: this.undoDepth, moved: true, saved: true }) };
+    }
     const { block } = w.place.view.gate;
     if (block) return refuse(`${block.message.split("\n")[0]} Edits are refused until the project is reloaded with the stored text explained (or the server started with --no-return-gate).`);
     if (w.place.problem) return refuse(w.place.problem);
@@ -234,16 +260,18 @@ export class WritePipeline {
     const reversal = reversalOf(w.request);
     const stale = reversal && staleHeadRefusal(reversal, this.o.diverged());
     if (stale) return refuse(stale, s.head());
-    if (w.baseSeq !== undefined && w.baseSeq !== s.seq) return refuse(MOVED, { ...s.head(), baseSeq: w.baseSeq });
+    if (c?.base === undefined && w.baseSeq !== undefined && w.baseSeq !== s.seq) return refuse(MOVED, { ...s.head(), baseSeq: w.baseSeq });
 
     const ticket = `w${++this.tickets}`;
     const op = opLabel(w.request);
     const turn = this.line.enter();
-    const applied = this.take(w, { ticket, op, session: s, failures: this.failures, turn, queued: Date.now() });
+    const applied = this.take(w, { ticket, op, session: s, failures: this.failures, unsure: had?.is === "unsure", turn, queued: Date.now() });
     this.front = applied;
     this.outcomes.set(ticket, { applied, last: null });
     dropOldest(this.outcomes, KEPT_OUTCOMES);
-    return { ticket, op, applied };
+    const taken = { ticket, op, applied };
+    if (c && what !== undefined) this.open.ledger.taken(c.id, what, taken);
+    return taken;
   }
 
   /** The server's own edits, when it has the line to itself: at boot, or within `swap`. */
@@ -265,7 +293,10 @@ export class WritePipeline {
     try {
       await turn.ready;
       while (this.saving) await this.saving;
-      this.open = opening(await load(this.session));
+      const { ledger } = this.open;
+      await ledger.settled(); // the next one reads what this one wrote
+      this.open = this.opening(await load(this.session));
+      this.open.ledger.carry(ledger);
       await then(this.session);
       return this.session;
     } finally {
@@ -279,9 +310,18 @@ export class WritePipeline {
     this.outcomes.clear();
   }
 
+  private opening({ session, headRef, serverIndex }: { session: Session; headRef: string; serverIndex: number }): Opening {
+    const ledger = new Ledger<Ticket>(this.o.ledgerFile?.(session.projectId) ?? null, { headRef, hash: () => session.hash(), like: () => contentHash(session.doc) });
+    this.quietly("History after a save that was not heard of", () => {
+      if (ledger.history.remove.length > 0) removeActions(session.projectId, ledger.history.remove);
+      if (ledger.history.add.length > 0) addResolved(session.projectId, ledger.history.add);
+    });
+    return { session, opened: session.doc, saved: { doc: session.doc, headRef, serverIndex }, snapshots: [], ledger, names: new WeakMap(ledger.aka === null ? [] : [[session.doc, new Set([ledger.aka])]]) };
+  }
+
   // ── one write's turn ──
 
-  private take(w: WriteOrder, at: { ticket: string; op: OpLabel; session: Session; failures: number; turn: ReturnType<WriteChain["enter"]>; queued: number }): Promise<Outcome> {
+  private take(w: WriteOrder, at: { ticket: string; op: OpLabel; session: Session; failures: number; unsure: boolean; turn: ReturnType<WriteChain["enter"]>; queued: number }): Promise<Outcome> {
     return new Promise((answer) => {
       void (async () => {
         await at.turn.ready;
@@ -303,7 +343,7 @@ export class WritePipeline {
 
   /** The edit is over, and the next one has its turn: nothing that goes wrong here is the edit's. */
   private show({ request }: WriteOrder, { op, view, write, rev, rows = [], outcome }: Made): void {
-    if (!this.o.watcher || !write || !rev || rev.lost) return;
+    if (!this.o.watcher || !write || !rev || rev.lost || (outcome.did && outcome.moved)) return; // moved: its request is for another document
     try {
       this.o.watcher.saw({
         request, op, projectId: view.session.projectId, seq: outcome.seq, at: write.at, rows: rows.map(({ id, applied }) => ({ id, applied })),
@@ -317,26 +357,48 @@ export class WritePipeline {
 
   /** Plan it, apply it, and queue its save. Everything that takes a wait is waited for first; from there to
    *  the queued save nothing can get in between. */
-  private async make(w: WriteOrder, at: { ticket: string; op: OpLabel; session: Session; failures: number }): Promise<Made> {
+  private async make(w: WriteOrder, at: { ticket: string; op: OpLabel; session: Session; failures: number; unsure: boolean }): Promise<Made> {
     // Bound once: the document the write is made on, whatever is opened later.
     const s = this.session;
-    const hash = () => (w.baseSeq === undefined ? undefined : s.hash());
+    const c = w.command;
+    const hash = () => (w.baseSeq === undefined && c === undefined ? undefined : s.hash());
     let view = w.place.view;
     let op = at.op;
     let last: LastWrite;
     let made: Pick<Made, "write" | "edits" | "rev" | "before"> = {};
     let did = false;
     let mended: string[] | undefined;
-    if (w.baseSeq !== undefined && w.baseSeq !== s.seq) {
+    if (c?.base !== undefined) {
+      const refused = this.refusalOf(c, s, at);
+      if (refused) {
+        this.report(at.ticket, { ok: false, op, error: refused.error });
+        return { op, view, outcome: { did: false, conflict: true, error: refused.error, fate: refused.how, seq: s.seq, hash: hash() } };
+      }
+    } else if (w.baseSeq !== undefined && w.baseSeq !== s.seq) {
+      if (c) this.open.ledger.undone([c.id], { landed: "no" });
       this.noteOutcome(at.ticket, { ok: false, op, error: MOVED });
       return { op, view, outcome: { did: false, conflict: true, error: MOVED, seq: s.seq, hash: hash() } };
     }
+    const headWas = c && s.hash();
+    // its own document is the one there is: anything else is another's, and its tape says where it goes
+    const moved = c?.base !== undefined && !this.isHead(c.base);
     try {
-      this.admit(s, at);
+      if (c?.base === undefined) this.admit(s, at);
       if (s !== at.session) view = s.at(w.comp).view;
       const inputs = await this.slowInputs(w.request, view);
-      this.admit(s, at); // a save can have failed while they were worked out
-      const plan = planWrite(w.request, {
+      if (c?.base === undefined) this.admit(s, at); // a save can have failed while they were worked out
+      const planned = moved && c.undoes === undefined ? this.placed(w, c, view, at.unsure) : null;
+      if (planned === "already so") {
+        if (at.unsure && c) this.quietly("the History rows of an edit that was saved", () => addResolved(s.projectId, this.open.ledger.rowsOut(c.id)));
+        // it stands or falls with what made it so
+        const by = this.unsaved.at(-1);
+        if (by) by.ids.push(c?.id ?? "");
+        else if (c) this.open.ledger.saved([{ id: c.id, op }], this.open.saved.headRef, s.hash());
+        last = { ok: true, op, did: false, seq: s.seq, undo: this.undoDepth };
+        this.report(at.ticket, last);
+        return { op, view, outcome: { did: true, op, seq: s.seq, hash: hash(), undo: this.undoDepth, moved: true, ...(by ? {} : { saved: true as const }) } };
+      }
+      const plan = planned ?? planWrite(moved ? this.undoOf(c, op) : w.request, {
         ...inputs,
         projectId: s.projectId,
         project: view.project,
@@ -358,7 +420,10 @@ export class WritePipeline {
           made = { before, write: { ...recorded(plan, { pre, after: view.project, comp: w.comp }), ...(mended ? { mended } : {}) }, edits: [...plan.edits, ...(mend?.edits ?? [])] };
         }
       }
-      if (did) made.rev = this.queueSave(view, op, at.ticket, "mends" in plan);
+      // Made from the same content as in the page, if by another name, it is again the same. A page that makes
+      // something else of it on the very same document is not to be believed.
+      if (did && c?.left !== undefined && !moved && !mended && headWas !== c.base) this.name(s.doc, c.left);
+      if (did) made.rev = this.queueSave(view, op, at.ticket, "mends" in plan, c ? [c.id] : []);
       if (!("snapshot" in plan)) this.dismiss(s.projectId, plan.dismiss);
       last = { ok: true, op, did, seq: s.seq, ...("snapshot" in plan ? {} : plan.stats), ...(mended ? { mended } : {}), undo: this.undoDepth };
     } catch (err) {
@@ -368,11 +433,62 @@ export class WritePipeline {
       console.error(`[edit] ${op}`, err);
     }
     this.report(at.ticket, last);
+    // Nothing was made of it, and nothing would be the next time.
+    const fate = at.unsure ? "unsure" : "conflict";
+    if (c && !did) this.open.ledger.refused(c.id, { how: fate, error: last.error ?? NOTHING });
     if (did && this.o.watched()) this.o.tell("applied", { ...s.head(), op, stackDepths: { undo: this.undoDepth }, lastWrite: last });
     const outcome: Outcome = did
-      ? { did, op, seq: s.seq, hash: hash(), undo: this.undoDepth, ...(mended ? { mended } : {}) }
-      : { did: false, conflict: false, error: last.error ?? "edit did not apply", seq: s.seq, hash: hash() };
+      ? { did, op, seq: s.seq, hash: hash(), undo: this.undoDepth, ...(mended ? { mended } : {}), ...(c?.base !== undefined && c.base !== headWas ? { moved: true as const } : {}) }
+      : { did: false, conflict: false, error: last.error ?? NOTHING, seq: s.seq, hash: hash(), ...(c ? { fate } : {}) };
     return { op, view, outcome, ...made };
+  }
+
+  /** Is the head the document of that name? One loaded afresh can have another for the same content. */
+  private isHead(hash: string): boolean {
+    const { session, names } = this.open;
+    return session.hash() === hash || names.get(session.doc)?.has(hash) === true;
+  }
+  private name(doc: DescriptDocument, hash: string): void {
+    const { names } = this.open, had = names.get(doc);
+    if (had) had.add(hash);
+    else names.set(doc, new Set([hash]));
+  }
+
+  /** Why an edit that may come late is not made. */
+  private refusalOf(c: Command, s: Session, at: { session: Session }): Pick<Refused, "error" | "why"> & { how: Refusal } | null {
+    const { ledger } = this.open;
+    if (s.projectId !== at.session.projectId) {
+      ledger.undone([c.id], { landed: "no" });
+      return { how: "again", error: "another project was opened before this edit's turn" };
+    }
+    const before = (id: string): Fate<Ticket>["is"] | undefined => ledger.fate(id)?.is;
+    if (c.needs?.some((id) => before(id) === "refused")) {
+      const r: Refused = { how: "conflict", error: "it was made on top of an edit that could not be made" };
+      ledger.refused(c.id, r);
+      return r;
+    }
+    const come = [...(c.needs ?? []), ...(c.after === undefined ? [] : [c.after])].every((id) => before(id) !== undefined && before(id) !== "unsure");
+    if (come) return null;
+    ledger.undone([c.id], { landed: "no" });
+    return { how: "again", error: "an edit made before it has not come yet" };
+  }
+
+  /** Where the edit's tape is on a head it was not made on. Throws when it has no place there. */
+  private placed({ request, comp }: WriteOrder, c: Command, view: View, unsure: boolean): WritePlan | "already so" {
+    const op = opLabel(request), maybe = "the server stopped while it was being saved, and the project has been changed since: it may have been made already. Look at the timeline";
+    if (!c.does || c.does.kind === "revert") throw new NotPlanned(unsure ? maybe : "the project has changed since, and this kind of edit can only be made on the timeline it was made on", op);
+    const at = place(view.project, c.does, comp);
+    if (at.is === "conflict") throw new NotPlanned(at.why, op);
+    if (at.is === "done") return "already so";
+    if (unsure) throw new NotPlanned(maybe, op);
+    return { op, did: true, edits: at.edits, rowEdits: at.rowEdits, stats: {}, dismiss: [] };
+  }
+
+  /** The undo of one edit by its row, where it is no longer the newest thing done. */
+  private undoOf(c: Command, op: OpLabel): WriteRequest {
+    const [id, ...more] = this.open.ledger.rows(c.undoes ?? "");
+    if (id === undefined) throw new NotPlanned("the project has changed since, and the edit it takes back is not in History", op);
+    return { kind: "revert", id, ...(more.length > 0 ? { with: more } : {}) };
   }
 
   /** Is the document still the one the write was made on? Throws why not. */
@@ -445,6 +561,7 @@ export class WritePipeline {
   private record(view: View, rev: Revision, rows: ActionEntry[], reversed: ActionEntry | undefined): void {
     const log = addResolved(view.session.projectId, rows);
     rev.rows = rows.flatMap((r) => r.id ?? []);
+    if (rev.ids.length > 0) this.open.ledger.recorded(rev.ids[0], rev.rows);
     // An undo that leaves a whole command-line run undone: is the text back as it was (lib/fst/run-check.ts)?
     const runId = reversed && log.find((e) => e.id === reversed.id)?.runStamp?.id;
     if (!runId) return;
@@ -490,9 +607,9 @@ export class WritePipeline {
 
   // ── saves ──
 
-  private queueSave(view: View, op: OpLabel, ticket: string, oldFindingsOk = false): Revision {
+  private queueSave(view: View, op: OpLabel, ticket: string, oldFindingsOk = false, ids: string[] = []): Revision {
     const { doc, seq } = view.session;
-    const rev: Revision = { op, seq, doc: this.o.saver.prepare(doc), view, ticket, rows: [], dismissed: [], oldFindingsOk, lost: false };
+    const rev: Revision = { op, seq, doc: this.o.saver.prepare(doc), view, ticket, rows: [], dismissed: [], oldFindingsOk, lost: false, ids };
     this.unsaved.push(rev);
     this.saving ??= this.saveAll().finally(() => {
       this.saving = null;
@@ -507,15 +624,22 @@ export class WritePipeline {
       const batch = [...this.unsaved];
       const at = this.open; // stands for as long as anything is unsaved: `swap` waits
       try {
+        const going = batch.flatMap((e) => e.ids.map((id) => ({ id, op: e.op, hash: hashDoc(e.doc) })));
+        if (going.length > 0) await at.ledger.saving(going, at.saved.headRef);
         const r = await this.o.saver.save(at.session.projectId, at.saved, batch);
         at.saved = r.cursor;
-        const kept = this.unsaved.splice(0, r.saved);
+        const kept = this.unsaved.splice(0, r.saved), ids = kept.flatMap((e) => e.ids);
+        if (r.saved > 0) at.ledger.saved(kept.flatMap((e) => e.ids.map((id) => ({ id, op: e.op }))), r.cursor.headRef, hashDoc(r.cursor.doc));
         this.quietly("dismissals", () => { for (const k of kept.flatMap((e) => e.dismissed)) addIgnore(at.session.projectId, k); });
-        if (r.saved > 0) this.o.tell("settled", { seq: batch[r.saved - 1].seq, ok: true });
-        if (r.refused) this.undoUnsaved(at, r.refused.edit, r.refused.text(this.unsaved.length));
+        if (r.saved > 0) this.o.tell("settled", { seq: batch[r.saved - 1].seq, ok: true, ...(ids.length > 0 ? { ids } : {}) });
+        if (r.refused) {
+          const { edit } = r.refused, said = r.refused.text(this.unsaved.length);
+          this.undoUnsaved(at, edit, said, "no");
+          for (const id of batch.find((e) => e === edit)?.ids ?? []) at.ledger.refused(id, { how: "lost", ...said });
+        }
       } catch (err) {
         const said = err instanceof SaveFailed ? err.said : { error: `save to Descript failed (${String((err as Error).message)}) — timeline reverted to the last saved state` };
-        this.undoUnsaved(at, batch[batch.length - 1], said);
+        this.undoUnsaved(at, batch[batch.length - 1], said, "unknown");
         if (err instanceof SaveFailed && err.staleBase) this.o.onStaleBase();
       }
     }
@@ -523,13 +647,18 @@ export class WritePipeline {
 
   /** Back to what the backend holds, and say so. Undoing is enough: that document was saved, and the next
    *  edit's is checked in its turn. */
-  private undoUnsaved(at: Opening, culprit: Pick<ToSave, "op" | "seq">, said: Said): void {
+  private undoUnsaved(at: Opening, culprit: Pick<ToSave, "op" | "seq">, said: Said, landed: "no" | "unknown"): void {
     const lost = this.unsaved;
     this.unsaved = [];
     this.failures++;
     at.snapshots = []; // of a timeline that is no more
     at.session.move(at.saved.doc);
+    const rows = lost.some((r) => r.ids.length > 0) ? readResolved(at.session.projectId) : [];
     this.quietly("the undone edits' History rows", () => removeActions(at.session.projectId, lost.flatMap((r) => r.rows)));
+    at.ledger.undone(lost.flatMap((r) => r.ids), landed === "no" ? { landed } : { landed, was: (id) => {
+      const rev = lost.find((r) => r.ids.includes(id));
+      return { rows: rows.filter((e) => e.id && rev?.ids[0] === id && rev.rows.includes(e.id)), like: rev ? contentHash(rev.doc) : "" };
+    } });
     for (const r of lost) {
       r.lost = true;
       this.report(r.ticket, { ok: false, op: r.op, ...said });
@@ -575,12 +704,9 @@ interface Made {
   before?: ReturnType<Findings["cached"]>;
 }
 
-const opening = ({ session, headRef, serverIndex }: { session: Session; headRef: string; serverIndex: number }): Opening => ({
-  session,
-  opened: session.doc,
-  saved: { doc: session.doc, headRef, serverIndex },
-  snapshots: [],
-});
+const NOTHING = "edit did not apply";
+/** What an edit asks for, so that another under the same id is told apart. */
+const nameOf = (w: WriteOrder, c: Command): string => createHash("sha1").update(JSON.stringify([w.request, c.base, c.does, c.undoes])).digest("hex");
 
 const recorded = (p: WritePlan, w: Pick<RecordedWrite, "pre" | "after" | "comp">): RecordedWrite => ({
   ...w,

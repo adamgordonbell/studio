@@ -29,6 +29,9 @@ export const EXACT_TESTS = [
   // edits replayed on another document, both ways, by what is heard: run it after touching lib/fst/commands/
   "test/commands-replay-exact.test.ts",
   "test/commands-beside-exact.test.ts",
+  // edits kept in the browser over a line that loses and doubles: run it after touching lib/fst/outbox.ts,
+  // lib/fst/page-sync.ts, cli/fst/command-ledger.ts or cli/fst/write-pipeline.ts
+  "test/outbox-exact.test.ts",
   "test/undo-past-later-exact.test.ts",
   // every case on the slice of ui-edit, a few on the whole episode (EPISODES, test/ui-edit-slice.ts)
   "test/silence-off-grid-undo.test.ts",

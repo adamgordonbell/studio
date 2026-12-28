@@ -112,6 +112,9 @@ CLAUDE.local.md
 # what the shadow of the edits came to (cli/fst/shadow.ts)
 .fst-shadow/
 
+# Edits that may be sent again, and what became of them (cli/fst/command-ledger.ts)
+.fst-commands/
+
 # acknowledged server-merge alarms (FST banner dismiss / lib/fst/merge-acks.ts)
 .fst-acks/
 .claude/worktrees/

@@ -27,9 +27,21 @@ import { compositionScope, twinGroups } from "../../lib/sequence-twins.js";
 import type { MergeWarning } from "../../lib/transport/history.js";
 import type { DescriptDocument, ResolvedComposition, ResolvedProject, SequenceScope } from "../../lib/types.js";
 
+const hashes = new WeakMap<DescriptDocument, string>();
 /** SHA-1 of the document as lib/hash-doc.ts writes it: the client works out the same one (`hashDocAsync`)
- *  and confirms its optimistic edits by it. */
-export const hashDoc = (doc: DescriptDocument): string => createHash("sha1").update(serializeDoc(doc)).digest("hex");
+ *  and confirms its optimistic edits by it. Worked out once for each: a document is never changed in place. */
+export function hashDoc(doc: DescriptDocument): string {
+  const known = hashes.get(doc);
+  if (known !== undefined) return known;
+  const hash = createHash("sha1").update(serializeDoc(doc)).digest("hex");
+  hashes.set(doc, hash);
+  return hash;
+}
+
+/** The same for the same content, whatever order its keys are in: a document read back from Descript may have
+ *  another. Slow (it sorts them all), so only for one that is not sure to have been saved. */
+export const contentHash = (doc: DescriptDocument): string =>
+  createHash("sha1").update(JSON.stringify(doc, (_k, v: unknown) => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v))).digest("hex");
 
 /** The return gate's verdict on a view (cli/fst/gate.ts): what refuses every write in it, or a note. */
 export interface GateState {

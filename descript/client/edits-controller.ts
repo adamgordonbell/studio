@@ -266,6 +266,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
         if(e.moved) renderWarnings([{message:"the project moved on the server — your last edit lost the race. Refreshed to the latest; re-check before editing, "
           +"and run track-sync lint if speakers drifted. Your unconfirmed edit was dropped"+also+" — re-check and re-apply."}]);
         return; }
+      case "held": return;   // no edit made here is kept yet
       case "diverged":
         store.update("sync",function(s){ s.optimistic[e.op]=false; });
         tally(e.op,"mismatch"); tripwireBanner(e.op); return; } }

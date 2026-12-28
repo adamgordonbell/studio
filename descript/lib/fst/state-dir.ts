@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type StateKind = "ignores" | "resolved" | "acks" | "session" | "marks" | "shadow";
+export type StateKind = "ignores" | "resolved" | "acks" | "session" | "marks" | "shadow" | "commands";
 
 const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 

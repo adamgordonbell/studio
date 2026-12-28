@@ -13,6 +13,7 @@ import { LocalBackend, type FstBackend } from "../fst-backend.js";
 import { SaveCheck, startWorker } from "../fst-save-check.js";
 import { printChainAfterReset } from "../return-gate.js";
 import { repairCommand } from "../../lib/mend.js";
+import { ledgerFile } from "./command-ledger.js";
 import { damageNotice } from "./notices.js";
 import { activity, type Activity } from "./activity.js";
 import type { Load } from "./boot.js";
@@ -110,6 +111,7 @@ export async function createApp(o: AppOptions): Promise<App> {
     diverged: () => watch.diverged(),
     onStaleBase: () => watch.proven(),
     watcher: o.shadow,
+    ledgerFile,
   });
   const watch = headWatch({
     known: () => ({ opening: pipeline.session, projectId: pipeline.session.projectId, headRef: pipeline.saved.headRef, inflight: pipeline.inflight, pending: pipeline.pending }),

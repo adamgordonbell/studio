@@ -34,7 +34,7 @@ export type RoomFill = { filled: true; roomDb: number; tape: number } | { filled
 const percentile = (sorted: number[], p: number): number => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
 
 /** s — a dead stretch shorter than this is over before it is heard. */
-const DEAD_MIN_S = 0.04;
+export const DEAD_MIN_S = 0.04;
 
 /** Where the mix is digital silence: every track is off at once, as where two mutes overlap. Tape is never
  *  that silent, so no recorded quiet is taken for it. */

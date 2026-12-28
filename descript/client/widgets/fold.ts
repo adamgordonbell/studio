@@ -311,7 +311,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     if(h?.segIdx!==was?.segIdx||h?.edge!==was?.edge||!same){ IX.hoverEdge=h; IX.hoverSpace=g; draw(); } }
   /** What the thing under the pointer is for, where that is not plain from the look of it. */
   function hoverText(hit: FoldTarget): string {
-    if(hit.kind==="space") return "gap" in hit.at?"drag to make this space longer or shorter; to nothing takes it out":"drag right to put space between these clips";
+    if(hit.kind==="space") return "gap" in hit.at?"drag to make this space longer or shorter; to nothing takes it out. It plays the quiet of the tape beside it, if that can be heard":"drag right to put space between these clips";
     if(hit.kind!=="clip") return "";
     if(hit.sped) return SPED_WHY;   // why nothing on it can be grabbed
     const s=frame?.view.segs[hit.segIdx];

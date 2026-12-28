@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import {
   realityWindow,
   windowEnd,
+  deadSpans,
   rebaseWindowSlices,
   mapLaneToRaw,
   mapWindowToRaw,
@@ -468,5 +469,46 @@ describe("windowEnd — one recording to a window", () => {
   it("so that every window of the comp has a local schedule", () => {
     const at = ends(60), tracks = { N: ["mic"], A: ["mic0", "mic1"] };
     expect(at.slice(0, -1).map((c, i) => realityWindow(segs, tracks, c, at[i + 1]).eligible)).toEqual([true, true, true, true, true]);
+  });
+  const near = segsOf([kept("A", 0, 59), silence(2), kept("A", 60, 60)]);
+  it.each([
+    ["in a pause: inside the clip before it", near, 0, 58.5],
+    ["just before one", near, -1.01, 58.5],
+    ["just after one", near, 1.01, 58.5],
+    ["in the second of two side by side", segsOf([kept("A", 0, 59), silence(0.5), silence(2), kept("A", 60, 60)]), 0, 58.5],
+    ["after a short clip: at its middle", segsOf([kept("A", 0, 59), kept("A", 80, 0.4), silence(2), kept("A", 100, 60)]), 0, 59.2],
+    ["well clear of one: where it would", near, -2, 58],
+    ["in a pause too soon after the start: where it would", near, 58.2, 60.2 + 58],
+  ])("ends %s", (_, segs, c0, end) => {
+    expect(windowEnd(segs, c0, 1000, 60)).toBeCloseTo(end, 9);
+  });
+  it("a pause longer than a window is played in several", () => {
+    const long = segsOf([kept("A", 0, 10), silence(200), kept("A", 10, 10)]);
+    const at = [0]; while (at.at(-1)! < 220) at.push(windowEnd(long, at.at(-1)!, 220, 60));
+    expect(at).toEqual([0, 9.5, 69.5, 129.5, 189.5, 220]);
+  });
+});
+
+describe("deadSpans — where a window plays nothing", () => {
+  const A2 = { A: ["mic0", "mic1"] };
+  const dead = (taus: Tau[], c0: number, c1: number, scenes: RefScenes = { A: [null, null] }) => deadSpans(mapWindowToRaw(realityWindow(segsOf(taus), A2, c0, c1), scenes)).map((g) => g.map((t) => Number(t.toFixed(3))));
+  /** a lane muted from a to b */
+  const muted = (a: number, b: number): SceneSeg[] => [[0, a], [b, 100]].map(([from, to]) => ({ refId: "raw", outStart: asSeq(from), srcStart: asTrack(from), srcEnd: asTrack(to), speed: 1 }));
+  it("a pause, from the end of one fade to the start of the next, as the joins move it", () => {
+    expect(dead([kept("A", 0, 2), kept("A", 5, 2), silence(1), kept("A", 7, 2)], 0, 7)).toEqual([[4 - XF, 5 - 3 * XF]]);
+  });
+  it("a pause at an end of the window, and one that fills it", () => {
+    const taus = [kept("A", 0, 2), silence(4), kept("A", 2, 2)];
+    expect(dead(taus, 4, 7)).toEqual([[0, 2 - XF]]);
+    expect(dead(taus, 1, 3)).toEqual([[1, 2 - XF]]);
+    expect(dead(taus, 3, 5)).toEqual([[0, 2]]);
+  });
+  it("where both lanes are muted, and not where one of them still plays", () => {
+    expect(dead([kept("A", 0, 10)], 0, 10, { A: [muted(2, 4), null] })).toEqual([]);
+    expect(dead([kept("A", 0, 10)], 0, 10, { A: [muted(2, 4), muted(3.5, 6)] })).toEqual([[3.5, 4]]);
+    expect(dead([kept("A", 0, 10)], 0, 10, { A: [muted(2, 4), muted(3.98, 6)] }), "too short to hear").toEqual([]);
+  });
+  it("none for a cut", () => {
+    expect(dead([kept("A", 0, 2), kept("A", 5, 2)], 0, 4)).toEqual([]);
   });
 });

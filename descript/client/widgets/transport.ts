@@ -45,12 +45,13 @@ import { srcToCompAt } from "../../lib/fst/layout.js";
 import { isSourced, segRef } from "../../lib/fst/types.js";
 import { widenPoint, widenSpan, playFrom } from "../aud-policy.js";
 import { nextComp, nextPlay, nextSrc, scheduleClock, sounds, type Clock, type CompEffect, type Going, type PlayEvent, type Scheduled } from "../transport-tick.js";
-import { realityWindow, mapWindowToRaw, windowEnd, type RealityWindow } from "../reality-schedule.js";
+import { realityWindow, mapWindowToRaw, windowEnd, deadSpans, RENDER_SR, type RealityWindow } from "../reality-schedule.js";
 import { pageWindowSlices, ensurePages, PAGE_SEC, PAGE_BYTES } from "../reality-buffers.js";
 import { CAP_BYTES, openAudioStore, pageKey } from "../audio-store.js";
 import { fill, once as onceEach, windowsFrom, type LanePage } from "../audio-fill.js";
-import { renderScheduleWav } from "../reality-render.js";
-import { buildPreviewSchedule } from "../preview-schedule.js";
+import { renderSchedulePcm, renderScheduleWav, roomInWav } from "../reality-render.js";
+import { roomSchedule, roomUnder, type GapSpan } from "../room-under.js";
+import { buildPreviewSchedule, type PreviewSchedule } from "../preview-schedule.js";
 import { PreviewPlayer, PreviewBufferCache, PLAY_LEAD_IN } from "../preview-player.js";
 import { lagWatch, stutterText, type Stutter } from "../stutters.js";
 import { A } from "../dom.js";
@@ -213,9 +214,26 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     if (ctx.state === "suspended" && ctx.resume) void ctx.resume(); // best effort: resume only fails on a closed context
     return rp.mixer;
   }
+  /** How often the client schedules were stopped: what was worked out before a stop is not played after it. */
+  let stops = 0;
+  /** Put the room under the dead stretches of a client window that plays from context time `at`. The window has started:
+   *  this takes 0.1 s or so, and a pause that has begun by then gets the rest of its room. */
+  async function layRoomUnder(mixer: Mixer, schedule: PreviewSchedule, bufs: Map<string, AudioBuffer>, gaps: GapSpan[], at: number): Promise<void> {
+    if (gaps.length === 0) return;
+    const was = stops, pieces = roomUnder(await renderSchedulePcm(schedule, bufs), gaps, RENDER_SR);
+    if (stops !== was) return;
+    const { ctx } = mixer, room = roomSchedule(pieces, RENDER_SR, ctx.currentTime + PLAY_LEAD_IN - at);
+    mixer.player.follow(room, new Map(pieces.map((p, i) => {
+      const buf = ctx.createBuffer(1, p.samples.length, RENDER_SR);
+      buf.copyToChannel(p.samples, 0);
+      return [room.keys[i], buf];
+    })), at);
+    alog("rp.room", { gaps: gaps.length, filled: pieces.length });
+  }
   /** Stop the client schedule (if any) and drop its clock anchor. Called wherever the
    *  comp transport pauses — the pause/bound/drop sites below. */
   function rpStop(): void {
+    stops++;
     rp.mixer?.player.stop();
     rp.active = null;
   }
@@ -292,6 +310,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
         PB.loadingNext = false;
         play("comp", "sound");
         alog("rp.play", { c0: Math.round(c * 100) / 100, c1: Math.round(c1 * 100) / 100, nodes: schedule.nodes.length });
+        layRoomUnder(mixer, schedule, bufs, deadSpans(rw), rp.active.startCtx).catch((e: unknown) => alog("rp.roomFail", String(e)));   // the pause stays silent
         fetchAhead(c1);
         return true;
       },
@@ -364,7 +383,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     return had?had.then((b)=>b??localWindowBlob(c0)):localWindowBlob(c0); }
   /** The window as the server renders it: for one that has no local schedule, like a cut from one recording to
    *  another. Waits for the server to have the edits on screen, or it would render from before them. */
-  const serverWindow=(c0: number): Promise<Blob>=>awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1:endOf(c0)}));
+  const serverWindow=(c0: number): Promise<Blob>=>awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1:endOf(c0)})).then(roomInWav);
   function localWindowBlob(c0: number): Promise<Blob | null> {
     const { rw } = deriveWindow(c0);
     const mixer = rw.eligible ? rpEnsure() : null;
@@ -373,7 +392,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     const paged = ref ? pageWindowSlices(ref, rw.windowSlices) : { windowSlices: [], pages: [] as number[] };
     const bufsP = ref ? ensurePages(mixer.cache, ref, paged.pages, rw.trackCount) : Promise.resolve(new Map<string, AudioBuffer>());
     return bufsP
-      .then((bufs) => renderScheduleWav(buildPreviewSchedule({ windowSlices: paged.windowSlices, windowDur: rw.windowDur, trackCount: rw.trackCount }), bufs))
+      .then((bufs) => renderScheduleWav(buildPreviewSchedule({ windowSlices: paged.windowSlices, windowDur: rw.windowDur, trackCount: rw.trackCount }), bufs, deadSpans(rw)))
       .catch(() => null); // decode/render failure → the /audio break-glass takes it
   }
   /** Load the element's window at c0 for the start or page `gen`. The window is replaced only once

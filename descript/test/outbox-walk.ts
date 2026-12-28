@@ -147,7 +147,9 @@ export async function walk(start: ResolvedProject, seed: number, o: { foreign: b
     const held = new Set(tab.box.heldBack.map((k) => k.id));
     if (!o.foreign) {
       // under other names for the same document, one with no tape to be found by is asked about: never guessed
-      if (o.otherKeys && held.size > 0 && tab.box.heldBack.every((k) => !k.does)) return;
+      // likewise after an undo the server made: by its History row, which can leave the clips in other pieces than
+      // the document before the edit, the one on the page
+      if ((o.otherKeys || trail.some((t) => t.startsWith("undone "))) && held.size > 0 && tab.box.heldBack.every((k) => !k.does)) return;
       if (held.size > 0) throw new Error(`held, with nobody else there: ${tab.box.heldBack.map((k) => `${k.id} ${k.op}: ${k.held?.error}`).join("; ")}`);
       const apart = heardApart(heardIn(end), heardIn(ideal));
       if (apart) throw new Error(`not what the same edits leave: ${apart}`);

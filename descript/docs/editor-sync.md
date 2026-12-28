@@ -94,7 +94,9 @@ An edit goes out with the hash of the document it was made on:
 
 "Asked about": the edit is off the timeline and in the window behind the badge, with where it was and why it
 has no place. **go there** shows the place, **drop it** forgets the edit and what was made on top of it.
-Nothing is guessed. `unsure` is a server that ended in the middle of a save of a project that has changed
+Nothing is guessed. Now and then it asks with nobody else there: an undo of an edit that had been sent is made
+by its History row, which can leave the clips in other pieces than the page shows, and a space or a split made
+after it then has no document of its own. `unsure` is a server that ended in the middle of a save of a project that has changed
 since: the edit may be there already.
 
 The badge is beside the clock: `◌ offline · 3` (orange), `⇡ 3` (blue: the line is there and they are late),

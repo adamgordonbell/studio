@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { asTrack, asRef, plus } from "../lib/clock-types.js";
 import { pieceOf } from "../lib/clip-piece.js";
+import { buildFstEdits } from "../lib/fst/edits.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
 import { noWayBack } from "../lib/fst/recorded-row.js";
@@ -15,7 +16,7 @@ import type { WriteRequest } from "../lib/fst/write-request.js";
 import { compositionSubject } from "../lib/lint/subject.js";
 import type { Issue } from "../lib/lint/types.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import type { ResolvedProject } from "../lib/types.js";
+import { isAudioTau, type ResolvedProject } from "../lib/types.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
 import { tierEdit as uiEdit } from "./ui-edit-slice.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
@@ -153,6 +154,16 @@ describe("rowsForWrite", () => {
     const one = redacted();
     const a = issue(kept().sourceStart + 1, COMP, "um");
     expect(made(one.after, { kind: "undo" }, one.log, {}, { before: [a], after: [] }).rows).toMatchObject([{ op: "revert:redact", via: "undo" }]);
+  });
+
+  it("a space or a split is one row of its own, whatever findings it cleared elsewhere", () => {
+    const cleared = { before: [issue(100, COMP, "gone")], after: [] };
+    const pre = uiEdit(), edits = buildFstEdits(pre, { op: "space", comp: COMP, at: { before: comp().taus.filter(isAudioTau)[1].id }, seconds: 0.5 });
+    const after = applyEdits(pre, edits, { share: true });
+    for (const op of ["space:0.50 s put in", "split"] as const) {
+      const rows = rowsForWrite({ op, at: AT, comp: COMP, pre, edits, after }, cleared);
+      expect(rows.map((r) => ({ op: r.op, finding: "message" in r }))).toEqual([{ op, finding: false }]);
+    }
   });
 
   it("a merge that cleared findings is undone by one ⌘Z, whichever of its rows it takes", () => {

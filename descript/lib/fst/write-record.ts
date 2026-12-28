@@ -21,7 +21,7 @@ import { delta, knownIssue } from "./delta.js";
 import { findingIdOf } from "./finding-id.js";
 import { recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
 import { attributableLanes, buildActionRow, dedupeFindings, newActionId, type ActionEntry, type ResolvedEntry, type Reversal } from "./resolved.js";
-import type { OpLabel } from "./write-request.js";
+import { isWriteOf, type OpLabel } from "./write-request.js";
 
 export interface RecordedWrite extends AppliedWrite {
   op: OpLabel;
@@ -52,7 +52,10 @@ export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Iss
   if (w.rows) return w.rows.map((r) => (mended ? { ...r, mended } : r));
   if (w.reversed) return [reversingRow(w.reversed, w, { at, comp, sequence, via: w.via, by: whole, mended })];
   const { lanes, by } = recordOfWrite(op, w, whole ?? (w.spread && { by: "spread", plan: spreadRecordOf(w.spread, w.after) }));
-  const resolved = findings ? resolvedRows(findings.before, findings.after, { pre: w.pre, op, at, lanes, comp, sequence, by, mended }) : [];
+  // What a space or a split changes is no recording's, so no finding it cleared can be told to be its own: a
+  // longer pause alone moves which silences elsewhere are long for this composition.
+  const ownsNone = isWriteOf(op, "space") || isWriteOf(op, "split");
+  const resolved = findings && !ownsNone ? resolvedRows(findings.before, findings.after, { pre: w.pre, op, at, lanes, comp, sequence, by, mended }) : [];
   const rest = by || resolved.length === 0 ? lanes : lanesLeft(lanes, resolved.map(attributableLanes));
   const rows: ActionEntry[] = resolved.length > 0 && (by || rest.length === 0) ? resolved : [...resolved, buildActionRow({ op, at, lanes: rest, comp: rest.find((l) => l.comp)?.comp ?? comp, sequence, by, mended }, null)];
   return op === "silence-fillers" && !by ? rows.flatMap(eachSilence) : rows;

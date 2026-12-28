@@ -69,6 +69,12 @@ describe("rowCommand", () => {
     expect(cmd(r, action as RowActionSpec)).toMatchObject(want);
   });
 
+  it("a filler with no quiet beside it is muted to its own end: the pause after it may hold a word silent already", () => {
+    const run = { runStart: asRef(50), runEnd: asRef(50.1) };
+    expect(cmd({ ...filler, ...run }, { kind: "silence-filler" }).body).toMatchObject({ s0: 50, s1: 50.1 });
+    expect(cmd({ ...filler, ...run, quiet: { t0: asTrack(49.9), t1: asTrack(50.3) } }, { kind: "silence-filler" }).body).toMatchObject({ s0: 49.9, s1: 50.3 });
+  });
+
   it("the same row and action make the same write for the panel and the command line", () => {
     for (const [r, action] of Object.values(WRITES)) {
       const [p, c] = [PANEL, CLI].map((policy) => cmd(r, action as RowActionSpec, CLIPS, policy));

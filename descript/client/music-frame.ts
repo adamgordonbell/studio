@@ -5,8 +5,9 @@
 // target for a place, a time or a level for a drag. Must not know: the canvas, mouse events, the store, or how an
 // edit is made.
 import { asComp, plus, type CompT, type PlayDur } from "../lib/clock-types.js";
-import { bedLine, decibels, landingOf, mainLevel, type MusicBed, type MusicLayer } from "../lib/fst/music-view.js";
+import { bedLine, decibels, landingOf, mainLevel, stepsOf, type MusicBed, type MusicLayer } from "../lib/fst/music-view.js";
 import { lengthRange } from "../lib/fst/music-edits.js";
+import { landingBy, lineEnds, onLine } from "../lib/fst/music-landing.js";
 import { clipShift, type HeardWord, type VoiceClip } from "../lib/fst/voice-lane.js";
 
 /** px a second, and the time at the left edge */
@@ -67,43 +68,6 @@ export function gridOf(bed: MusicBed): GridLine[] {
   if (bed.ending !== null && land !== null) { add(bed.layers[bed.ending], 0, land); out.push({ t: land, bar: true }); }
   return out;
 }
-/** The bed that plays over `t`, begun before it: what speech there is laid against. */
-export const bedOver = (beds: readonly MusicBed[], t: CompT): MusicBed | null => [...beds].reverse().find((b) => b.start < t - 1e-3 && b.end > t) ?? null;
-
-/** s — a word followed by this much of nothing ends a line. */
-const LINE_GAP = 0.25;
-/** s — nearer than this, a note is heard as on the end of the line. */
-export const ON_LINE_S = 0.15;
-/** Where somebody stops. */
-export function lineEnds(words: readonly HeardWord[]): { t: CompT; text: string }[] {
-  let said = asComp(-1);
-  return words.flatMap((w, i) => {
-    if (w.end > said) said = w.end;
-    const next = words[i + 1];
-    return !next || next.start - said >= LINE_GAP ? [{ t: said, text: w.text }] : [];
-  });
-}
-export interface Landing { t: CompT; /** seconds after the end of the line nearest to it; null: nobody stops near it */ off: PlayDur | null }
-export function landingBy(bed: MusicBed, ends: readonly { t: CompT }[]): Landing | null {
-  const t = landingOf(bed);
-  if (t === null) return null;
-  const off = ends.reduce<number | null>((best, e) => (best === null || Math.abs(t - e.t) < Math.abs(best) ? t - e.t : best), null);
-  return { t, off: off !== null && Math.abs(off) <= 3 ? off : null };
-}
-const onLine = (l: Landing | null): boolean => l !== null && l.off !== null && Math.abs(l.off) <= ON_LINE_S;
-
-/** The bed over a clip that lands on a line the clip takes along when it is shifted, and how long its bars are. */
-export function landsLater(beds: readonly MusicBed[], words: readonly HeardWord[], clip: Pick<VoiceClip, "start">): { bed: MusicBed; bar: PlayDur } | null {
-  const bed = bedOver(beds, clip.start), land = bed && landingBy(bed, lineEnds(words)), bar = bed && lengthRange(bed).step;
-  return bed && land && bar && bed.loop.step?.of === "bar" && onLine(land) && land.t > clip.start ? { bed, bar } : null;
-}
-/** The bed to make longer by as much as a clip is shifted, so that it still lands on its line: when that is whole
- *  bars. Any other shift leaves it, and its landing off its line. */
-export function bedAlong(beds: readonly MusicBed[], words: readonly HeardWord[], clip: Pick<VoiceClip, "start">, by: PlayDur): MusicBed | null {
-  const on = landsLater(beds, words, clip);
-  return on && Math.abs(by) >= on.bar / 2 && Math.abs(by - Math.round(by / on.bar) * on.bar) <= 0.006 && by >= lengthRange(on.bed).least - 1e-3 ? on.bed : null;
-}
-
 // ─── Drags ─────────────────────────────────────────────────────────────────
 
 const SNAP_PX = 10, BEAT_PX = 6;
@@ -280,7 +244,7 @@ export function musicFrame(i: FrameInput): MusicFrame {
   const all = bedsHeld(i.beds, held), moved = i.words.map((word) => ({ ...word, start: asComp(now(word.start)), end: asComp(now(word.start) + word.end - word.start) })), ends = lineEnds(moved);
   const beds = all.map((bed, k): BedBox => {
     const land = landingBy(bed, ends), step = bed.loop.step, level = mainLevel(bed), mine = held !== null && held.on !== "clip" && held.bed.id === i.beds[k].id;
-    const bars = Math.round(bed.layers.slice(bed.loop.from, bed.loop.to + 1).reduce((s, l) => s + l.duration, 0) / (step?.seconds ?? 1));
+    const bars = stepsOf(bed) ?? 0;
     return {
       bed, x: x(bed.start), w: (bed.end - bed.start) * cam.pxps, held: mine,
       layers: bed.layers.map((layer) => ({ layer, x: x(layer.start), w: (layer.end - layer.start) * cam.pxps })),

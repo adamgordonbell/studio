@@ -196,6 +196,11 @@ export function musicBeds(doc: DescriptDocument, rc: ResolvedComposition): Music
 }
 const endOf = (layers: readonly MusicLayer[]): CompT => layers.reduce((t, l) => later(t, l.end), layers[0].end);
 
+/** How many bars, or passes, the loop of a bed is; null where nothing says how long one is. */
+export function stepsOf({ layers, loop: { from, to, step } }: MusicBed): number | null {
+  return step && Math.round(layers.slice(from, to + 1).reduce((s, l) => s + l.duration, 0) / step.seconds);
+}
+
 /**
  * Where the last note of a bed lands, on the clock of its ending's recording: what is put on the end of a spoken
  * line. A document does not say. The file's name may ("ring out lands 2.2s.wav"); failing that an ending with a

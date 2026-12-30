@@ -2,7 +2,8 @@
  *  goes. A bed of two passes of a loop of four 2 s bars, then an ending that lands a bar in. */
 import { describe, expect, it } from "vitest";
 import { asComp, asRef, plus } from "../lib/clock-types.js";
-import { bedAlong, bedsHeld, clampCam, gridOf, landingBy, lengthBy, levelBy, lineEnds, moveBy, musicFrame, musicHitAt, shiftBy, OVERVIEW_H, type FrameInput, type Held } from "../client/music-frame.js";
+import { bedAlong, landingBy, lineEnds } from "../lib/fst/music-landing.js";
+import { bedsHeld, clampCam, gridOf, lengthBy, levelBy, moveBy, musicFrame, musicHitAt, shiftBy, OVERVIEW_H, type FrameInput, type Held } from "../client/music-frame.js";
 import { landingOf, type MusicBed, type MusicLayer } from "../lib/fst/music-view.js";
 import type { HeardWord, VoiceClip } from "../lib/fst/voice-lane.js";
 
@@ -28,10 +29,10 @@ describe("bars and landings", () => {
     expect(gridOf({ ...ONE, loop: { ...ONE.loop, step: null } })).toEqual([]);
   });
   it("a line ends where somebody stops, and a landing is by the nearest", () => {
-    expect(lineEnds(words).map((e) => e.text)).toEqual(["one", "two", "three", "home.", "Then"]);
+    expect(lineEnds(words).map((e) => e.line.split(" ").at(-1))).toEqual(["one", "two", "three", "home.", "Then"]);
     expect(landingOf(ONE)).toBe(28);
-    expect(landingBy(ONE, lineEnds(words))).toEqual({ t: 28, off: 0 });
-    expect(landingBy(ONE, [{ t: asComp(3) }])).toEqual({ t: 28, off: null });
+    expect(landingBy(ONE, lineEnds(words))).toMatchObject({ t: 28, off: 0 });
+    expect(landingBy(ONE, [{ t: asComp(3), line: "one" }])).toMatchObject({ t: 28, off: null });
   });
 });
 

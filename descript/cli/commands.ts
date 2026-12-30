@@ -49,6 +49,7 @@ const LISTED = [
   { name: "patch-word", group: "Build & edit", file: "cli/patch-word.ts", summary: "Patch a misspoken word in place: mute its span (picture keeps playing) + donor take on its own audio layer — dry run + save gate; --apply saves" },
   { name: "add-narration", group: "Build & edit", file: "cli/add-narration.ts", summary: "Voice text-only narration taus with Descript's AI speaker (overdub jobs; native regenerable clips) — live edit through the save gate; --dry-run lists" },
   { name: "beds", group: "Build & edit", file: "cli/beds.ts", summary: "Music beds from plan.json or --score score.md (cue markup compiled to a plan): music WAVs as pinned audio layers (gain, fades, volume keyframes, loop repeats), optional silence opened at a word — dry run + save gate; --apply uploads + saves" },
+  { name: "music", group: "Build & edit", file: "cli/music.ts", summary: "The music already under a composition: list the beds (time, bars, level, the line each lands on, spaces), then move, length, level (all of it or a stretch), remove, space, copy to another composition, or run a JSON list of those as one undo — dry run + save gate; --apply saves" },
   { name: "full-pipeline", group: "Build & edit", file: "inline", summary: "remove-continuers → create-composition → silence, then prints the build step (no apply-effects: dynamics live in the auphonic-enhance masters)" },
 
   // Create & media

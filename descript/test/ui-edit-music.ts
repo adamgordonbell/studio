@@ -41,10 +41,10 @@ export function withMusic(input: DescriptDocument): ResolvedProject {
   let project = resolveProject(input);
   for (const [key, f] of Object.entries(FILES)) {
     const edit = musicMediaRefEdit({ displayName: f.name, duration: f.seconds, channelCount: 1, assetGuid: f.guid, mintId });
-    project = applyEdits(project, [edit]);
+    project = applyEdits(project, [edit], { share: true });
     assets.set(key, { mediaRefId: edit.mediaRef.id, duration: f.seconds, label: f.name });
   }
-  return applyBedsPlan(project, planBeds(project, MUSIC_COMP, parseBedsPlan(PLAN), assets)).project;
+  return applyBedsPlan(project, planBeds(project, MUSIC_COMP, parseBedsPlan(PLAN), assets), { share: true }).project;
 }
 export const readUiEdit = (): DescriptDocument => JSON.parse(gunzipSync(fs.readFileSync(UI_EDIT_FIXTURE)).toString()) as DescriptDocument;
 

@@ -45,8 +45,8 @@ describe("descript CLI command surface", () => {
     expect(missing, `manifest files that don't exist: ${missing.join(", ")}`).toEqual([]);
   });
 
-  it("registers the verbs that write pins (patch-word, beds) in both places", () => {
-    for (const name of ["patch-word", "beds"]) {
+  it("registers the verbs that write pins (patch-word, beds, music) in both places", () => {
+    for (const name of ["patch-word", "beds", "music"]) {
       expect(manifest.has(name), `${name} missing from cli/commands.ts`).toBe(true);
       expect(dispatch.has(name), `${name} missing from cli.sh`).toBe(true);
     }

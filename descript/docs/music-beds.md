@@ -133,6 +133,35 @@ A volume keyframe's `offset` is a time in the WAV, not in the clip: the clip's o
 
 The app writes a wall-clock `sortTiebreaker`. Ours comes from the shared component-order pass, because ids and values in the apply path must be deterministic. Every id is `deterministicId` seeded from the anchor, nudge, ref, span and plan position, so re-applying the same layer is refused.
 
+A gap and its layers are one row in History for each bed, all of a run undone together (`descript revert <project> --run <id>`). A recording that was uploaded for them stays in the project.
+
+## Changing the music that is there
+
+`descript music` works on the beds under a composition however they came there. Every verb but `list` is a dry run until `--apply`, goes through the save gate, and leaves a row in History that `descript revert` takes back to the byte. The operations are Music mode's own (`lib/fst/music-ops.ts` over `music-edits.ts` and `space-edits.ts`).
+
+```bash
+just descript music list   <project> --comp <name> [--json]
+just descript music move   <project> --comp <name> --bed 2 --land "end:home#1" --apply      # or --to <place>, --by <s>
+just descript music length <project> --comp <name> --bed 2 --bars -1 --edge start --apply
+just descript music level  <project> --comp <name> --bed 2 --by -3 --apply                  # or --to <dB>
+just descript music level  <project> --comp <name> --bed 2 --from "end:home#1" --until "word:so#4" --by 4 --ramp 0.3 --apply
+just descript music space  <project> --comp <name> --at "word:so#4" --seconds 1.5 --apply   # 0 closes it
+just descript music remove <project> --comp <name> --all --spaces --apply                   # or --bed <bed>
+just descript music copy   <project> --comp <name> --into <other composition> --apply       # or one: --bed <bed>
+just descript music run    <project> --comp <name> ops.json --apply                         # a list, as one undo
+```
+
+- **A bed** is named by its handle in `list`, which is the start of the id of any of its layers and stays with it as it moves, or by its number, counted when the operation runs. Two beds that come to touch, or hang on one word, are one bed from then on.
+- **A place** is a composition time, `word:<w>#<n>` (where the n-th `<w>` starts) or `end:<w>#<n>` (where it ends). A space goes before a word: a time takes the word that starts nearest, or the space it is in.
+- **`list`** gives each bed's time, bars and tempo, level, volume line, layers, the spaces it plays over, and how far its last note is from the end of the nearest spoken line. In the JSON, levels are dB (−120 for silence) and times are seconds.
+- **`level --from --until`** changes only that stretch of the volume line. The ramps are outside it. `--by` keeps the shape the line has there; `--to` makes it flat.
+- **`space`** splits the clip where nobody is in a word. Beds begun earlier play on. One that lands on a later line gets longer or shorter with it where that is whole bars, and is named where it is not.
+- **`remove --spaces`** closes every pause the bed plays over, whoever opened it, but for those another bed plays over. The dry run lists them. No speech goes.
+- **`copy`** finds each word music hangs on, and each word a space is before, in the other composition: the same word of the same recording, or, for another take, the one place where the five words from there are said. A bed whose word is missing or played twice, or that would run into music already there, is listed under "Not done" and not placed; the exit code is then 3, or 1 when nothing could be placed.
+- **`run`** takes the same verbs and flags as JSON: `[{"do": "level", "bed": 1, "by": -3}, {"do": "space", "at": "word:so#4", "seconds": 1.5}, {"do": "remove", "bed": "all", "spaces": true}]`. If one cannot be done, nothing is.
+
+A project the editor has open is not saved behind its back: use Music mode there, or close it first.
+
 ## In the editor
 
 fst (`descript fst`) plays the beds at 1x with their gain, volume line and fades, past the last word if they go on; `u` turns them off. Above 1x they are off until `u` turns them on. `b` goes into Music mode and out of it: the lanes that cut are hidden and their keys do nothing.

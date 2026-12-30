@@ -1,6 +1,6 @@
 /**
- * music-edits.ts — the edits Music mode makes to a bed: put it somewhere else, make it louder or quieter, make
- * it longer or shorter.
+ * music-edits.ts — the edits Music mode and `descript music` make to a bed: put it somewhere else, make it louder
+ * or quieter, all of it or for a while, make it longer or shorter, take it off, put it on another composition.
  *
  *   in      a composition, a bed by the ids of its layers' scenes, and the change
  *   out     the Edit[], or a refusal
@@ -22,11 +22,13 @@ import { Refused } from "../refused.js";
 import { isSpacer } from "../spacer.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { restoreComponentOrder } from "../store/anchors.js";
+import { makeTrack } from "../store/make.js";
 import { partsBetween } from "../store/swap-parts.js";
 import type { Edit } from "../store/types.js";
 import { shiftEdits } from "./voice-lane.js";
 import type { Composition, DescriptDocument, Effect, PinComponent, PinScene, ResolvedComposition, ResolvedProject, Tau } from "../types.js";
-import { isPin, isVolume, layerTau, lineAt, musicBeds, type LoopRun, type MusicBed, type MusicLayer, type VolumePoint } from "./music-view.js";
+import { formatTimeHundredths } from "../utils.js";
+import { isPin, isVolume, layerTau, lineAt, musicBeds, pinsOf, type LoopRun, type MusicBed, type MusicLayer, type VolumePoint } from "./music-view.js";
 
 export type MusicChange =
   /** its first layer starts there */
@@ -35,6 +37,10 @@ export type MusicChange =
   | { do: "level"; by: number }
   /** its loop this much longer, or shorter: at its end, or at its start with the end staying where it is */
   | { do: "length"; by: PlayDur; edge: "start" | "end" }
+  | { do: "remove" }
+  /** Its volume line from one time to another: times `by`, or at the level `to`. It gets there over `ramp` seconds
+   *  before, and back over as many after. */
+  | { do: "swell"; from: CompT; until: CompT; ramp: PlayDur; as: { by: number } | { to: number } }
   /** A clip of the speech and all after it this much later, or sooner. A bed begun by then stays where it is; one
    *  named by the edit gets longer by as much, so that it still ends where it did. */
   | { do: "space"; clip: string; by: PlayDur };
@@ -72,6 +78,8 @@ export function buildMusicEdits(project: ResolvedProject, { comp, bed: ids, chan
 function bedChanged(project: ResolvedProject, rc: ResolvedComposition, bed: MusicBed, change: BedChange): DescriptDocument {
   return change.do === "move" ? placed(project, rc, bed, bed.layers.map((l) => plus(l.start, change.to - bed.start)))
     : change.do === "level" ? levelled(project.doc, bed, change.by)
+    : change.do === "remove" ? without(project.doc, rc.composition, new Set(bed.layers.map((l) => l.id)))
+    : change.do === "swell" ? swelled(project.doc, bed, change)
     : lengthened(project, rc, bed, change.by, change.edge);
 }
 /** The bed as a change would leave it, to show before it is made. Throws what the edit would. */
@@ -129,6 +137,54 @@ function levelled(doc: DescriptDocument, bed: MusicBed, by: number): DescriptDoc
   if (!(by > 0) || !Number.isFinite(by)) throw new Refused("a level is a number above 0");
   const mine = new Set(bed.layers.map((l) => l.id));
   return withScenes(doc, (s) => (mine.has(s.id) ? withAudio(s, (a) => ({ ...a, gain: round6(Math.min(GAIN_MAX, Math.max(GAIN_MIN, (a.gain ?? 1) * by))) })) : s));
+}
+
+function without(doc: DescriptDocument, comp: Composition, ids: ReadonlySet<string>): DescriptDocument {
+  const pins = must(comp.timeline.pins, "pins of a composition with music");
+  const left: Composition = { ...comp, timeline: { ...comp.timeline, pins: { ...pins, components: pins.components.filter((c) => !(isPin(c) && ids.has(c.sceneId))) } } };
+  return { ...withComp(doc, left), pinScenes: (doc.pinScenes ?? []).filter((s) => !ids.has(s.id)) };
+}
+
+/** The volume line taken up or down over a stretch. The points there are stay, each with its own share of it. */
+function swelled(doc: DescriptDocument, bed: MusicBed, { from, until, ramp, as }: Extract<MusicChange, { do: "swell" }>): DescriptDocument {
+  if (!(until > from)) throw new Refused("that stretch ends before it begins");
+  if (!(ramp >= 0)) throw new Refused("a ramp is 0 seconds or more");
+  const [level] = Object.values(as);
+  if (!(level >= 0) || !Number.isFinite(level)) throw new Refused("a level is a number, 0 or above");
+  // a step has to have a length too, or its two points are one
+  const over = Math.max(ramp, 0.001), lo = plus(from, -over), hi = plus(until, over);
+  if (bed.end <= from || bed.start >= until) throw new Refused(`the bed does not play between ${formatTimeHundredths(from)} and ${formatTimeHundredths(until)}`);
+  const share = (t: CompT): number => Math.max(0, Math.min(1, (t - lo) / over, (hi - t) / over));
+  const taken = idsInUse(doc), layers = new Map(bed.layers.map((l) => [l.id, l]));
+  return withScenes(doc, (scene) => {
+    const l = layers.get(scene.id);
+    if (!l || l.end <= lo || l.start >= hi) return scene;
+    if (!(l.gain > 0)) throw new Refused(`"${l.name}" is muted`);
+    const on = (t: CompT): RefT => plus(l.offset, (t - l.start) * l.speed), when = (p: RefT): CompT => plus(l.start, (p - l.offset) / l.speed);
+    const now = (at: RefT): number => {
+      const had = lineAt(l.line, at), s = share(when(at)), value = "by" in as ? had * (1 + (as.by - 1) * s) : had + (as.to / l.gain - had) * s;
+      if (value > GAIN_MAX + 1e-6 && s > 0) throw new Refused(`that is louder than the volume line goes (${GAIN_MAX} times the recording): turn the bed up as a whole`);
+      return round6(value);
+    };
+    const mine = l.line.map((p): VolumePoint => ({ offset: p.offset, value: now(p.offset) }));
+    const bends = [l.start, lo, from, until, hi, l.end].filter((t) => t >= l.start && t <= l.end).map((t) => at6(on(t))).filter((o, i, all) => all.findIndex((x) => Math.abs(x - o) < 1e-4) === i && !mine.some((p) => Math.abs(p.offset - o) < 1e-4));
+    const line = [...mine, ...bends.map((offset): VolumePoint => ({ offset, value: now(offset) }))].sort((a, b) => a.offset - b.offset);
+    return withAudio(scene, (a) => ({ ...a, effects: lined(a.effects, line, uniqueId(`${scene.id}|volume`, taken)) }));
+  });
+}
+
+/** The same bed on another composition of the project too, from `start` on. */
+export function buildMusicCopy(project: ResolvedProject, { from, bed: ids, into, start }: { from: string; bed: string[]; into: string; start: CompT }): Edit[] {
+  const source = requireComposition(project.compositions, from), rc = requireComposition(project.compositions, into), { doc } = project, bed = bedOf(doc, source, ids);
+  const taken = idsInUse(doc), scenes = new Map((doc.pinScenes ?? []).map((s) => [s.id, s])), pins = new Map(pinsOf(source.composition).map((c) => [c.sceneId, c]));
+  const made = bed.layers.map((l) => {
+    const seed = `${l.id}|copy|${rc.composition.id}`, scene = copyOf(mustGet(scenes, l.id, "layer of a bed"), seed, taken);
+    return { scene, pin: { ...structuredClone(mustGet(pins, l.id, "pin of a layer")), id: uniqueId(`${seed}|component`, taken), sceneId: scene.id } };
+  });
+  const comp = rc.composition, track = comp.timeline.pins ?? makeTrack("pinsTrack", [], uniqueId(`${comp.id}|music-pins`, taken));
+  const on = withDoc(project, withComp({ ...doc, pinScenes: [...(doc.pinScenes ?? []), ...made.map((m) => m.scene)] }, { ...comp, timeline: { ...comp.timeline, pins: track } }));
+  const next = placed(on, requireComposition(on.compositions, into), { layers: made.map((m) => ({ id: m.scene.id })) }, bed.layers.map((l) => plus(start, l.start - bed.start)), made.map((m) => m.pin));
+  return [{ type: "swapParts", parts: partsBetween(doc, next) }];
 }
 
 // ─── Where a bed is ─────────────────────────────────────────────────────────
@@ -302,6 +358,8 @@ export function musicSays(change: MusicChange): string {
     case "move": { const t = Math.max(0, change.to), m = Math.floor(t / 60), s = t - m * 60; return `moved to ${m}:${s < 9.95 ? "0" : ""}${s.toFixed(1)}`; }
     case "level": { const db = 20 * Math.log10(change.by); return `${Math.abs(db).toFixed(1)} dB ${db < 0 ? "quieter" : "louder"}`; }
     case "space": return `speech ${Math.abs(change.by).toFixed(2)} s ${change.by < 0 ? "sooner" : "later"}`;
+    case "remove": return "taken off";
+    case "swell": return `another level for ${(change.until - change.from).toFixed(1)} s`;
     case "length": return `${Math.abs(change.by).toFixed(2)} s ${change.by < 0 ? "shorter" : "longer"} at its ${change.edge}`;
   }
 }

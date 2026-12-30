@@ -121,6 +121,11 @@ case "$command" in
     if [[ $# -lt 2 ]]; then echo "Usage: descript beds <project> --comp <name> (<plan.json> | --score <score.md>) [--apply]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/beds.ts "$@"
     ;;
+  music)
+    # The music that is there: list, move, length, level, remove, space, copy, or run a JSON list of them. DRY RUN unless --apply; list only reads.
+    if [[ $# -lt 2 ]]; then echo "Usage: descript music list|move|length|level|remove|space|copy|run <project> --comp <name> [the verb's flags] [--apply] [--json]   (descript help music)"; exit 2; fi
+    cd "$DESCRIPT_DIR" && npx tsx cli/music.ts "$@"
+    ;;
   build)
     cd "$DESCRIPT_DIR" && npx tsx cli/build-project.ts "$@"
     ;;

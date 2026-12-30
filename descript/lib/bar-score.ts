@@ -3,12 +3,14 @@
  * talk starts, how loud. What `descript music add` reads; docs/music-beds.md has the format.
  *
  *   in      the parsed JSON of a score file
- *   out     its beds, checked, every default filled in
+ *   out     its beds, checked, every default filled in but the two levels, which go by the music (fst/music-limits.ts)
  *   owns    the fields, what each may be, and the message for one that is not
  *   not     the project, the sound, or when anything plays in seconds (lib/bar-score-plan.ts)
  *
  * (`lib/score.ts` is another thing: cue marks in a script, for `descript beds --score`.)
  */
+
+import { MUSIC_TIMES } from "./fst/music-limits.js";
 
 export interface BarPiece {
   /** absolute path of the recording */
@@ -22,7 +24,7 @@ export interface BarPiece {
   toEnd: boolean;
   /** the bar of the bed it starts on */
   on: number;
-  /** dB beside the other pieces, that of its take with it */
+  /** dB beside the other pieces, that of its take with it; on top of what evens the takes out (`match`) */
   gain: number;
 }
 /** A layer on top of the pieces: a lead, a pad. It goes up and down with them, and is part of the bed. */
@@ -51,6 +53,8 @@ export interface BarLine {
 export interface BarBed {
   bpm: number;
   pieces: BarPiece[];
+  /** the takes are brought to one loudness, by the bars of each that play */
+  match: boolean;
   over: BarOver[];
   /** where the music starts: a time, "word:<w>#n" (its first sound) or "end:<w>#n" (its last), and seconds after that */
   in: string | number;
@@ -58,8 +62,8 @@ export interface BarBed {
   talk: BarLine[];
   /** the first line after the music, which it does not play under on purpose */
   next?: BarLine;
-  /** dB beside the voice while the talk is silent for `quiet` s or more, and under it; a change takes `ramp` s */
-  level: { alone: number; under: number; quiet: number; ramp: number };
+  /** dB beside the voice while the talk is silent for `quiet` s or more, and under it, where the score says; a change takes `ramp` s */
+  level: { alone?: number; under?: number; quiet: number; ramp: number };
   /** s after the last note lands: it starts to die, and is gone */
   ring?: { dieFrom: number; goneBy: number };
 }
@@ -95,7 +99,7 @@ const either = (raw: Read, a: string, b: string, where: string): void => {
   if ((raw[a] === undefined) === (raw[b] === undefined)) throw new Error(`${where}: needs ${a} or ${b}, and only one`);
 };
 
-const BED_FIELDS = { take: TAKE, takes: OBJECT, over: LIST, bpm: BPM, firstBeat: FROM_0, pieces: LIST, in: PLACE, inGap: NUMBER, talk: { ...LIST, ok: Array.isArray }, next: OBJECT, level: OBJECT, ring: OBJECT };
+const BED_FIELDS = { take: TAKE, takes: OBJECT, over: LIST, bpm: BPM, firstBeat: FROM_0, pieces: LIST, match: YES_NO, in: PLACE, inGap: NUMBER, talk: { ...LIST, ok: Array.isArray }, next: OBJECT, level: OBJECT, ring: OBJECT };
 
 function lineOf(raw: unknown, where: string): BarLine {
   const l = read(raw, where, { word: WORD, bar: FROM_0, after: FROM_0 }, ["word"]);
@@ -160,10 +164,10 @@ function bedOf(raw: Read, where: string): BarBed {
   if (ring && ring.goneBy <= ring.dieFrom) throw new Error(`${where}.ring: goneBy has to be after dieFrom`);
   if (ring && !pieces[pieces.length - 1].toEnd) throw new Error(`${where}.ring: nothing rings: the last piece stops on its bar. Give it "toEnd": true`);
   return {
-    bpm: b.bpm as number, pieces, over: ((b.over ?? []) as unknown[]).map((o, i) => overOf(o, take, `${where}.over[${i}]`)), in: b.in as string | number, inGap: (b.inGap ?? 0) as number,
+    bpm: b.bpm as number, pieces, match: b.match !== false, over: ((b.over ?? []) as unknown[]).map((o, i) => overOf(o, take, `${where}.over[${i}]`)), in: b.in as string | number, inGap: (b.inGap ?? 0) as number,
     talk: ((b.talk ?? []) as unknown[]).map((l, i) => lineOf(l, `${where}.talk[${i}]`)),
     ...(b.next === undefined ? {} : { next: lineOf(b.next, `${where}.next`) }),
-    level: { alone: -5.5, under: -10, quiet: 1.3, ramp: 0.45, ...level },
+    level: { ...MUSIC_TIMES, ...level },
     ...(ring ? { ring } : {}),
   };
 }

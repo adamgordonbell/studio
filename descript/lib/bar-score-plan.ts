@@ -5,19 +5,21 @@
  *           speech of a stretch of the composition as samples
  *   out     the project with the talk moved onto its bars and the music laid under it, a row per bed, and the table
  *           of what happened when; or a refusal that says by how much something does not fit
- *   owns    where a pause is opened or closed so that a line's first sound is on its bar, how the pieces join, and
- *           the volume line
+ *   owns    where a pause is opened or closed so that a line's first sound is on its bar, how the pieces join, how
+ *           their takes are brought to one loudness, and the volume line
  *   not     reading the sound (lib/audio/quiets.ts), where it comes from, saving (cli/music-add.ts)
  *
  * Nothing is taken from the words but which sound is meant: they are up to 0.35 s off it. Of a recording only quiet
  * is ever left out, and of the talk nothing.
  */
+import { lowShare } from "./audio/low-share.js";
 import { hearingOf, levelFrom, quietestIn, quietsIn, voiceLevel, type Hearing, type Quiet } from "./audio/quiets.js";
 import { barSeconds, lastBar, type BarBed, type BarLine, type BarOver, type BarPiece } from "./bar-score.js";
 import { pieceOf } from "./clip-piece.js";
 import { earlier, later, plus, zero, type CompT, type RefT } from "./clock-types.js";
 import { clipOut, clipSrc, compPlaces, type PlacedClip } from "./coordinate-clock.js";
 import { buildMusicEdits, GAIN_MAX } from "./fst/music-edits.js";
+import { kindOf, MUSIC_LEVELS, PHRASE_MOST, type MusicKind } from "./fst/music-limits.js";
 import { placeNamed, wordNamed } from "./fst/music-ops.js";
 import { musicBeds, OVER, type MusicBed } from "./fst/music-view.js";
 import { spaceOfLength } from "./fst/space-edits.js";
@@ -242,7 +244,7 @@ function mustReach(p: BarPiece | BarOver, take: Pick<BarTake, "duration" | "labe
 }
 
 /** The layers on top, `at` from the start of the bed. `gain` is what the pieces have, whose level is `music` dB. */
-function layOver(bed: BarBed, { sr, takes }: Pick<Ear, "sr" | "takes">, gain: number, music: number): PlannedLayer[] {
+function layOver(bed: BarBed, { sr, takes }: Sounds, gain: number, music: number): PlannedLayer[] {
   const bar = barSeconds(bed), land = lastBar(bed) * bar;
   return bed.over.map((o, i) => {
     const take = mustGet(takes, o.file, "recording"), from = pieceFrom(o, bar), long = o.bars * bar, at = o.on * bar;
@@ -256,8 +258,93 @@ function layOver(bed: BarBed, { sr, takes }: Pick<Ear, "sr" | "takes">, gain: nu
   });
 }
 
+type Sounds = Pick<Ear, "sr" | "takes">;
+/** Pieces of bars, by the recording: one that is there under two paths is one take. */
+function byTake(bed: BarBed, { takes }: Sounds): { take: BarTake; pieces: BarPiece[] }[] {
+  const by = new Map<string, { take: BarTake; pieces: BarPiece[] }>();
+  for (const p of bed.pieces) {
+    const take = mustGet(takes, p.file, "recording"), had = by.get(take.mediaRefId);
+    if (had) had.pieces.push(p);
+    else by.set(take.mediaRefId, { take, pieces: [p] });
+  }
+  return [...by.values()];
+}
+/** dB — several stretches together, by how long each is. */
+const together = (parts: readonly { db: number; bars: number }[]): number => 10 * Math.log10(parts.reduce((s, x) => s + x.bars * 10 ** (x.db / 10), 0) / parts.reduce((s, x) => s + x.bars, 0));
+const signed = (db: number): string => `${db < 0 ? "−" : "+"}${Math.abs(db).toFixed(1)}`;
+const said = (n: number): string => String(round(n, 100));
+
+/** dB — a take evened out by this much, whose own gain goes the same way by as much, was likely evened out by hand. */
+const TWICE_DB = 1.5;
+
+/** dB — the least of the gains a score gives the bars of a take. */
+const handGain = (pieces: readonly BarPiece[]): number => pieces.filter((p) => p.bars > 0).map((p) => p.gain).reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
+
+/** The bed with its takes brought to the loudness of the first, each by the bars of it that play; `gain` stays on top.
+ *  A last note alone says nothing of its take. */
+export function matchTakes(bed: BarBed, ear: Sounds): { bed: BarBed; notes: string[] } {
+  if (!bed.match) return { bed, notes: [] };
+  const bar = barSeconds(bed), notes: string[] = [], by = new Map<BarPiece, number>();
+  const heard = byTake(bed, ear).map(({ take, pieces }) => {
+    const parts = pieces.filter((p) => p.bars > 0).map((p) => ({ bars: p.bars, db: levelFrom(take.pcm, ear.sr, pieceFrom(p, bar), p.bars * bar) }));
+    return { take, pieces, db: parts.length ? together(parts) : null };
+  });
+  const first = heard.find((t) => t.db !== null);
+  if (!first || first.db === null || heard.length < 2) return { bed, notes };
+  for (const t of heard) {
+    if (t === first) continue;
+    if (t.db === null) { notes.push(`${t.take.label}: only its last note plays, which is not matched to ${first.take.label}; "gain" sets it`); continue; }
+    const even = round(first.db - t.db, 10);
+    if (!even) continue;
+    for (const p of t.pieces) by.set(p, even);
+    notes.push(`${t.take.label} is ${Math.abs(even).toFixed(1)} dB ${even < 0 ? "louder" : "quieter"} than ${first.take.label} over the bars that play, so it gets ${signed(even)} dB`);
+    const hand = round(handGain(t.pieces) - handGain(first.pieces), 10);
+    if (Math.abs(even) >= TWICE_DB && Math.abs(hand) >= TWICE_DB && Math.sign(hand) === Math.sign(even)) notes.push(`the score's own gain of ${signed(hand)} dB beside ${first.take.label} comes on top of that. If it was there to even the takes out, take it out, or say "match": false`);
+  }
+  return { bed: { ...bed, pieces: bed.pieces.map((p) => ({ ...p, gain: p.gain + (by.get(p) ?? 0) })) }, notes };
+}
+
+/** bars — a take is looked at in phrases of this many, and a rest shorter than the least goes with the one before it */
+const PHRASE_BARS = 4, PHRASE_LEAST = 2;
+/** Bars that are much louder or quieter than the rest of what plays of their take, where no gain says that somebody knows. */
+export function unevenBars(bed: BarBed, ear: Sounds): string[] {
+  const bar = barSeconds(bed);
+  return byTake(bed, ear).flatMap(({ take, pieces }) => {
+    const phrases = pieces.filter((p) => p.bars >= PHRASE_LEAST).flatMap((p) => {
+      const n = Math.max(1, Math.floor(p.bars / PHRASE_BARS) + (p.bars % PHRASE_BARS >= PHRASE_LEAST ? 1 : 0));
+      return Array.from({ length: n }, (_, i) => {
+        const from = p.bar + i * PHRASE_BARS, bars = i === n - 1 ? p.bar + p.bars - from : PHRASE_BARS;
+        return { p, from, bars, db: levelFrom(take.pcm, ear.sr, plus(zero<RefT>(), p.firstBeat + from * bar), bars * bar) + p.gain };
+      });
+    });
+    const usual = middle(phrases), seen = new Set<string>();
+    return phrases.flatMap(({ p, from, bars, db }) => {
+      const off = db - usual, name = `bars ${said(from)}–${said(from + bars)}`;
+      if (p.gain !== 0 || Math.abs(off) <= PHRASE_MOST || seen.has(name)) return [];
+      seen.add(name);
+      return [`${name} of ${take.label} are ${Math.abs(off).toFixed(1)} dB ${off > 0 ? "louder" : "quieter"} than most of what plays of it. If that is not meant, "gain": ${(-off).toFixed(1)} on a piece of just those bars evens it out`];
+    });
+  });
+}
+/** The level half of the bars are under. */
+function middle(phrases: readonly { db: number; bars: number }[]): number {
+  const all = [...phrases].sort((a, b) => a.db - b.db), half = all.reduce((s, x) => s + x.bars, 0) / 2;
+  let n = 0;
+  for (const x of all) if ((n += x.bars) >= half) return x.db;
+  return 0;
+}
+
+/** Whether what plays is mostly bass. */
+function kindOfBed(bed: BarBed, { sr, takes }: Sounds): MusicKind {
+  const bar = barSeconds(bed);
+  return kindOf(lowShare(bed.pieces.map((p) => { const from = pieceFrom(p, bar) * sr; return mustGet(takes, p.file, "recording").pcm.subarray(Math.round(from), Math.round(from + Math.max(1, p.bars * bar) * sr)); }), sr));
+}
+/** The levels of a bed: the score's, and what music of its kind is given where that says nothing. */
+export type Levels = Required<BarBed["level"]>;
+export const levelsFor = ({ level }: Pick<BarBed, "level">, kind: MusicKind): Levels => ({ ...MUSIC_LEVELS[kind].aim, ...level });
+
 /** How loud the pieces are over their bars, each at its own gain. */
-function musicLevel(bed: BarBed, { sr, takes }: Pick<Ear, "sr" | "takes">): number {
+function musicLevel(bed: BarBed, { sr, takes }: Sounds): number {
   const bar = barSeconds(bed);
   let sum = 0, long = 0;
   for (const p of bed.pieces) {
@@ -272,8 +359,8 @@ function musicLevel(bed: BarBed, { sr, takes }: Pick<Ear, "sr" | "takes">): numb
 
 /** The volume line, in seconds from the start of the bed: 1 while nobody speaks for `quiet` s or more, `under` beneath
  *  the talk, over in `ramp` s and down again as the voice starts; and the last note dying. `talk`: its sounds. */
-export function volumeLine(bed: BarBed, talk: readonly { from: number; to: number }[], length: number): Keyframe[] {
-  const { alone, under, quiet, ramp } = bed.level, low = ratio(under - alone), points: Keyframe[] = [];
+export function volumeLine(bed: BarBed, levels: Levels, talk: readonly { from: number; to: number }[], length: number): Keyframe[] {
+  const { alone, under, quiet, ramp } = levels, low = ratio(under - alone), points: Keyframe[] = [];
   const lines: { from: number; to: number }[] = [];
   for (const s of talk) {
     const last = lines[lines.length - 1];
@@ -342,8 +429,10 @@ export async function planBarScore(project: ResolvedProject, comp: string, beds:
   return made;
 }
 
-async function planBed(project: ResolvedProject, comp: string, bed: BarBed, index: number, ear: Ear, { replace = false, mine }: { replace?: boolean; mine: ReadonlySet<string> }): Promise<BarBedMade> {
-  const bar = barSeconds(bed), notes: string[] = [], refs = new Set(bed.pieces.flatMap((p) => { const t = mustGet(ear.takes, p.file, "recording"); return [t.mediaRefId, ...(t.also ?? [])]; }));
+async function planBed(project: ResolvedProject, comp: string, asked: BarBed, index: number, ear: Ear, { replace = false, mine }: { replace?: boolean; mine: ReadonlySet<string> }): Promise<BarBedMade> {
+  const { bed, notes } = matchTakes(asked, ear), levels = levelsFor(bed, kindOfBed(bed, ear));
+  notes.push(...unevenBars(asked, ear));
+  const bar = barSeconds(bed), refs = new Set(bed.pieces.flatMap((p) => { const t = mustGet(ear.takes, p.file, "recording"); return [t.mediaRefId, ...(t.also ?? [])]; }));
   const rc0 = requireComposition(project.compositions, comp), spoken = placeNamed(project, rc0, bed.in);
   const music = musicLevel(bed, ear), length = Math.max(...[...layPieces(bed, ear.takes), ...layOver(bed, ear, 1, music)].map((l) => l.at + l.duration));
 
@@ -400,16 +489,16 @@ async function planBed(project: ResolvedProject, comp: string, bed: BarBed, inde
   const over = from - start + pcm.length / ear.sr;
   const sounds = [from - start, ...quiets.map((q) => q.to)].map((t, i) => ({ from: t, to: quiets[i]?.from ?? over })).filter((x) => x.to - x.from > 0.02);
 
-  const gain = ratio(voice + bed.level.alone - music), flat = [...layPieces(bed, ear.takes, gain), ...layOver(bed, ear, gain, music)];
+  const gain = ratio(voice + levels.alone - music), flat = [...layPieces(bed, ear.takes, gain), ...layOver(bed, ear, gain, music)];
   const loudest = Math.max(...flat.map((l) => l.gain)), quietest = flat.find((l) => l.gain === loudest);
   if (loudest > GAIN_MAX) throw new Refused(`${quietest?.label ?? "a recording"} is too quiet: it would need ${(20 * Math.log10(loudest)).toFixed(1)} dB more to be as loud as the score has it, and ${(20 * Math.log10(GAIN_MAX)).toFixed(0)} is the most. Make the file louder`);
-  const line = volumeLine(bed, sounds, length), layers = flat.map((l) => ({ ...l, keyframes: sliceKeyframes(line, l.at, l.duration) }));
+  const line = volumeLine(bed, levels, sounds, length), layers = flat.map((l) => ({ ...l, keyframes: sliceKeyframes(line, l.at, l.duration) }));
   const others = bedsOn(talk.project, comp).filter((b) => span(b, start, end));
   if (others.length) throw new Refused(`there is music there already, at ${others.map((b) => `${at(b.start)}–${at(b.end)}`).join(" and ")}: \`descript music remove\` it first, or pass --replace`);
   const planned = { comp: cname(rc), compositionId: rc.composition.id, beds: [{ index, spec: { at: start, clips: [] }, atTime: start, gap: 0, anchorMode: "bed" as const, layers, length, warnings: [] }] };
   const after = applyBedsPlan(talk.project, planned, { share: true }).project;
 
-  const levelAt = (t: number): number => round(bed.level.alone + 20 * Math.log10(Math.max(1e-6, lineAt(line, t))), 10);
+  const levelAt = (t: number): number => round(levels.alone + 20 * Math.log10(Math.max(1e-6, lineAt(line, t))), 10);
   for (const r of rows) if (r.at < end) r.music = levelAt(r.at - start);
   const land = lastBar(bed), rings = bed.pieces[bed.pieces.length - 1].toEnd, t = plus(start, land * bar);
   const all: BarRow[] = [

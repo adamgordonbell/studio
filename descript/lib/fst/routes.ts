@@ -13,6 +13,7 @@
  * plain numbers; each body field's comment names the clock the server reads it on.
  */
 import type { Deed } from "./commands/command.js";
+import type { MusicChange } from "./music-edits.js";
 import type { Did } from "./did.js";
 import type { CompT, RefT, SeqT } from "../clock-types.js";
 import type { RuleName } from "../lint/rule-names.js";
@@ -515,6 +516,12 @@ export interface SplitBody extends CompEdit {
   space?: number;
 }
 
+/** A bed of music, by the ids of its layers' scenes, and what is done to it. */
+export interface MusicBody extends CompEdit {
+  bed: string[];
+  change: MusicChange;
+}
+
 export interface RedactBody extends EditCommon {
   track: TrackTarget;
   /** which clock s0 and s1 are on: that speaker's own track, or the sequence */
@@ -806,6 +813,7 @@ export interface Routes {
   "/edit/absorb": Write<AbsorbBody>;
   "/edit/space": Write<SpaceBody>;
   "/edit/split": Write<SplitBody>;
+  "/edit/music": Write<MusicBody>;
   "/edit/redact": Write<RedactBody>;
   "/edit/restore": Write<RestoreBody>;
   "/edit/remove-pool": Write<RemovePoolBody>;

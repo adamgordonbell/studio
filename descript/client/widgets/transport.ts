@@ -45,7 +45,7 @@ import { srcToCompAt } from "../../lib/fst/layout.js";
 import { isSourced, segRef } from "../../lib/fst/types.js";
 import { widenPoint, widenSpan, playFrom } from "../aud-policy.js";
 import { nextComp, nextPlay, nextSrc, scheduleClock, sounds, type Clock, type CompEffect, type Going, type PlayEvent, type Scheduled } from "../transport-tick.js";
-import { realityWindow, mapWindowToRaw, windowEnd, deadSpans, RENDER_SR, type RealityWindow } from "../reality-schedule.js";
+import { realityWindow, mapWindowToRaw, windowEnd, deadSpans, REALITY_XFADE, RENDER_SR, type RealityWindow } from "../reality-schedule.js";
 import { pageWindowSlices, ensurePages, PAGE_SEC, PAGE_BYTES } from "../reality-buffers.js";
 import { CAP_BYTES, openAudioStore, pageKey } from "../audio-store.js";
 import { fill, once as onceEach, windowsFrom, type LanePage } from "../audio-fill.js";
@@ -54,6 +54,8 @@ import { roomSchedule, roomUnder, type GapSpan } from "../room-under.js";
 import { buildPreviewSchedule, type PreviewSchedule } from "../preview-schedule.js";
 import { PreviewPlayer, PreviewBufferCache, PLAY_LEAD_IN } from "../preview-player.js";
 import { lagWatch, stutterText, type Stutter } from "../stutters.js";
+import { createMusicAudio, type MusicAudio } from "../music-audio.js";
+import { musicHeard, playEnd, soundsAfter } from "../music-schedule.js";
 import { A } from "../dom.js";
 import { readTime } from "../../lib/utils.js";
 import { apiBlob, apiUrl } from "../api.js";
@@ -70,6 +72,8 @@ export interface TransportDeps {
   ensureVisible: (t: CompT) => void;
   /** navigation jump: select + center on comp-time t (widgets/fold.ts nav, via a main.ts forwarder) */
   jumpTo: (t: CompT) => void;
+  /** a file of music has come in: what draws it can */
+  musicLoaded: () => void;
 }
 
 export interface TransportWidget {
@@ -96,12 +100,17 @@ export interface TransportWidget {
   resetSrcPanel: () => void;
   /** pause the comp transport — the exact inline block the project picker ran */
   pauseComp: () => void;
+  /** the files the music is in, for the lane that draws them */
+  music: MusicAudio;
+  /** music heard, or not, at the speed there is now */
+  toggleMusic: () => void;
   /** reality-playback observability for the __fst test hook: which path the comp
    *  transport is on and whether a client schedule is live */
   realityState: () => { active: boolean; lastPath: "client" | "element" | null };
 }
 
 export function createTransport(deps: TransportDeps): TransportWidget {
+  const M = store.state.music;
   const { draw, compToX, clampScroll, ensureVisible, jumpTo } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
@@ -123,7 +132,22 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   const HEARD_LATE_MS = 60;
   const SRCWIN = 60;
   /** Where the comp window from `c` ends (client/reality-schedule.ts). */
-  const endOf=(c: number): number=>windowEnd(V.segs,c,V.total,WIN);
+  const endOf=(c: number): number=>inTail(c)?end():windowEnd(V.segs,c,V.total,WIN);
+  // ── music (client/music-audio.ts) ──
+  const music=createMusicAudio({ comp:()=>V.comp, onLoad:()=>deps.musicLoaded() });
+  const heard=(): boolean=>musicHeard(M.heard,PB.rate);
+  /** Playback goes on past the last word while music does. */
+  const end=(): CompT=>heard()?playEnd(V.total,V.beds):V.total;
+  const inTail=(c: number): boolean=>c>=V.total-0.01&&end()>c+0.01;
+  const bedsIn=(c0: number,c1: number)=>V.beds.filter((b)=>b.end>c0&&b.start<c1);
+  /** The music of the window just set going. Off, it runs silent, so that it can be turned on in its place. */
+  function layMusic(c0: number,c1: number,seams: readonly number[]){ if(!rp.mixer||!rp.active) return;
+    const from=asComp(c0); music.lay(rp.mixer.ctx,V.beds,from,asComp(c1),rp.active.startCtx,(t)=>soundsAfter(t,from,seams,REALITY_XFADE)); }
+  function toggleMusic(){ if(PB.rate>1) M.heard.fast=!M.heard.fast; else M.heard.slow=!M.heard.slow;
+    music.hear(heard()); showMusic(); ahead=null;
+    if(!rp.active&&V.beds.length) dropAudioWindows()(); }   // an element's window has the music in it, or not
+  function showMusic(){ const b=A("#musicOn"), on=heard(); b.classList.toggle("on",on); b.innerHTML=on?"&#9835; on":"&#9835; off";
+    b.title=(on?"music plays":PB.rate>1?"music is off above 1\u00d7":"music is off")+" \u2014 u turns it "+(on?"off":"on"); }
 
   // ── field diagnostics: window.__audLog, a ring buffer of every transport event with its
   // args (last 80). When a play gesture misbehaves in a real session, read this in the
@@ -235,6 +259,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function rpStop(): void {
     stops++;
     rp.mixer?.player.stop();
+    music.stop();
     rp.active = null;
   }
   /**
@@ -251,12 +276,14 @@ export function createTransport(deps: TransportDeps): TransportWidget {
    *  startAt probe for whether the element path can render locally (defer bypass). */
   function deriveWindow(c: number): { rw: RealityWindow; c1: number } {
     const c1 = endOf(c);
+    if (inTail(c)) return { rw: { windowSlices: [], windowDur: c1 - c, trackCount: 0, fetchSpans: [], seamTimes: [], eligible: true }, c1 };   // nobody speaks any more
     return { rw: mapWindowToRaw(realityWindow(V.segs, V.refTracks, c, c1), V.refScenes), c1 };
   }
   /** Fetch the audio of the window after this one while this one plays, so a slow line does not stop
    *  playback at the join. Best effort: a page that fails is asked for again when its window starts. */
   function fetchAhead(c: number): void {
     if (c >= V.total - 0.05 || !rp.mixer) return;
+    void music.ready(bedsIn(c, endOf(c)));
     const { rw } = deriveWindow(c);
     const ref = rw.eligible ? rw.fetchSpans[0]?.ref : undefined;
     if (!ref) { if (!rw.eligible) renderAhead(c); return; }
@@ -286,6 +313,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     const bufsP = ref ? ensurePages(mixer.cache, ref, paged.pages, rw.trackCount) : Promise.resolve(new Map<string, AudioBuffer>());
     return bufsP.then(
       async (bufs) => {
+        if (heard()) await music.ready(bedsIn(c, c1));
         if (!rp.active) await elementRanOut(media.audio);
         if (gen !== winGen) {
           alog("rp.stale", { gen });
@@ -303,6 +331,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
           const startCtx = mixer.player.play(schedule, bufs);
           rp.active = { startHeadC: c, startCtx, dur: schedule.duration, behind: false };
         }
+        layMusic(c, c1, rw.seamTimes);
         rp.lastPath = "client";
         SY.audioStale = false; // the schedule just derived from the current head
         PB.winC0 = asComp(c);
@@ -310,7 +339,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
         PB.loadingNext = false;
         play("comp", "sound");
         alog("rp.play", { c0: Math.round(c * 100) / 100, c1: Math.round(c1 * 100) / 100, nodes: schedule.nodes.length });
-        layRoomUnder(mixer, schedule, bufs, deadSpans(rw), rp.active.startCtx).catch((e: unknown) => alog("rp.roomFail", String(e)));   // the pause stays silent
+        layRoomUnder(mixer, schedule, bufs, inTail(c) ? [] : deadSpans(rw), rp.active.startCtx).catch((e: unknown) => alog("rp.roomFail", String(e)));   // the pause stays silent
         fetchAhead(c1);
         return true;
       },
@@ -340,8 +369,8 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function takeWindow(el: HTMLAudioElement, url: string): Promise<void> { el.src=url; applyRate(el);
     return new Promise((res,rej)=>{ el.onloadedmetadata=()=>res(); el.onerror=()=>rej(new Error("the browser could not read the audio")); el.load(); }); }
   function applyRate(el: HTMLAudioElement | null | undefined){ if(el){ el.defaultPlaybackRate=PB.rate; el.playbackRate=PB.rate; } }
-  function setRate(r: number){ PB.rate=r; applyRate(media.audio); applyRate(media.srcAudio);
-    if(PB.going?.on==="comp"&&(!PB.going.sounding||rp.active&&r!==1)){ alog("rp.rateHandoff",{r}); startAt(PB.headC); } }
+  function setRate(r: number){ const was=heard(); PB.rate=r; music.hear(heard()); showMusic(); applyRate(media.audio); applyRate(media.srcAudio);
+    if(PB.going?.on==="comp"&&(!PB.going.sounding||rp.active&&r!==1||!rp.active&&V.beds.length>0&&was!==heard())){ alog("rp.rateHandoff",{r}); startAt(PB.headC); } }
 
   // source context — N stacked per-track waveforms (one per source mic), in speaker colours
   function updateStatus(){ const el=A("#status"); if(!el)return; const s=V.segs[V.sel];
@@ -373,17 +402,19 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // (speed≠1 comp taus, missing scenes) + the test oracle.
   // Rendering a window takes a while on a busy machine, so the next is rendered as soon as this one plays. It is
   // good for the document it was rendered from, and no other.
-  let ahead: { c0: number; segs: unknown; scenes: unknown; blob: Promise<Blob | null> } | null = null;
+  let ahead: { c0: number; segs: unknown; scenes: unknown; beds: unknown; blob: Promise<Blob | null> } | null = null;
   function renderAhead(c0: number): void {
-    if(c0>=V.total-0.05) return;
-    ahead={ c0, segs:V.segs, scenes:V.refScenes, blob:localWindowBlob(c0).then((b)=>b??serverWindow(c0)).catch(()=>null) };
+    if(c0>=end()-0.05) return;
+    ahead={ c0, segs:V.segs, scenes:V.refScenes, beds:V.beds, blob:localWindowBlob(c0).then((b)=>b??serverWindow(c0)).catch(()=>null) };
     void ahead.blob.then((b)=>alog(b?"ahead":"aheadFail",{c0:Math.round(c0*100)/100})); }
   function nextBlob(c0: number): Promise<Blob | null> {
-    const had=ahead&&ahead.c0===c0&&ahead.segs===V.segs&&ahead.scenes===V.refScenes?ahead.blob:null; ahead=null;
+    const had=ahead&&ahead.c0===c0&&ahead.segs===V.segs&&ahead.scenes===V.refScenes&&ahead.beds===V.beds?ahead.blob:null; ahead=null;
     return had?had.then((b)=>b??localWindowBlob(c0)):localWindowBlob(c0); }
   /** The window as the server renders it: for one that has no local schedule, like a cut from one recording to
    *  another. Waits for the server to have the edits on screen, or it would render from before them. */
-  const serverWindow=(c0: number): Promise<Blob>=>awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1:endOf(c0)})).then((b)=>roomInWav(b).catch(()=>b));   // no room is no reason not to play
+  const serverWindow=(c0: number): Promise<Blob>=>awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1:endOf(c0)})).then((b)=>roomInWav(b).catch(()=>b)).then((b)=>withMusic(b,c0));   // no room is no reason not to play
+  /** An element plays one sound, so the music is in it. */
+  const withMusic=(b: Blob,c0: number,seams: readonly number[]=[]): Promise<Blob>=>heard()&&bedsIn(c0,endOf(c0)).length?music.mixed(b,V.beds,asComp(c0),(t)=>soundsAfter(t,asComp(c0),seams,REALITY_XFADE)).catch(()=>b):Promise.resolve(b);
   function localWindowBlob(c0: number): Promise<Blob | null> {
     const { rw } = deriveWindow(c0);
     const mixer = rw.eligible ? rpEnsure() : null;
@@ -392,7 +423,8 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     const paged = ref ? pageWindowSlices(ref, rw.windowSlices) : { windowSlices: [], pages: [] as number[] };
     const bufsP = ref ? ensurePages(mixer.cache, ref, paged.pages, rw.trackCount) : Promise.resolve(new Map<string, AudioBuffer>());
     return bufsP
-      .then((bufs) => renderScheduleWav(buildPreviewSchedule({ windowSlices: paged.windowSlices, windowDur: rw.windowDur, trackCount: rw.trackCount }), bufs, deadSpans(rw)))
+      .then((bufs) => renderScheduleWav(buildPreviewSchedule({ windowSlices: paged.windowSlices, windowDur: rw.windowDur, trackCount: rw.trackCount }), bufs, inTail(c0) ? [] : deadSpans(rw)))
+      .then((b) => withMusic(b, c0, rw.seamTimes))
       .catch(() => null); // decode/render failure → the /audio break-glass takes it
   }
   /** Load the element's window at c0 for the start or page `gen`. The window is replaced only once
@@ -634,11 +666,12 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     const now=!win?null:rp.active&&rp.mixer?scheduleClock(rp.active,rp.mixer.ctx.currentTime,PB.rate,win.c0):el&&elementClock(el,win.c0);
     if(win&&now){
       const { headC, stopAtC, stoppedAtEnd, loadingNext, audRange, audLoop }=PB;
-      const { state: { sel, ...play }, effects }=nextComp({ headC, stopAtC, stoppedAtEnd, loadingNext, audRange, audLoop, sel:V.sel, segs:V.segs, total:V.total, winC0:win.c0, winC1:win.c1,
-        follow:PB.follow?{ width:A("#fold").clientWidth, scrollX:V.scrollX, x:compToX }:null }, now);
+      const { state: { sel, ...play }, effects }=nextComp({ headC, stopAtC, stoppedAtEnd, loadingNext, audRange, audLoop, sel:V.sel, segs:V.segs, total:end(), winC0:win.c0, winC1:win.c1,
+        follow:PB.follow&&!M.mode?{ width:A("#fold").clientWidth, scrollX:V.scrollX, x:compToX }:null }, now);
       Object.assign(PB,play);
       if(sel!==V.sel) V.sel=sel;
       for(const e of effects) doComp(e); }
+    if(!PB.going&&!M.mode&&PB.headC>V.total) PB.headC=V.total;
     const srcOn=sounds(PB.going,"src")?srcWin():null;
     if(srcOn&&media.srcAudio){
       const { state, effects }=nextSrc(PB,elementClock(media.srcAudio,srcOn.s0),srcOn,{w0:IX.srcW0,w1:IX.srcW1});
@@ -664,6 +697,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       // blur after picking: a focused <select> keeps the keyboard (arrows change the speed,
       // and Space used to be swallowed), so hand focus back to the page
       const speed=A("#speed"); speed.onchange=()=>{ setRate(parseFloat(speed.value)); speed.blur(); };
+      A("#musicOn").onclick=()=>{ toggleMusic(); A("#musicOn").blur(); }; showMusic();
       A("#gotoBtn").onclick=doGoto;
       A("#goto").addEventListener("keydown",(e: KeyboardEvent)=>{ if(e.key==="Enter"){ e.preventDefault(); doGoto(); } });
       requestAnimationFrame(tick);
@@ -683,11 +717,12 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       // focus.comp).
       { id:"focus.source", run(arg){ focusSrc(arg==null?null:asSeq(Number(arg))); } },
       { id:"focus.comp", run(){ unfocusSrc(); } },
+      { id:"music.toggle", run(){ toggleMusic(); } },
       // goto — parse the #goto field + jump .
       { id:"goto", run(){ doGoto(); } },
     ],
   };
   function realityState(){ return { active: !!rp.active, lastPath: rp.lastPath }; }
 
-  return { widget, dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc, resetSrcPanel, pauseComp, realityState };
+  return { widget, dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc, resetSrcPanel, pauseComp, music, toggleMusic, realityState };
 }

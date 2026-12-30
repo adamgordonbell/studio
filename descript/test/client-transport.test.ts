@@ -42,7 +42,7 @@ process.on("unhandledRejection", (e) => failures.push((e as Error).message));
 
 const jumpTo = vi.fn();
 const nothing = (): void => {};
-const transport = createTransport({ draw: nothing, compToX: () => 0, clampScroll: nothing, ensureVisible: nothing, jumpTo });
+const transport = createTransport({ draw: nothing, compToX: () => 0, clampScroll: nothing, ensureVisible: nothing, jumpTo, musicLoaded: nothing });
 register(transport.widget);
 transport.widget.mount?.({ drawSrc: nothing } as never);
 

@@ -38,6 +38,7 @@ const POST_ROUTES: Record<PostPath, true> = {
   "/edit/absorb": true,
   "/edit/space": true,
   "/edit/split": true,
+  "/edit/music": true,
   "/edit/redact": true,
   "/edit/restore": true,
   "/edit/remove-pool": true,

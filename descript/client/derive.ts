@@ -17,6 +17,7 @@ import type { ResolvedComposition, ResolvedProject, ResolvedSequence, ResolvedTr
 import type { ViewSegment } from "../lib/fst/types.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { sectionsOf, type Section } from "../lib/fst/sections.js";
+import { musicBeds, type MusicBed } from "../lib/fst/music-view.js";
 import { markersIn } from "../lib/markers.js";
 import { compWordsByClip } from "../lib/comp-words.js";
 import { trackSegs, outEnd, type TrackSeg } from "../lib/coordinate-clock.js";
@@ -47,6 +48,8 @@ export interface DerivedView {
   total: number;
   segments: ViewSegment[];
   sections: Section[];
+  /** the music under it (lib/fst/music-view.ts) */
+  beds: MusicBed[];
   words: DerivedWord[];
   srcWords: DerivedSrcWord[];
   /** srcWords per sequence ref, `k` = the lane index within THAT sequence's tracks (the
@@ -226,6 +229,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     total: compTotal(segments),
     segments,
     sections: sectionsOf(markersIn(comp.composition), compTotal(segments)),
+    beds: musicBeds(resolved.doc, comp),
     words,
     srcWords,
     srcWordsByRef: buildSrcWordsByRef(resolved, srcWords),

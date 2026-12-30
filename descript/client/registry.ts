@@ -24,6 +24,7 @@
 
 import type { CompT, RefT } from "../lib/clock-types.js";
 import type { HeldSpace } from "./space-drag.js";
+import type { MusicChange } from "../lib/fst/music-edits.js";
 import type { SeqT } from "./time.js";
 import type { LintRowLike, FindingRowLike } from "./store.js";
 import type { TrackTarget } from "../lib/id-types.js";
@@ -41,7 +42,9 @@ export interface TrimArg { tauId: string; edge: "start" | "end"; toSrcTime: numb
  *  `play`: then play across it. */
 export interface SpaceArg extends Omit<HeldSpace, "side"> { pick?: boolean; play?: boolean; }
 /** edit.split — one clip made two at an instant of its recording, `space` seconds apart. */
-export interface SplitArg { tauId: string; at: RefT; space?: number; }
+export interface SplitArg { tauId: string; at: RefT; space?: number; /** leave it at that, and say this: no edge picked, nothing armed */ bare?: string; }
+/** edit.music — a bed of music moved, turned up or down, or made longer or shorter; `bed` is its layers' scenes. */
+export interface MusicArg { bed: string[]; change: MusicChange; }
 /** edit.redactTrack — a per-track silence from a drag on the source panel (sequence time); `label` is the lane's, to say. A finding's
  *  mute is an edit.row. */
 export interface RedactTrackArg { label: string; track: TrackTarget; s0: SeqT; s1: SeqT; okMsg?: string; }
@@ -97,6 +100,7 @@ export interface CommandArgs {
   "edit.trim": TrimArg;
   "edit.space": SpaceArg;
   "edit.split": SplitArg;
+  "edit.music": MusicArg;
   /** take out what lies between the playhead and that edge of the clip it is in */
   "edit.trimToHead": "start" | "end";
   "edit.row": RowEditArg;
@@ -142,6 +146,8 @@ export interface CommandArgs {
   // jumpToProblem/gutter drag and edits' reseatAtSeam arm/disarm through these.
   "aud.arm": AudArmArg;
   "aud.disarm": void;
+  /** music heard, or not */
+  "music.toggle": void;
   "aud.loopToggle": void;
   "focus.source": number | null | undefined;
   "focus.comp": void;

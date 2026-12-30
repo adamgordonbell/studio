@@ -6,7 +6,7 @@ const WIDGET_LEAVES = [
   "store", "time", "registry", "dom", "util", "hint", "api", "mount", "keymap", "page-sync", "click-guard", "trim-drag", "space-drag", "edge-keys", "wheel-zoom",
   "peaks", "paint", "layers", "lane-geometry", "marker-lane", "tile-painter", "label-painter",
   "fold-frame", "fold-paint", "source-frame", "source-paint", "marquee-drag", "transport-tick",
-  "aud-policy", "preview-player", "preview-schedule", "reality-schedule", "reality-buffers", "reality-render", "room-under", "audio-store", "audio-fill", "stutters",
+  "aud-policy", "preview-player", "preview-schedule", "reality-schedule", "reality-buffers", "reality-render", "room-under", "music-audio", "music-schedule", "music-frame", "music-paint", "audio-store", "audio-fill", "stutters",
 ];
 const SOURCE = ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"];
 
@@ -15,7 +15,7 @@ const CLOCK_EDGES = [
   "lib/clock-types.ts",
   // read from outside: a request, a flag, a stored or a computed file
   "cli/create-project.ts", "cli/fst/read-routes.ts", "lib/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts", "lib/fst/commands/read-deed.ts",
-  "lib/audio/resolve-energy.ts", "lib/music-beds.ts",
+  "lib/audio/resolve-energy.ts", "lib/music-beds.ts", "lib/fst/music-view.ts",
   // a finding's or a row's span, whose clock is a tag beside it (lib/lint/finding-span.ts)
   "lib/lint/finding-span.ts", "lib/audio/sequence-of.ts", "lib/fst/{action-log,finding-id,finding-stamp,panel-rows,row-span,row-state,silence-preview,write-record}.ts",
   // measured in the sound: a frame of a level, a rendered buffer, an edge found in it

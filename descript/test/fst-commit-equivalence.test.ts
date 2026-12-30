@@ -75,7 +75,7 @@ describe(`FST commit equivalence — share path === clone path (${N} seeded edit
     // here so the op tally type-checks against the union, and stays 0.
     // every FstEdit op the generator can emit; "remove-taus" is listed so the union stays
     // exhaustive, though the generator does not produce it (batch-only, no random form).
-    const counts = { trim: 0, cut: 0, redact: 0, restore: 0, merge: 0, "remove-taus": 0, absorb: 0, space: 0, split: 0 };
+    const counts = { trim: 0, cut: 0, redact: 0, restore: 0, merge: 0, "remove-taus": 0, absorb: 0, space: 0, split: 0, music: 0 };
     let applied = 0;
 
     for (let i = 0; applied < N && i < N * 4; i++) {

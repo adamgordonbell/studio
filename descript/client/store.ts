@@ -18,6 +18,7 @@ import type { RefScenes } from "./reality-schedule.js";
 import type { RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "../lib/fst/lane-gaps.js";
 import type { ViewSegment } from "../lib/fst/types.js";
+import type { MusicBed } from "../lib/fst/music-view.js";
 import type { Section } from "../lib/fst/sections.js";
 import type { RowRule } from "../lib/lint/rule-names.js";
 export { rowTrackSpan, rowClipSpan } from "../lib/fst/row-span.js";
@@ -100,6 +101,8 @@ export interface ViewSlice {
   segs: ViewSegment[];
   /** the headings, each to the next (lib/fst/sections.ts) */
   sections: readonly Section[];
+  /** the beds of music, in order */
+  beds: readonly MusicBed[];
   layout: { x: number; w: number }[];
   sel: number;
   /** The clip the user CLICKED (tau id) — what ⌫ and the corner ✕ remove. Separate from `sel`,
@@ -128,6 +131,17 @@ export interface ViewSlice {
    *  "unknown" gaps are LOCKED in the source lane: no restore ✕, no drag into them. */
   gapKinds: Record<string, GapKind[][]>;
   viewSig: string;
+}
+
+/** The music under the composition: whether it is worked on, and whether it is heard. */
+export interface MusicSlice {
+  /** Music mode: the music lane, with nothing on the page that cuts */
+  mode: boolean;
+  /** is the music heard: at 1x and slower, and faster than that */
+  heard: { slow: boolean; fast: boolean };
+  /** Music mode's own camera: px a second, and the time at its left edge */
+  pxps: number;
+  left: number;
 }
 
 /** Comp + source transports. The HTMLAudioElement/objectURL pairs stay in main.ts
@@ -354,6 +368,7 @@ export interface ClientState {
   problems: ProblemsSlice;
   prefs: PrefsSlice;
   interaction: InteractionSlice;
+  music: MusicSlice;
 }
 
 export type Slice = keyof ClientState;
@@ -366,11 +381,11 @@ function initialState(): ClientState {
     sync: { page: start(""), frozen: false, serverSession: null, editDepths: { undo: 0 }, editAvail: { undo: false, redo: false }, audioStale: false, healthFrozen: false,
       undoPlan: null, redoPlan: null, planSeq: -1,
       // Per-op optimistic switch (B2). The spec's optimistic set: trim, cut, redact, restore,
-      // delete-range(comp), silence-range(delete-range track), remove-taus, space, split, undo/redo with a plan.
+      // delete-range(comp), silence-range(delete-range track), remove-taus, space, split, music, undo/redo with a plan.
       // Absent → round trip. A tripwire mismatch flips one to false for the session (B3).
-      optimistic: { trim: true, cut: true, redact: true, restore: true, "delete-range": true, "silence-range": true, "remove-taus": true, space: true, split: true, undo: true, redo: true } },
+      optimistic: { trim: true, cut: true, redact: true, restore: true, "delete-range": true, "silence-range": true, "remove-taus": true, space: true, split: true, music: true, undo: true, redo: true } },
     view: { comp: "", thr: 5, pxps: 32, scrollX: 0, totalPx: 0, total: asComp(0), collapse: true, projName: "",
-      srcNames: [], segs: [], sections: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refAssets: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
+      srcNames: [], segs: [], sections: [], beds: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refAssets: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
     playback: { going: null, headC: asComp(0), winC0: null, winC1: null, loadingNext: false, follow: true, rate: 1,
       srcFocus: false, srcPxps: 32, srcCenter: asSeq(0), srcHead: asSeq(0), soloTrack: null, srcWinS0: null, srcWinS1: null, srcLoadingNext: false, spectroLane: -1,
       audRange: null, audCoreC: null, stopAtC: null, stoppedAtEnd: false, audLoop: false,
@@ -382,6 +397,7 @@ function initialState(): ClientState {
     prefs: { layerOn: {}, vocab: [], rms: false, foldH: 260, srcLaneH: 150 },
     interaction: { drawPending: false, drag: null, hoverEdge: null, space: null, hoverSpace: null, spot: null, selDrag: null,
       srcEdge: null, hoverSrcEdge: null, hoverBand: null, srcW0: 0, srcW1: 0 },
+    music: { mode: false, heard: { slow: true, fast: false }, pxps: 60, left: 0 },
   };
 }
 

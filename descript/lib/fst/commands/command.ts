@@ -68,6 +68,7 @@ export const COMMAND_OF = {
   absorb: { why: "it is two edits that must both be made or neither" },
   space: { why: "it is time of the composition's own, which is no recording's" },
   split: { why: "it changes how clips are split and nothing that is heard" },
+  music: { why: "it is a layer over the composition, which is no recording's" },
   "remove-pool": { why: "which fillers it takes is worked out when it is made: the list would have to be fixed at the click" },
   "silence-fillers": { why: "it silences many places on several tracks in one write, and a silence is one track's" },
   spread: { why: "how much silence goes in where is worked out from the labels when it is made" },

@@ -16,7 +16,7 @@ import type { WriteName } from "./write-request.js";
 
 /** Its `op` is the write's name, the rest is what the builder takes. */
 export type LocalEdit =
-  | Extract<FstEdit, { op: "trim" | "cut" | "redact" | "restore" | "remove-taus" | "space" | "split" }>
+  | Extract<FstEdit, { op: "trim" | "cut" | "redact" | "restore" | "remove-taus" | "space" | "split" | "music" }>
   | ({ op: "delete-range" } & CompRangeDeleteSpec)
   | ({ op: "silence-range" } & TrackRedactRangeSpec);
 
@@ -53,7 +53,7 @@ export function tapeOf(on: ResolvedProject, e: MadeHere, made: Made, before: rea
 
 /** Every write a page has, and why the server has to make it; null for one the page makes itself. */
 export const NEEDS_SERVER = {
-  trim: null, cut: null, redact: null, restore: null, "remove-taus": null, space: null, split: null, "delete-range": null, "silence-range": null,
+  trim: null, cut: null, redact: null, restore: null, "remove-taus": null, space: null, split: null, music: null, "delete-range": null, "silence-range": null,
   undo: null, redo: null, // as far as a plan or the page's own edits reach
   merge: "which clips are joined is worked out on the server",
   absorb: "it is two edits the server makes as one",

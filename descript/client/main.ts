@@ -48,6 +48,7 @@ import { DAMAGE_NOTE, type BannerNote, type RouteResponse } from "../lib/fst/rou
 import { isSourced, type KeptSegment } from "../lib/fst/types.js";
 import { answered, atRest, type Held, type Origin, type SyncEvent, type Touched } from "../lib/fst/page-sync.js";
 import type { HeadRef } from "../lib/fst/routes.js";
+import { musicLayers } from "../lib/fst/music-view.js";
 import { gotoHash } from "../lib/fst/goto.js";
 import { dispatch, once, type Page } from "./page-sync.js";
 import { keepPlace, lastPlace } from "./place.js";
@@ -133,7 +134,7 @@ async function fetched(e: SyncEvent<ResolvedProject>): Promise<boolean> {
 function compNeedsSourcing(rc: ResolvedComposition | null){
   const rp=store.state.doc.resolved; if(!rp||!rc) return false;
   const combined=new Set<string>(rp.sequences.map(sq=>sq.mediaRef.id));
-  for(const t of (rc.taus||[])){ const rid=t.audioSegment&&t.audioSegment.mediaRefId;
+  for(const rid of [...(rc.taus||[]).map(t=>t.audioSegment&&t.audioSegment.mediaRefId),...musicLayers(rp.doc,rc).map(l=>l.ref)]){
     if(!rid||combined.has(rid)) continue; const mr=rp.mediaRefById.get(rid);
     if(mr&&mr.assetGuid) return true; }   // a downloadable standalone ref → the server must source it
   return false;
@@ -410,7 +411,7 @@ function loadSegs(quiet=false, touched: Touched=null){
     // refScenes is in the no-op sig: a track redact changes NO comp geometry, but the lane
     // scene (and the reality play schedule derived from it) moved — that must reach V,
     // not early-return.
-    const sig=JSON.stringify(d.segments)+"§"+d.total+"§"+((d.words||[]).length)+"§"+(d.srcRef||"")+"§"+JSON.stringify(d.refScenes||{})+"§"+d.srcWords.length+"§"+d.srcWords.filter((w)=>w.state!=="played").map((w)=>w.state+w.t).join()+"§"+JSON.stringify(d.sections);
+    const sig=JSON.stringify(d.segments)+"§"+d.total+"§"+((d.words||[]).length)+"§"+(d.srcRef||"")+"§"+JSON.stringify(d.refScenes||{})+"§"+d.srcWords.length+"§"+d.srcWords.filter((w)=>w.state!=="played").map((w)=>w.state+w.t).join()+"§"+JSON.stringify(d.sections)+"§"+JSON.stringify(d.beds);
     drawnFor=viewOf();
     if(quiet&&!touched&&sig===V.viewSig){
       clearBusy();
@@ -419,7 +420,7 @@ function loadSegs(quiet=false, touched: Touched=null){
       return;
     }
     V.viewSig=sig;
-    V.segs=d.segments; V.sections=d.sections; V.total=asComp(d.total); V.words=(d.words||[]).slice().sort((a,b)=>a.t-b.t); V.srcWords=d.srcWords||[]; V.srcWordsByRef=d.srcWordsByRef||{}; V.refTracks=d.refTracks||{}; V.refTrackIds=d.refTrackIds||{}; V.refAssets=d.refAssets||{}; V.refClips=d.refClips||{}; V.srcRef=d.srcRef||null; V.refScenes=d.refScenes||{}; V.removedSpans=d.removedSpans||{}; V.gapKinds=d.gapKinds||{}; V.sel=-1;
+    V.segs=d.segments; V.sections=d.sections; V.beds=d.beds; V.total=asComp(d.total); V.words=(d.words||[]).slice().sort((a,b)=>a.t-b.t); V.srcWords=d.srcWords||[]; V.srcWordsByRef=d.srcWordsByRef||{}; V.refTracks=d.refTracks||{}; V.refTrackIds=d.refTrackIds||{}; V.refAssets=d.refAssets||{}; V.refClips=d.refClips||{}; V.srcRef=d.srcRef||null; V.refScenes=d.refScenes||{}; V.removedSpans=d.removedSpans||{}; V.gapKinds=d.gapKinds||{}; V.sel=-1;
     // Peak/blend tiles are keyed by SOURCE-clock window: comp-level edits (cut/trim)
     // don't change source audio, so their tiles stay valid — keeping them kills the
     // full-canvas blank+repaint on every reconcile. Track-level edits (redact/spread/
@@ -445,7 +446,7 @@ function loadSegs(quiet=false, touched: Touched=null){
   // Synchronous local derive off store.doc.resolved — no network. Kept Promise-returning so
   // callers (applyHash, picker, redraw, threshold buttons) are untouched (A2).
   const rp=store.state.doc.resolved, rc=rp?pickCompByName(rp.compositions,V.comp):null;
-  const d=rp&&rc?deriveView(rp,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refAssets:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{},sections:[]};
+  const d=rp&&rc?deriveView(rp,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refAssets:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{},sections:[],beds:[]};
   return Promise.resolve().then(()=>apply(d)).catch(e=>{ clearBusy(); A("#hdr").textContent="derive failed: "+e; });
 }
 
@@ -627,7 +628,7 @@ const REG_CTX: Ctx = { drawSrc };
 // main-resident needs ride in on this deps object: the DIRECT draw (not scheduleDraw — see the
 // widget header) and the fold geometry/nav compToX/clampScroll/ensureVisible/jumpTo
 //. fmt is imported from client/util.ts by the widget itself. drawSrc arrives via REG_CTX at mount.
-const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, jumpTo });
+const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, jumpTo, musicLoaded: () => {} });
 const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
 // transport (it uses dropAudioWindows directly) but before the other widgets, since problems

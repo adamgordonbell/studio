@@ -78,7 +78,7 @@ function rowsOf(w: RecordedWrite, findings?: Findings): ActionEntry[] {
   const { lanes, by } = recordOfWrite(op, w, whole ?? (w.spread && { by: "spread", plan: spreadRecordOf(w.spread, w.after) }));
   // What a space or a split changes is no recording's, so no finding it cleared can be told to be its own: a
   // longer pause alone moves which silences elsewhere are long for this composition.
-  const ownsNone = isWriteOf(op, "space") || isWriteOf(op, "split");
+  const ownsNone = isWriteOf(op, "space") || isWriteOf(op, "split") || isWriteOf(op, "music");
   const resolved = findings && !ownsNone ? resolvedRows(findings.before, findings.after, { pre: w.pre, op, at, lanes, comp, sequence, by, mended }) : [];
   const rest = by || resolved.length === 0 ? lanes : lanesLeft(lanes, resolved.map(attributableLanes));
   const rows: ActionEntry[] = resolved.length > 0 && (by || rest.length === 0) ? resolved : [...resolved, buildActionRow({ op, at, lanes: rest, comp: rest.find((l) => l.comp)?.comp ?? comp, sequence, by, mended }, null)];

@@ -28,10 +28,11 @@ export const PAUSE_MAX_S = 5;
 export const JOIN_REACH_S = 0.15;
 
 /** The length a space gets when `wanted` is asked for: to a hundredth, and none under the least there is.
- *  `now`: how long it is already; the app makes longer ones than this does, and those may only get shorter. */
-export function spaceLength(wanted: PlayDur, now: PlayDur = 0): PlayDur {
+ *  `now`: how long it is already; the app makes longer ones than this does, and those may only get shorter.
+ *  `most`: another limit, for a space that music plays in. */
+export function spaceLength(wanted: PlayDur, now: PlayDur = 0, most: PlayDur = PAUSE_MAX_S): PlayDur {
   const s = Math.round(wanted * 100) / 100;
-  return s < PAUSE_MIN_S ? 0 : Math.min(s, Math.max(PAUSE_MAX_S, now));
+  return s < PAUSE_MIN_S ? 0 : Math.min(s, Math.max(most, now));
 }
 
 /** Where two clips meet. */

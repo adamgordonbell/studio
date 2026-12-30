@@ -47,16 +47,16 @@ const clipOf = (project: ResolvedProject, comp: string, tauId: string): Tau => {
   return tau;
 };
 
-export function buildSpaceEdits(project: ResolvedProject, { comp, at, seconds }: SpaceSpec): Edit[] {
+export function buildSpaceEdits(project: ResolvedProject, { comp, at, seconds }: SpaceSpec, most?: PlayDur): Edit[] {
   if ("before" in at) {
-    const length = spaceLength(seconds);
+    const length = spaceLength(seconds, 0, most);
     if (length === 0) throw new Refused("a space needs a length");
     const rc = requireComposition(project.compositions, comp);
     return pauseEdits(rc, joinBeside(project, rc, clipOf(project, comp, at.before), "before"), length);
   }
   const gap = clipOf(project, comp, at.gap), a = gap.audioSegment;
   if (!a || a.mediaRefId) throw new Refused(`clip ${clipName(gap.id)} plays a recording: it is no space`);
-  const now = a.duration / (a.speed ?? 1), length = spaceLength(seconds, now);
+  const now = a.duration / (a.speed ?? 1), length = spaceLength(seconds, now, most);
   if (length === 0) return [{ type: "replaceTau", tauId: gap.id, newTaus: [] }];
   // the clip that is there, whatever else the app keeps on it, with another length
   const { text, ...clip } = structuredClone(gap);
@@ -67,7 +67,7 @@ export function buildSpaceEdits(project: ResolvedProject, { comp, at, seconds }:
 /** s — a split leaves at least this of the clip on each side: less is a click, not a clip. */
 export const SPLIT_LEAST_S = 0.05;
 
-export function buildSplitEdits(project: ResolvedProject, { comp, tauId, toSrcTime: at, space = 0 }: SplitSpec): Edit[] {
+export function buildSplitEdits(project: ResolvedProject, { comp, tauId, toSrcTime: at, space = 0 }: SplitSpec, most?: PlayDur): Edit[] {
   const tau = clipOf(project, comp, tauId), a = tau.audioSegment;
   if (!a?.mediaRefId) throw new Refused(`clip ${clipName(tauId)} plays no recording: there is nothing to split`);
   if (playsSped(a)) throw new Refused(`clip ${clipName(tauId)} plays at another speed: split it in Descript`);
@@ -75,7 +75,7 @@ export function buildSplitEdits(project: ResolvedProject, { comp, tauId, toSrcTi
   if (at - a.offset < SPLIT_LEAST_S - 1e-6 || end - at < SPLIT_LEAST_S - 1e-6) throw new Refused(`that is not inside clip ${clipName(tauId)}`);
   const word = wordInside(project, a.mediaRefId, at);
   if (word !== undefined) throw new Refused(`that is inside the word "${word}"`);
-  const between = spaceLength(space);
+  const between = spaceLength(space, 0, most);
   return [{ type: "replaceTau", tauId, newTaus: [
     pieceOf(a, a.offset, at - a.offset, tau),
     ...(between > 0 ? [spacerSpec(between)] : []),

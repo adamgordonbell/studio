@@ -14,6 +14,7 @@ import type { CompEditSpec } from "../comp-edits.js";
 import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 import type { SpreadSpec } from "../spread-edits.js";
 import type { CompRangeDeleteSpec, FstEdit, TrackRedactRangeSpec, TrackRedactSpan } from "./edits.js";
+import { musicSays } from "./music-edits.js";
 import type { ReversalKind } from "./resolved.js";
 import type { SilenceScope } from "./routes.js";
 
@@ -53,9 +54,10 @@ export type WriteName = Exclude<WriteRequest["kind"], "edit"> | FstEdit["op"];
  *  carry details after a colon, so ask `isWriteOf` which write a label is, never `===`. A reversal is
  *  renamed `revert:<op>` once the row it reverses is found. */
 export type OpLabel =
-  | Exclude<WriteName, "remove-pool" | "spread" | "space">
+  | Exclude<WriteName, "remove-pool" | "spread" | "space" | "music">
   | `space:${string}`
   | `split:${string}`
+  | `music:${string}`
   | `remove-pool:${string}`
   | `spread:${string}`
   | `revert:${string}`
@@ -67,6 +69,7 @@ export function opLabel(r: WriteRequest): OpLabel {
     case "edit": {
       const e = r.edit;
       if (e.op === "space") return `space:${"before" in e.at ? `${e.seconds.toFixed(2)} s put in` : e.seconds > 0 ? `made ${e.seconds.toFixed(2)} s` : "taken out"}`;
+      if (e.op === "music") return `music:${musicSays(e.change)}`;
       return e.op === "split" && e.space ? `split:${e.space.toFixed(2)} s of space put in` : e.op;
     }
     case "remove-pool":

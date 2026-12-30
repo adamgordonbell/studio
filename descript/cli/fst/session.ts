@@ -24,6 +24,7 @@ import type { ApiErrorBody, BannerNote, HeadRef, ReturnGateBlock } from "../../l
 import { serializeDoc } from "../../lib/hash-doc.js";
 import { cname, pickCompByName, requireCompByName } from "../../lib/pick-comp.js";
 import { compositionScope, twinGroups } from "../../lib/sequence-twins.js";
+import { musicLayers } from "../../lib/fst/music-view.js";
 import type { MergeWarning } from "../../lib/transport/history.js";
 import type { DescriptDocument, ResolvedComposition, ResolvedProject, SequenceScope } from "../../lib/types.js";
 
@@ -230,12 +231,11 @@ export class Session {
     return ref ? (view.sources.refSources.get(ref) ?? this.standalone.get(ref) ?? []) : view.sources.trackSources;
   }
 
-  /** Decode the files of the standalone refs `comp` plays. One that cannot be had is left out: it is silent,
+  /** Decode the files of the standalone refs `comp` plays, its music too. One that cannot be had is left out: it is silent,
    *  and asked for again the next time. */
   async sourceRefs(view: View, comp: ResolvedComposition, pcmOf: (guid: string) => Promise<string>): Promise<void> {
     let n = 0;
-    for (const t of comp.taus) {
-      const refId = t.audioSegment?.mediaRefId;
+    for (const refId of [...comp.taus.map((t) => t.audioSegment?.mediaRefId), ...musicLayers(view.project.doc, comp).map((l) => l.ref)]) {
       if (!refId || this.standalone.has(refId) || view.sources.refSources.has(refId)) continue;
       const guid = view.project.mediaRefById.get(refId)?.assetGuid;
       if (!guid) continue;

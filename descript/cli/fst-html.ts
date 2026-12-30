@@ -242,6 +242,7 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
     <button id="play" title="play / pause (space)">&#9654; play</button>
     <span id="time">0:00.00 <span class="tot">/ 0:00.00</span></span>
     <select id="speed" title="playback speed"><option value="1">1&times;</option><option value="1.5">1.5&times;</option><option value="2">2&times;</option><option value="2.5">2.5&times;</option></select>
+    <button id="musicOn">&#9835; on</button>
     <input id="goto" type="text" placeholder="m:ss" autocomplete="off" title="go to time, e.g. 45:39 or 2735"><button id="gotoBtn">go</button>
   </span>
   <span class="grp" style="margin-left:auto">

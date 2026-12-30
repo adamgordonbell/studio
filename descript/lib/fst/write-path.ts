@@ -20,6 +20,7 @@ export const WRITES = {
   absorb: { path: "/edit/absorb", fail: "absorb failed" },
   space: { path: "/edit/space", fail: "space not changed" },
   split: { path: "/edit/split", fail: "split failed" },
+  music: { path: "/edit/music", fail: "music not changed" },
   spread: { path: "/edit/spread", fail: "spread failed" },
   "remove-pool": { path: "/edit/remove-pool", fail: "remove-pool failed" },
   "silence-fillers": { path: "/edit/silence-fillers", fail: "silence fillers failed" },

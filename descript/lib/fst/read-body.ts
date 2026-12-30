@@ -35,6 +35,7 @@ import type {
   MarkClearBody,
   MarkFeedbackBody,
   MergeBody,
+  MusicBody,
   OnProject,
   RedactBody,
   RemovePoolBody,
@@ -48,6 +49,7 @@ import type {
   TrimBody,
   TrimSilenceBody,
 } from "./routes.js";
+import type { MusicChange } from "./music-edits.js";
 import type { WriteRequest } from "./write-request.js";
 
 /** A request body as received: the contract's field names, values not yet checked. */
@@ -233,6 +235,24 @@ const readRedact = (b: Raw<RedactBody>): WriteRequest | Refusal => {
   const t = readTrackSpan(b, "redact", asTrack);
   return refused(t) ? t : { kind: "edit", edit: { op: "redact", clock, ...t } };
 };
+/** /edit/music: what Music mode does to a bed (lib/fst/music-edits.ts). */
+const readMusic = (b: Raw<MusicBody>): WriteRequest | Refusal => {
+  const comp = nonEmpty(b.comp), change = readMusicChange(b.change), bed = change?.do === "space" && Array.isArray(b.bed) && !b.bed.length ? [] : idList(b.bed);
+  if (!comp || !bed || !change) return { error: "music needs {comp, bed: [scene ids], change: {do: move, to} | {do: level, by} | {do: length, by, edge} | {do: space, clip, by}}" };
+  return { kind: "edit", edit: { op: "music", comp, bed, change } };
+};
+function readMusicChange(v: unknown): MusicChange | undefined {
+  const c = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
+  const what = oneOf(c.do, "move", "level", "length", "space"), n = finite(what === "move" ? c.to : c.by), edge = oneOf(c.edge, "start", "end");
+  if (n === undefined) return undefined;
+  if (what === "move") return { do: what, to: asComp(n) };
+  if (what === "level") return { do: what, by: n };
+  if (what === "space") {
+    const clip = nonEmpty(c.clip);
+    return clip !== undefined ? { do: what, clip, by: n } : undefined;
+  }
+  return what && edge ? { do: what, by: n, edge } : undefined;
+}
 /** /edit/restore: inverse of redact — bring back part of a silenced span (SEQUENCE time always:
  *  it's only ever the source-panel removed-band drag). */
 const readRestore = (b: Raw<RestoreBody>): WriteRequest | Refusal => {
@@ -365,6 +385,7 @@ export const EDIT_READERS: Record<
   "/edit/absorb": readAbsorb,
   "/edit/space": readSpace,
   "/edit/split": readSplit,
+  "/edit/music": readMusic,
   "/edit/redact": readRedact,
   "/edit/restore": readRestore,
   "/edit/remove-pool": readRemovePool,

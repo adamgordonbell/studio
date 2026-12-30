@@ -20,6 +20,7 @@ const GOOD: Record<EditBodyPath, [body: Record<string, unknown>, request: object
   "/edit/absorb": [{ comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 }, { kind: "edit", edit: { op: "absorb", comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 } }],
   "/edit/space": [{ comp: "c", gap: "g", seconds: 0 }, { kind: "edit", edit: { op: "space", comp: "c", at: { gap: "g" }, seconds: 0 } }],
   "/edit/split": [{ comp: "c", tauId: "t", toSrcTime: 0, space: 0.5 }, { kind: "edit", edit: { op: "split", comp: "c", tauId: "t", toSrcTime: 0, space: 0.5 } }],
+  "/edit/music": [{ comp: "c", bed: ["a", "b"], change: { do: "length", by: -2.5, edge: "end" } }, { kind: "edit", edit: { op: "music", comp: "c", bed: ["a", "b"], change: { do: "length", by: -2.5, edge: "end" } } }],
   "/edit/redact": [{ track: ADAM, s0: 1, s1: 2, clock: "seq" }, { kind: "edit", edit: { op: "redact", clock: "seq", track: ADAM, s0: 1, s1: 2 } }],
   "/edit/restore": [{ track: { by: "mediaRef", id: "m" }, s0: 1, s1: 2 }, { kind: "edit", edit: { op: "restore", track: { by: "mediaRef", id: "m" }, s0: 1, s1: 2 } }],
   "/edit/remove-pool": [{ comp: "c", pool: "auto", conf: "low" }, { kind: "remove-pool", comp: "c", pool: "auto", conf: "low" }],

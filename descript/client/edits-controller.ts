@@ -56,7 +56,8 @@ import type { IgnoreBody } from "../lib/fst/routes.js";
 import { setIgnored } from "../lib/fst/row-state.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
-import { exec, type IgnoreArg, type RedactTrackArg, type RemovePoolArg, type RestoreTrackArg, type RevertArg, type SpaceArg, type SplitArg, type Widget } from "./registry.js";
+import { exec, type IgnoreArg, type RedactTrackArg, type RemovePoolArg, type RestoreTrackArg, type RevertArg, type MusicArg, type SpaceArg, type SplitArg, type Widget } from "./registry.js";
+import { musicSays } from "../lib/fst/music-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { OTHER_PROJECT } from "../lib/fst/refusal.js";
 import type { EditAvail, EditConfirmed, EditPath, EditQueued, EditReply, HeadRef, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
@@ -322,6 +323,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
       case "cut": return e.tauId===undefined ? PB.headC : clip(e.tauId,(s)=>s.outStart+Math.max(0,e.s0-s.sourceStart));
       case "split": return clip(e.tauId,(s)=>s.outStart+Math.max(0,e.toSrcTime-s.sourceStart));
       case "space": return spaceStart(V.segs,e.at)??PB.headC;
+      case "music": { const { change }=e; if(change.do==="space") return clip(change.clip,(s)=>s.outStart);
+        return change.do==="move" ? change.to : V.beds.find((b)=>b.layers.some((l)=>e.bed.includes(l.id)))?.start??PB.headC; }
       case "remove-taus": return e.tauIds[0]===undefined ? PB.headC : clip(e.tauIds[0],(s)=>s.outStart);
       case "redact": case "restore": case "silence-range": case "undo": case "redo": return PB.headC; } }
   /** Keep the timeline in the browser, to open the page on with no server: the one the first waiting edit was
@@ -428,10 +431,12 @@ export function createEditsController(deps: EditsDeps): EditsController {
       if(gap) onSpace(gap,pick); else reseatAtSeam(from);
       if(play) exec("play.toggle"); };
     commitEdit({op:"space",comp:V.comp,at,seconds},{comp:V.comp,seconds,...at},okMsg,{after}); }
-  function split({tauId,at,space}: SplitArg){
+  function music({bed,change}: MusicArg){ commitEdit({op:"music",comp:V.comp,bed,change},{comp:V.comp,bed,change},"music "+musicSays(change)); }
+  function split({tauId,at,space,bare}: SplitArg){
     const after=function(){ const segIdx=V.segs.findIndex(s=>s.type==="kept"&&s.tauId===tauId), next=segIdx<0?null:spaceBeside(V.segs,{segIdx,edge:"end"}), gap=next&&spaceNow(V.segs,next);
       if(gap) onSpace(gap,true); else exec("edge.pick",{tauId,edge:"end"}); };
     const body={comp:V.comp,tauId,toSrcTime:at,...(space?{space}:{})};
+    if(bare!==undefined){ commitEdit({op:"split",...body},body,bare); return; }
     commitEdit({op:"split",...body},body,space?"split, with "+space.toFixed(2)+"s of space":"split — the cut is picked: . adds space",{after}); }
   // ── marquee selection (both lanes) ──
   // The marquee and its floating bar are widgets/marquee.ts; both its button and ⌫ dispatch
@@ -670,6 +675,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // toSrcTime,orig,speed} (TrimArg); the direction and the words come from trimCommand.
       { id:"edit.trim", run(arg){ run({...trimCommand(arg,V.comp),after:{kind:"reseat",...arg.listen}}); } },
       { id:"edit.space", run:setSpace },
+      { id:"edit.music", run:music },
       { id:"edit.split", run:split },
       // edit.trimToHead — [ and ]: a delete of that stretch, so the view sits on the splice with a listen armed.
       { id:"edit.trimToHead", run(edge){ if(!EDIT||SY.frozen) return; const span=headSpan(V.segs,PB.headC,edge);

@@ -78,6 +78,7 @@ function deedOf(project: ResolvedProject, write: Plain): Deed {
     case "remove-taus":
     case "space":
     case "split":
+    case "music":
     case "absorb": throw new NotATape(COMMAND_OF[e.op].why);
   }
 }

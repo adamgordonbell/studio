@@ -163,7 +163,7 @@ function readRmsFile(rmsPath: string): Float64Array {
 }
 
 /** Stable cache key for a local file: resolved path + size + mtime. */
-function fileIdentityKey(filePath: string): string {
+export function fileIdentityKey(filePath: string): string {
   const st = fs.statSync(filePath);
   return createHash("md5")
     .update(`${path.resolve(filePath)}:${st.size}:${st.mtimeMs}`)

@@ -12,6 +12,7 @@ vi.mock("../cli/return-gate.js", () => ({ gateFlags: () => ({}), returnGateBefor
 vi.mock("../cli/editor-or-direct.js", () => ({ editorHolding: holding }));
 vi.mock("../lib/fst/resolved.js", async (orig) => ({ ...(await orig<typeof import("../lib/fst/resolved.js")>()), addResolved }));
 vi.mock("../cli/shared.js", async (orig) => ({ ...(await orig<typeof import("../cli/shared.js")>()), resolveProjectId: async () => ({ jwt: "", projectId: "p" }) }));
+vi.mock("../lib/audio/music-sounds.js", () => ({ musicSounds: async () => new Map() }));
 vi.stubEnv("FST_CHAIN_DIR", "");
 
 import { main } from "../cli/music.js";
@@ -39,7 +40,7 @@ const out = () => printed.join("\n");
 
 it("list reads, asks no gate, and as JSON is one line", async () => {
   await run("list", "p", "--comp", MUSIC_COMP, "--json");
-  expect(JSON.parse(printed.find((l) => l.startsWith("{"))!)).toMatchObject({ composition: MUSIC_COMP, beds: [{ n: 1, bars: 4 }, { n: 2 }, { n: 3 }] });
+  expect(JSON.parse(printed.find((l) => l.startsWith("{"))!)).toMatchObject({ composition: MUSIC_COMP, beds: [{ n: 1, bars: 4, variety: { not: "its recording is not at hand" } }, { n: 2 }, { n: 3 }] });
   expect([returnGate, store.gate, store.save].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
 });
 it("a verb saves only with --apply, with a row that takes it back", async () => {

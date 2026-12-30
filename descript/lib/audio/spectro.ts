@@ -120,7 +120,7 @@ export function fft(re: Float64Array, im: Float64Array): void {
 
 const hannCache = new Map<number, Float64Array>();
 
-function hann(n: number): Float64Array {
+export function hann(n: number): Float64Array {
   let w = hannCache.get(n);
   if (w) return w;
   w = new Float64Array(n);

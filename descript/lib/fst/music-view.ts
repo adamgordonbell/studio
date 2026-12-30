@@ -220,7 +220,7 @@ type Ending = Pick<MusicLayer, "file" | "offset" | "duration">;
 const LANDS = /\blands?\s*(?:at\s*)?(\d+(?:\.\d+)?)\s*s?\b/i;
 const inside = (l: Ending, at: number): boolean => at >= l.offset && at < l.offset + l.duration;
 /** The landing the file's name says, where this layer plays it: of a bed made of one take, that layer is the ending. */
-function saidLanding(l: Ending): RefT | null {
+export function saidLanding(l: Ending): RefT | null {
   const said = LANDS.exec(l.file), at = said ? Number(said[1]) : null;
   return at !== null && inside(l, at) ? asRef(at) : null;
 }

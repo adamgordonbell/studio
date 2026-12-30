@@ -16,6 +16,10 @@
  * <bed>    its handle from `list` (4 letters or more of it), which stays with it as it moves, or its number there.
  * <place>  a composition time (77.2, 1:17.2), word:<w>#<n> where the n-th <w> starts, end:<w>#<n> where it ends.
  *
+ * list    each bed: its bars, level, volume line, where it lands, the pauses it plays over, and how much it repeats itself:
+ *         a letter for each bar, the same for bars that sound the same. The same bar more than 3 times running, or
+ *         fewer than 4 different ones in some 16, is said with its place; fst lists it too. It needs the tempo in the
+ *         file's name.
  * add     builds the beds of a score: which bars of a take play, which bar each line of the talk starts on, how far the
  *         music stands under the voice (the format is below). The pauses before those lines
  *         are opened or closed by the sound, not the word times; the table says what became of each. A bed of the
@@ -72,6 +76,7 @@
  *
  *   The table: "pause before" is the silence before the line, now and as it was; "music dB" is beside the voice at that
  *   moment; "cut dB" is the sound just before and after a new cut, beside the voice (-40 or less is a silent place).
+ *   Under it, how much each bed repeats itself, as `list` says it. It never stops a save.
  *   To send a piece: descript export-wav <project> --comp <name> --range word:so#1-end:done#1 --out /abs/sample.mp3
  *
  * Every change is a row in History, all of a command one run: `descript revert <project> --run <id>`. Exit 3: some
@@ -80,6 +85,8 @@
  */
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { musicSounds } from "../lib/audio/music-sounds.js";
+import { downloadMediaAudio } from "../lib/descript-api.js";
 import { cname } from "../lib/pick-comp.js";
 import { isMusicVerb, musicLines, musicListing, parseMusicOps, runMusicOps, type MusicOp } from "../lib/fst/music-ops.js";
 import { rowOfStep } from "../lib/fst/record-edit.js";
@@ -148,8 +155,9 @@ export async function main(): Promise<void> {
     },
   });
   if (verb === "list") {
-    const beds = musicListing(project, comp);
     store.discard(projectId);
+    const only = { ...project, compositions: project.compositions.filter((c) => cname(c) === comp) };
+    const beds = musicListing(project, comp, await musicSounds(only, (g) => downloadMediaAudio(jwt, projectId, g)));
     if (asJson()) process.stdout.write(`${JSON.stringify({ project: { id: projectId, name: projectInfo.name }, composition: comp, beds }, (_, v: unknown) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v))}\n`);
     else console.log(`\n"${comp}": ${beds.length} bed${beds.length === 1 ? "" : "s"}\n${musicLines(beds).join("\n")}`);
     return;

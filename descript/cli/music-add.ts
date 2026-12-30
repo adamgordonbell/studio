@@ -2,7 +2,7 @@
  * music-add.ts — `descript music add`: a score in bars and words, built as beds under a composition.
  *
  *   in      a score file and a composition; music.ts has read the command line
- *   out     the talk on its bars, the music under it, the table of it; saved with --apply, as one run in History
+ *   out     the talk on its bars, the music under it, the table of it and how much each bed repeats itself; saved with --apply, as one run in History
  *   owns    the recordings: found in the project or uploaded, once, under a name that says their tempo and landing
  *   not     the format (lib/bar-score.ts), the building (lib/bar-score-plan.ts)
  */
@@ -13,14 +13,16 @@ import { barSeconds, parseBarScore, type BarBed } from "../lib/bar-score.js";
 import { barTable, checkNames, planBarScore, type BarBedMade, type BarTake } from "../lib/bar-score-plan.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { decodeAsMixed } from "../lib/audio/mixdown-media.js";
+import { notesOfFile, type NoteFrames } from "../lib/audio/note-frames.js";
 import { SAMPLE_RATE } from "../lib/audio/mixdown-render.js";
 import { seedAudioSlot } from "../lib/audio-cache-dir.js";
 import { uploadAsset } from "../lib/descript-api.js";
 import { rowOfStep } from "../lib/fst/record-edit.js";
-import { barOf } from "../lib/fst/music-view.js";
+import { varietyLines, varietyOf, type Unheard, type Variety } from "../lib/fst/music-variety.js";
+import { barOf, musicBeds } from "../lib/fst/music-view.js";
 import { mustGet } from "../lib/maps.js";
 import { musicMediaRefEdit } from "../lib/media-ref.js";
-import { cname } from "../lib/pick-comp.js";
+import { cname, requireComposition } from "../lib/pick-comp.js";
 import { findExistingMediaRef, probeAudioFile, registerAudioMediaRef, type LocalAudioFile } from "../lib/register-media.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument, MediaRef, ResolvedProject } from "../lib/types.js";
@@ -70,8 +72,18 @@ export async function takesOf(beds: readonly BarBed[], doc: DescriptDocument): P
   });
 }
 
-const asSaid = (made: readonly BarBedMade[]) =>
-  made.map((m) => ({ composition: m.comp, start: m.start, bars: m.bars, levels: m.levels, lastWordToNextVoice: m.toNext ?? null, rows: m.rows, notes: m.notes }));
+/** How much each bed repeats itself, as it lies in the last project. */
+async function varietiesOf(made: readonly BarBedMade[], comp: string, takes: readonly { ref: string; file: string }[]): Promise<(Variety | Unheard)[]> {
+  const sounds = new Map<string, NoteFrames>(), { doc, compositions } = made[made.length - 1].after, beds = musicBeds(doc, requireComposition(compositions, comp));
+  for (const t of takes) sounds.set(t.ref, await notesOfFile(t.file));
+  return made.map((m) => {
+    const bed = beds.find((b) => b.layers.some((l) => m.layers.includes(l.id)));
+    return bed ? varietyOf(bed, sounds) : { not: "it is not there any more" };
+  });
+}
+
+const asSaid = (made: readonly BarBedMade[], varieties: readonly (Variety | Unheard)[]) =>
+  made.map((m, i) => ({ variety: varieties[i], composition: m.comp, start: m.start, bars: m.bars, levels: m.levels, lastWordToNextVoice: m.toNext ?? null, rows: m.rows, notes: m.notes }));
 
 export async function addMusic(jwt: string, projectId: string, beds: readonly BarBed[], { comp: wanted, apply, force, replace }: AddOptions, held: () => Promise<void>): Promise<void> {
   const { store, project: loaded, target: comp } = await openLive(jwt, projectId, {
@@ -98,10 +110,11 @@ export async function addMusic(jwt: string, projectId: string, beds: readonly Ba
   };
   const standIns = new Map(fresh.map((t) => [t, musicMediaRefEdit({ displayName: t.file.filename, duration: t.file.duration, channelCount: t.file.channelCount, assetGuid: "not-uploaded", energies: energiesForFile(t.file.path), mintId: () => crypto.randomUUID() })]));
   let { made, project } = await build(standIns);
-  made.forEach((m, i) => console.log(`\n${beds.length > 1 ? `Bed ${i + 1} on` : "On"} "${comp}", ${m.bars} bars at ${beds[i].bpm} bpm:\n${barTable(m).map((l) => `   ${l}`).join("\n")}`));
+  const varieties = await varietiesOf(made, comp, takes.map((t) => ({ ref: t.had?.id ?? mustGet(standIns, t, "recording").mediaRef.id, file: t.file.path })));
+  made.forEach((m, i) => console.log(`\n${beds.length > 1 ? `Bed ${i + 1} on` : "On"} "${comp}", ${m.bars} bars at ${beds[i].bpm} bpm:\n${[...barTable(m), ...varietyLines(varieties[i])].map((l) => `   ${l}`).join("\n")}`));
 
   const ending = (refusedNote: string): LiveEdit => ({
-    store, projectId, project, apply, way: "direct", note: { ops: ["music"] }, refusedNote, table: asSaid(made), toSave: "nothing uploaded; pass --apply to upload and save",
+    store, projectId, project, apply, way: "direct", note: { ops: ["music"] }, refusedNote, table: asSaid(made, varieties), toSave: "nothing uploaded; pass --apply to upload and save",
     history: made.map(({ pre, after }) => ({ op: "music add", comp, pre, rows: () => rowOfStep(pre, after, { op: "music add", comp }) })),
   });
   if (!gateLiveEdit(ending("Nothing uploaded."))) return;

@@ -61,7 +61,7 @@ describe("narration", () => {
     const ref = "narration-ref";
     const withRef = { ...view.project, mediaRefById: new Map([...view.project.mediaRefById, [ref as never, { assetGuid: guid } as never]]) };
     const asked = { project: withRef, sources: view.sources } as unknown as typeof view;
-    await s.sourceRefs(asked, { taus: [{ audioSegment: { mediaRefId: ref } }], composition: { name: "n" } } as never, async (g) => `/pcm/${g}`);
+    await s.sourceRefs(asked, { taus: [{ audioSegment: { mediaRefId: ref } }], composition: { name: "n", timeline: {} } } as never, async (g) => `/pcm/${g}`);
     const own = [{ path: `/pcm/${guid}`, taus: [] }];
     expect(s.sourcesFor(ref)).toEqual(own);
     muted(s);

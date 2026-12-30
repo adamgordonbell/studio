@@ -167,10 +167,11 @@ test("the ending is heard where it is drawn, in both modes, and u turns the musi
     await page.keyboard.press("u"); await page.waitForTimeout(400);
     const h = (await snap(page)).headC; await page.waitForTimeout(400);
     const quiet = await page.evaluate(() => (window as unknown as Win).tap.rows);
-    expect(note(quiet, h, 99), "off").toBeLessThan(-45);
+    const off = note(quiet, h, 99);
+    expect(off, "off").toBeLessThan(-45);
     await page.keyboard.press("u"); await page.waitForTimeout(300);
     const again = (await snap(page)).headC; await page.waitForTimeout(300);
-    expect(note(await page.evaluate(() => (window as unknown as Win).tap.rows), again, 99), "on again").toBeGreaterThan(-35);
+    expect(note(await page.evaluate(() => (window as unknown as Win).tap.rows), again, 99) - off, "on again: the note dies away meanwhile, so it is held to the quiet").toBeGreaterThan(10);
   });
   // the same in cutting
   await seek(page, drawn - 0.5);

@@ -267,6 +267,7 @@ const piecesOf = (bed: MusicBed): Piece[] => {
 /** How far a bed can be made shorter and longer (composition seconds), and the lengths between that it goes in:
  *  `step` null where any will do. */
 export function lengthRange(bed: MusicBed): { least: PlayDur; most: PlayDur; step: PlayDur | null } {
+  if (bed.line < bed.layers.length) return { least: 0, most: 0, step: null };
   const { loop, layers } = bed, { speed } = layers[loop.from], plays = piecesOf(bed).reduce((s, p) => s + p.plays, 0), last = layers[loop.to];
   const step = loop.step && loop.step.seconds / speed, least = -(plays / speed - (step ?? LEAST_LOOP));
   if (step !== null) return { least: Math.min(0, Math.ceil((least - 1e-3) / step) * step), most: 600, step };
@@ -280,6 +281,7 @@ function lineFor(line: readonly { t: number; value: number }[], from: number, to
 
 function lengthened(project: ResolvedProject, rc: ResolvedComposition, bed: MusicBed, wanted: PlayDur, edge: "start" | "end"): DescriptDocument {
   const { from, to } = bed.loop, run = bed.layers.slice(from, to + 1), before = bed.layers.slice(0, from), after = bed.layers.slice(to + 1), { speed } = run[0];
+  if (bed.line < bed.layers.length) throw new Refused("something plays over this bed, on a bar of its own: change its score and build it again (descript music add)");
   const { least, most, step } = lengthRange(bed), by = step === null ? wanted : Math.round(wanted / step) * step;
   if (by < least - 1e-3) throw new Refused(`the bed cannot be made shorter than ${step === null ? "that" : "one " + (bed.loop.step?.of ?? "bar")}`);
   if (by > most + 1e-3) throw new Refused("the recording has no more, and nothing says how long its bars are, so it cannot go round again");

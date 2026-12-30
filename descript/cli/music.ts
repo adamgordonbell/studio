@@ -1,8 +1,9 @@
 #!/usr/bin/env tsx
 /**
- * music.ts — the music that is under a composition: look at it, and change it. `descript beds` puts it there; this
- * works on what is there, however it came. DRY RUN unless --apply; `list` only reads.
+ * music.ts — the music under a composition: put it there by bars and words, look at it, change it. The other verbs
+ * work on what is there, however it came (`descript beds` lays it by the second). DRY RUN unless --apply; `list` only reads.
  *
+ *   descript music add    <project> --comp <name> <score.json> [--replace]
  *   descript music list   <project> --comp <name> [--json]
  *   descript music move   <project> --comp <name> --bed <bed> (--to <place> | --by <s> | --land <place>)
  *   descript music length <project> --comp <name> --bed <bed> (--bars <±n> | --by <±s>) [--edge start|end]
@@ -15,6 +16,10 @@
  * <bed>    its handle from `list` (4 letters or more of it), which stays with it as it moves, or its number there.
  * <place>  a composition time (77.2, 1:17.2), word:<w>#<n> where the n-th <w> starts, end:<w>#<n> where it ends.
  *
+ * add     builds the beds of a score: which bars of a take play, which bar each line of the talk starts on, how far the
+ *         music stands under the voice (the format is below). The pauses before those lines
+ *         are opened or closed by the sound, not the word times; the table says what became of each. A bed of the
+ *         same takes in that place is replaced; --replace also takes off other music there.
  * move    --to is where the bed starts; --land is where its last note lands (`list` says whether that is known).
  * length  whole bars at one end, the end unless --edge start; the ending stays whole. Seconds only where the file's
  *         name has no tempo.
@@ -29,6 +34,46 @@
  *         "word:so#2", "seconds": 1.5}]. The fields are the flags; --all is "bed": "all". If one cannot be done,
  *         none is.
  *
+ * A score is bars and words; four beats to a bar, bar 0 is where the music starts, levels are dB:
+ *
+ *   { "bpm": 120, "take": "bass",
+ *     "takes": { "bass": { "file": "/abs/bass.wav", "firstBeat": 0.12 },
+ *                "end":  { "file": "/abs/end.wav", "gain": 2 }, "lead": "/abs/lead.wav" },
+ *     "in": "end:kettle#1", "inGap": 0.4,
+ *     "pieces": [ { "bar": 0, "bars": 4 }, { "bar": 8, "bars": 4, "gain": -3 },
+ *                 { "take": "end", "bar": 0, "bars": 2, "toEnd": true } ],
+ *     "over":   [ { "take": "lead", "bar": 4, "on": 2, "bars": 6, "level": -4, "fadeIn": 0.5 } ],
+ *     "talk":   [ { "word": "word:so#1", "bar": 2 }, { "word": "word:then#2", "after": 1.2 } ],
+ *     "next":   { "word": "word:today#1", "after": 4.6 },
+ *     "level":  { "alone": -5.5, "under": -10, "quiet": 1.3, "ramp": 0.45 },
+ *     "ring":   { "dieFrom": 0.9, "goneBy": 4.3 } }
+ *
+ *   bpm      of every take. Needed, with in and pieces.
+ *   takes    recordings by name: a path, or { file, firstBeat, gain }. firstBeat: s into the file where its bar 0 is (0).
+ *            A piece, or the bed, says "take": a name from here or an absolute path; the bed's is for the pieces without
+ *            one. Any format ffmpeg reads. Each file is uploaded once, whole.
+ *   in       where the music starts: a time, word:<w>#<n> (its first sound) or end:<w>#<n> (its last). inGap: s after it.
+ *   pieces   one after the other: from bar "bar" of the take, "bars" long. "gain": dB beside the other pieces. "on": the
+ *            bar of the bed it starts on, to leave a silence before it. The last can be "toEnd": it plays its bars, its
+ *            last note lands on the bar after them, and rings to the end of the file. ("bars" left out: it lands at
+ *            once.) Without toEnd the music stops dead on that bar.
+ *   over     layers on top, a lead or a pad: from bar "bar" (0) of the take, coming in on bar "on" of the bed, for "bars"
+ *            or "toEnd". "level": dB beside the pieces, as heard, however loud the files are (0). fadeIn, fadeOut: s. They
+ *            go up, down and out with the bed, and move, level and remove take them along; length refuses such a bed.
+ *   talk     lines in the order they are said, by their first word: its first sound goes on "bar" (2.5 is half a bar on),
+ *            or "after" s from the last sound before it. The rest stays as it was spoken. A line that cannot be so early
+ *            is refused, with the seconds it lacks.
+ *   next     the first line after the music, the same way; "after" is from the last word to it. Leave it out where the
+ *            music plays to the end: the composition is then made to last until the music is gone.
+ *   level    beside the voice around the bed: "alone" where the talk is silent for "quiet" s or more, "under" the talk,
+ *            going from one to the other in "ramp" s, down by the time the voice starts.
+ *   ring     s after the last note lands: it starts to fade, and is gone. Without it, it rings as the file does.
+ *   beds     [ {...}, {...} ]: more beds, in order. What stands beside "beds" goes for each that does not say it itself.
+ *
+ *   The table: "pause before" is the silence before the line, now and as it was; "music dB" is beside the voice at that
+ *   moment; "cut dB" is the sound just before and after a new cut, beside the voice (-40 or less is a silent place).
+ *   To send a piece: descript export-wav <project> --comp <name> --range word:so#1-end:done#1 --out /abs/sample.mp3
+ *
  * Every change is a row in History, all of a command one run: `descript revert <project> --run <id>`. Exit 3: some
  * of a copy, or of a level, could not be done. A project that is open in the editor is not saved behind it.
  * docs/music-beds.md has more.
@@ -39,15 +84,16 @@ import { cname } from "../lib/pick-comp.js";
 import { isMusicVerb, musicLines, musicListing, parseMusicOps, runMusicOps, type MusicOp } from "../lib/fst/music-ops.js";
 import { rowOfStep } from "../lib/fst/record-edit.js";
 import { Refused } from "../lib/refused.js";
-import { editorHolding } from "./editor-or-direct.js";
+import { refuseWhereOpen } from "./any-editor.js";
 import { EXIT, runMain } from "./exit.js";
 import { asJson, commandFlags, FlagError, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
+import { addMusic, scoreIn } from "./music-add.js";
 import { openLive } from "./open-live.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { inputPath } from "./typed-path.js";
 
-const USAGE = "Usage: descript music list|move|length|level|remove|space|copy|run <project> --comp <name> [flags] [--apply] [--json]   (descript help music)";
+const USAGE = "Usage: descript music add|list|move|length|level|remove|space|copy|run <project> --comp <name> [flags] [--apply] [--json]   (descript help music)";
 const FIELDS = ["bed", "to", "by", "land", "bars", "edge", "from", "until", "ramp", "at", "seconds", "into"] as const;
 
 type Typed = Partial<Record<(typeof FIELDS)[number] | "all" | "spaces", string>>;
@@ -78,18 +124,21 @@ function opsIn(file: string): MusicOp[] {
 }
 
 export async function main(): Promise<void> {
-  const { positional: [verb, input, file], options } = commandFlags("music", { values: ["comp", ...FIELDS], booleans: ["all", "spaces", "apply", "force", ...GATE_FLAGS] });
-  if (!input || !(verb === "list" || verb === "run" || isMusicVerb(verb)) || (verb === "run") !== (file !== undefined)) {
+  const { positional: [verb, input, file], options } = commandFlags("music", { values: ["comp", ...FIELDS], booleans: ["all", "spaces", "replace", "apply", "force", ...GATE_FLAGS] });
+  const inFile = verb === "run" || verb === "add";
+  if (!input || !(verb === "list" || inFile || isMusicVerb(verb)) || inFile !== (file !== undefined)) {
     console.error(USAGE);
     process.exit(EXIT.error);
   }
-  const ops = verb === "list" ? [] : orFlagExit(() => (verb === "run" ? opsIn(inputPath(file)) : typedOp(verb, options)));
+  const score = verb === "add" ? orFlagExit(() => scoreIn(inputPath(file))) : [];
+  const ops = verb === "list" || verb === "add" ? [] : orFlagExit(() => (verb === "run" ? opsIn(inputPath(file)) : typedOp(verb, options)));
   const apply = verb !== "list" && "apply" in options;
   const { jwt, projectId } = await resolveProjectId(input);
   const held = async (): Promise<void> => {
-    if (apply && (await editorHolding(projectId))) throw new Refused("Nothing was saved: the editor has this project open, and a save behind it would block its page. Do it there in Music mode (b), or close it and run this again");
+    if (apply) await refuseWhereOpen(projectId, score.length ? "Close it there, or open another project in it, and run this again" : "Do it there in Music mode (b), or close it and run this again");
   };
   await held();
+  if (score.length) return addMusic(jwt, projectId, score, { comp: options.comp, apply, force: "force" in options, replace: "replace" in options }, held);
   const { store, project, projectInfo, target: { comp, steps } } = await openLive(jwt, projectId, {
     apply, force: "force" in options, share: true, gate: verb !== "list",
     resolve: (loaded, { name }) => {

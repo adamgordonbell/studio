@@ -17,6 +17,8 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { noteCacheUse } from "../audio-cache-dir.js";
 import { floatToS16, s16ToFloat, type ChunkInfo, type MediaSource } from "./mixdown-render.js";
@@ -162,6 +164,25 @@ export function originalConversionArgs(input: string, output: string, channels: 
   }
   af.push(`aresample=${sr}:resampler=swr:filter_size=32:phase_shift=10:cutoff=0.97:filter_type=kaiser:kaiser_beta=9`);
   return ["-v", "error", "-y", "-i", input, "-map", "0:a:0", "-af", af.join(","), "-ac", "1", "-c:a", "pcm_f32le", "-f", "wav", output];
+}
+
+/** A file on this disk as the mix would play it, whole. Converted as an original is: ffmpeg's own `-ac 1` makes a
+ *  stereo file 3 dB louder in float than the channel mean the mix has. */
+export async function decodeAsMixed(file: string, sr = 48000): Promise<Float32Array> {
+  const { channels } = await probeAudio(file), dir = fs.mkdtempSync(path.join(os.tmpdir(), "as-mixed-")), out = path.join(dir, "mono.wav");
+  try {
+    await run("ffmpeg", originalConversionArgs(file, out, channels, sr));
+    const w = readWavLayout(out);
+    if (!w) throw new Error(`${file}: ffmpeg made nothing of it`);
+    const fd = fs.openSync(out, "r");
+    try {
+      return readWavFrames(fd, w, 0, w.frames);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** Read frames [from, from+count) of a WAV laid out as `w` into float32 (zeros outside the data). */

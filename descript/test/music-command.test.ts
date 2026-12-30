@@ -68,7 +68,16 @@ it("some of it not done is exit 3; what is so already is not saved; an open edit
   await expect(run("remove", "p", "--comp", MUSIC_COMP, "--all", "--apply")).rejects.toThrow("the editor has this project open");
   expect(store.save).not.toHaveBeenCalled();
 });
-it.each([[["move", "p", "--bed", "1"], "music move: needs one of"], [["remove", "p", "--bed", "1", "--all"], "give one of them"], [["run", "p"], "Usage"], [["fly", "p"], "Usage"]])("%j is not a command line", async (args, why) => {
+it("a score that is no score, or names a word that is not said, ends before anything is fetched", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "music-add-")), file = path.join(dir, "score.json");
+  const add = (score: object) => { fs.writeFileSync(file, JSON.stringify(score)); return run("add", "p", file, "--comp", MUSIC_COMP); };
+  await expect(add({ take: "/none.wav" })).rejects.toThrow("exit 2");
+  expect(out()).toContain("needs bpm and pieces and in");
+  expect(store.load).not.toHaveBeenCalled();
+  await expect(add({ take: "/none.wav", bpm: 120, in: "end:zyzzyva#1", pieces: [{ bar: 0, bars: 1 }] })).rejects.toThrow("zyzzyva");
+  expect([returnGate, store.save].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+});
+it.each([[["add", "p"], "Usage"], [["move", "p", "--bed", "1"], "music move: needs one of"], [["remove", "p", "--bed", "1", "--all"], "give one of them"], [["run", "p"], "Usage"], [["fly", "p"], "Usage"]])("%j is not a command line", async (args, why) => {
   await expect(run(...args)).rejects.toThrow("exit 2");
   expect(out()).toContain(why);
 });

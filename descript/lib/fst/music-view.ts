@@ -62,6 +62,8 @@ export interface MusicBed {
   /** its first layer's */
   id: string;
   layers: MusicLayer[];
+  /** how many of them follow on each other; the rest play over those, after them in the list */
+  line: number;
   start: CompT;
   end: CompT;
   loop: LoopRun;
@@ -69,6 +71,8 @@ export interface MusicBed {
   ending: number | null;
 }
 
+/** What the name of a layer starts with that plays over a bed, a lead or a pad: a document has no other place to say it. */
+export const OVER = "over: ";
 /** s — layers no further apart than this follow on each other. */
 const TOUCHING = 0.05;
 /** s — the longest overlap that is a join and not two things at once. */
@@ -172,7 +176,7 @@ function loopIn(layers: readonly MusicLayer[], passes: ReadonlyMap<string, Pass>
   const runs: { from: number; to: number; rank: number[] }[] = [];
   for (let from = 0; from < layers.length;) {
     let to = from;
-    while (to + 1 < layers.length && layers[to + 1].ref === layers[from].ref) to++;
+    while (to + 1 < layers.length && layers[to + 1].ref === layers[from].ref && !(to + 2 === layers.length && saidLanding(layers[to + 1]) !== null)) to++;
     runs.push({ from, to, rank: [to - from, passes.has(layers[from].ref) ? 1 : 0, to < layers.length - 1 ? 1 : 0, layers[to].end - layers[from].start] });
     from = to + 1;
   }
@@ -188,10 +192,12 @@ export function musicBeds(doc: DescriptDocument, rc: ResolvedComposition): Music
     if (open) open.push(l);
     else groups.push([l]);
   }
-  const passes = passesOf(groups);
+  const passes = passesOf(groups.map((g) => g.filter((l) => !l.name.startsWith(OVER))));
   return groups.map((layers) => {
-    const loop = loopIn(layers, passes);
-    return { id: layers[0].id, layers, start: layers[0].start, end: endOf(layers), loop, ending: loop.to + 1 < layers.length ? loop.to + 1 : null };
+    const over = layers.filter((l) => l.name.startsWith(OVER)), own = layers.filter((l) => !l.name.startsWith(OVER)), line = own.length ? own : over, all = own.length ? [...own, ...over] : over;
+    const loop = loopIn(line, passes), last = line.length - 1;
+    const ending = last <= loop.to ? null : saidLanding(line[last]) !== null ? last : loop.to + 1;
+    return { id: all[0].id, layers: all, line: line.length, start: layers[0].start, end: endOf(layers), loop, ending };
   });
 }
 const endOf = (layers: readonly MusicLayer[]): CompT => layers.reduce((t, l) => later(t, l.end), layers[0].end);
@@ -206,9 +212,17 @@ export function stepsOf({ layers, loop: { from, to, step } }: MusicBed): number 
  * line. A document does not say. The file's name may ("ring out lands 2.2s.wav"); failing that an ending with a
  * tempo is one bar of run-in and then the note. Null: nothing says.
  */
-export function landingIn(ending: Pick<MusicLayer, "file" | "offset" | "duration">): RefT | null {
-  const said = /\blands?\s*(?:at\s*)?(\d+(?:\.\d+)?)\s*s?\b/i.exec(ending.file), at = said ? Number(said[1]) : barOf(ending.file);
-  return at !== null && at > ending.offset && at < ending.offset + ending.duration ? asRef(at) : null;
+export function landingIn(ending: Ending): RefT | null {
+  const at = LANDS.test(ending.file) ? null : barOf(ending.file);
+  return saidLanding(ending) ?? (at !== null && inside(ending, at) ? asRef(at) : null);
+}
+type Ending = Pick<MusicLayer, "file" | "offset" | "duration">;
+const LANDS = /\blands?\s*(?:at\s*)?(\d+(?:\.\d+)?)\s*s?\b/i;
+const inside = (l: Ending, at: number): boolean => at >= l.offset && at < l.offset + l.duration;
+/** The landing the file's name says, where this layer plays it: of a bed made of one take, that layer is the ending. */
+function saidLanding(l: Ending): RefT | null {
+  const said = LANDS.exec(l.file), at = said ? Number(said[1]) : null;
+  return at !== null && inside(l, at) ? asRef(at) : null;
 }
 /** The same, on the composition's clock. */
 export function landingOf(bed: MusicBed): CompT | null {
@@ -245,8 +259,9 @@ export function bendsOf(l: MusicLayer): CompT[] {
 
 /** The volume line of a bed: at each bend, the level of the layer that has come in last. */
 export function bedLine(bed: MusicBed): { t: CompT; level: number }[] {
-  return bed.layers.flatMap((l, i) => {
-    const until = bed.layers[i + 1]?.start ?? l.end, bends = [l.start, ...l.line.map((p) => plus(l.start, (p.offset - l.offset) / l.speed)).filter((t) => t > l.start && t < until), asComp(Math.min(until, l.end))];
+  const line = bed.layers.slice(0, bed.line);
+  return line.flatMap((l, i) => {
+    const until = line.at(i + 1)?.start ?? l.end, bends = [l.start, ...l.line.map((p) => plus(l.start, (p.offset - l.offset) / l.speed)).filter((t) => t > l.start && t < until), asComp(Math.min(until, l.end))];
     return bends.map((t) => ({ t, level: levelAt(l, t) }));
   });
 }

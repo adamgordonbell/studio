@@ -248,7 +248,7 @@ export function musicFrame(i: FrameInput): MusicFrame {
     return {
       bed, x: x(bed.start), w: (bed.end - bed.start) * cam.pxps, held: mine,
       layers: bed.layers.map((layer) => ({ layer, x: x(layer.start), w: (layer.end - layer.start) * cam.pxps })),
-      joins: bed.layers.slice(1).map((l, n) => ({ x: x(l.start), loop: n + 1 <= bed.loop.to && n + 1 > bed.loop.from })),
+      joins: bed.layers.slice(1, bed.line).map((l, n) => ({ x: x(l.start), loop: n + 1 <= bed.loop.to && n + 1 > bed.loop.from })),
       bars: step ? gridOf(bed).filter((g) => g.bar).map((g) => x(g.t)) : [],
       line: bedLine(bed).map((p) => ({ x: x(p.t), y: yOf(p.level) })),
       landing: land && { x: x(land.t), on: onLine(land), says: land.off === null ? "" : onLine(land) ? "on the line" : `${Math.abs(land.off).toFixed(2)} s ${land.off > 0 ? "after" : "before"} the line ends` },

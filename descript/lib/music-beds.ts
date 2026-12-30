@@ -426,7 +426,7 @@ export function layoutClips(clips: BedClipSpec[], assets: Map<string, BedAsset>)
 
 /** The keyframes of a group that fall in [g0, g0+dur], re-based to the repeat, with interpolated
  *  edge values so each repeat starts and ends where the group's automation is. */
-function sliceKeyframes(kfs: Keyframe[], g0: number, dur: number): Keyframe[] {
+export function sliceKeyframes(kfs: Keyframe[], g0: number, dur: number): Keyframe[] {
   if (kfs.length === 0) return [];
   const valueAt = (t: number): number => {
     if (t <= kfs[0].offset) return kfs[0].value;

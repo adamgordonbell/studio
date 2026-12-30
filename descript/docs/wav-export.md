@@ -29,6 +29,13 @@ default render puts a quiet moment of the tape beside it under the gap, when the
 voice (lib/audio/room-fill.ts), and says how many it filled. A stretch where every track is muted at once is filled too. `--silent-gaps` leaves them as the app does, and
 `--source app-proxy` always does. Nothing outside the gap and the 5 ms fades beside it changes.
 
+**Music is mixed in.** Layers pinned under the composition play with their trim, gain, fades and volume line (`lib/music-mix.ts`),
+summed after the room is put under the pauses. This part is checked against what Music mode plays, not against an export of the app.
+A stereo recording is mixed down to the mean of its channels, as an original is.
+
+**A piece to send.** `--range <a>-<b>` takes times or words (`word:so#2-end:done#1`); a word end reaches into the pause beside
+it, 0.35 s at most. `--out x.mp3` writes a 160 kbps mp3. The run says when the mix clips.
+
 ## Sources (`--source`)
 
 **`original` (default).** For each asset, the artifact with `quality: "original"`
@@ -162,7 +169,7 @@ which is the intended position (see Verification).
 
 Speed changes (the app time-stretches), clip/track/composition effects (Studio Sound, EQ, a volume
 curve, …; a volume that is one level for the whole clip is applied, as gain),
-pins/layers, ducking, room tone, a struck clip on a track, `ignoreAlignment` taus,
+pinned layers with sound that are not music (and, with `--source app-proxy`, all layers), ducking, room tone, a struck clip on a track, `ignoreAlignment` taus,
 soloed composition, composition or script gain ≠ 1. Track-scene gain and clip gain are ported
 from the code but the fixture only has gain 1. Normalize-on and output rates other than 48 kHz are not ported. (A non-48 kHz *original* is resampled, see Sources.)
 ## Verification (one full episode draft, 51:13.68)

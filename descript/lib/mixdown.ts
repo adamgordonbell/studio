@@ -97,7 +97,7 @@ interface ClipSeg extends Omit<GapSeg, "type"> {
 type Seg = ClipSeg | GapSeg;
 
 export class UnsupportedMix extends Error {}
-function unsupported(what: string): never {
+export function unsupported(what: string): never {
   throw new UnsupportedMix(
     `export-wav: ${what} — not ported from the app's renderer yet (docs/wav-export.md → "Not ported"), refusing rather than guessing.`,
   );
@@ -317,12 +317,13 @@ function scheduleClip(s: ClipSeg, assetGuid: string): MixClip {
   return { id: s.id, mediaRefId: s.ref.id, assetGuid, offset: t, mediaOffset: n, duration: dur, speed: y, gain: s.gain, keyframes: k, ...(s.curve ? { curves: [s.curve] } : {}) };
 }
 
-/** Build the export timeline for one composition. Throws UnsupportedMix for anything unported. */
-export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixTimeline {
+/** Build the export timeline for one composition. Throws UnsupportedMix for anything unported. `speechOnly`: what is
+ *  pinned to it is left out, for a caller that lays the music itself (music-mix.ts) or wants the voice alone. */
+export function buildMixTimeline(doc: DescriptDocument, comp: Composition, { speechOnly = false }: { speechOnly?: boolean } = {}): MixTimeline {
   const refs = new Map(doc.mediaLibrary.mediaRefs.map((m) => [m.id, m]));
   const scenes = new Map((doc.sequenceScenes ?? []).map((s) => [s.id, s]));
   const tl = comp.timeline;
-  if ((tl.pins?.components?.length ?? 0) > 0) unsupported("pinned layers (pins)");
+  if (!speechOnly && (tl.pins?.components?.length ?? 0) > 0) unsupported("pinned layers (pins)");
   if (comp.effects && comp.effects.length > 0) unsupported("composition effects");
   if (tl.superTau.effects && tl.superTau.effects.length > 0) unsupported("script-track effects");
   if ((comp as unknown as Record<string, unknown>).duckingParameters) unsupported("audio ducking");

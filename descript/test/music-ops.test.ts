@@ -35,7 +35,7 @@ describe("list", () => {
     expect(one.spaces).toEqual([{ at: near(bed.start), seconds: near(3), before: expect.any(String) as string }]);
     expect(twoBed).toMatchObject({ bars: 10, level: -10.5, spaces: [] });
     expect(three.n).toBe(3);
-    expect(musicLines([one]).join("\n")).toMatch(/4 bars at 120 bpm[^]*volume[^]*lands[^]*space {3}/);
+    expect(musicLines([one]).join("\n")).toMatch(/\d+ bars to its last note, at 120 bpm[^]*volume[^]*lands[^]*space {3}/);
   });
 });
 

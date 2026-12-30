@@ -135,6 +135,30 @@ The app writes a wall-clock `sortTiebreaker`. Ours comes from the shared compone
 
 A gap and its layers are one row in History for each bed, all of a run undone together (`descript revert <project> --run <id>`). A recording that was uploaded for them stays in the project.
 
+## A score in bars and words
+
+`descript music add <project> --comp <name> score.json` builds beds from bars, not seconds. The fields are in `descript help music`; this is how they are carried out (`lib/bar-score.ts` reads, `lib/bar-score-plan.ts` plans, `cli/music-add.ts` uploads and saves).
+
+```json
+{ "take": "/abs/riff.wav", "bpm": 120,
+  "beds": [
+    { "in": "end:kettle#1", "inGap": 0.4,
+      "pieces": [ { "bar": 0, "bars": 4 }, { "bar": 8, "bars": 4 }, { "bar": 20, "bars": 2, "toEnd": true } ],
+      "talk": [ { "word": "word:so#1", "bar": 2 } ], "next": { "word": "word:today#1", "after": 4.6 } },
+    { "in": "word:thanks#1", "pieces": [ { "bar": 0, "bars": 8 } ] } ] }
+```
+
+- **Joins.** A piece starts on its bar with a 10 ms fade in; the one before runs on 14 ms past the bar, so the two cross at 0.707 each and the sum stays within 0.75 dB.
+- **Where a line starts** is the first sound over the voice's 90th-percentile level less 27 dB, not the word's time, which can be 0.35 s off. The words before and after a cut stay on their own clips, and the cut is at the quietest place between them. Room in the pause is opened there, or silence is trimmed; a sound is never cut.
+- **Levels** are measured: the voice within 20 s of the bed, and the bars that play. Pieces of one bed keep the balance of their files, but for `gain`. A layer in `over` is measured by itself, so its `level` is what is heard.
+- **The end.** Descript plays nothing past a composition's last clip, so a bed that outlasts the talk gets a pause at the end to play in. Building it again fits that pause to the new length; `remove --spaces` does not close it.
+- **Again.** Building a score again replaces the bed that plays one of its takes there, uploads nothing (but where a recording now lands on another of its bars: its name says which), and leaves lines alone that are already in place. To change a bed that has layers over it, change the score.
+- **File names.** The tempo and the landing go into the uploaded file's name (`riff 120bpm lands 42s.wav`), which is where Music mode and `list` read them. A layer over a bed is named `over: …`.
+
+It does not do: time stretching (all takes of a bed have its tempo), metres other than four beats, or a volume line drawn by hand (`music level --from --until` after it does; building again puts back the score's).
+
+`descript export-wav` mixes the beds in, so a piece can be heard or sent without the app: `--range word:so#1-end:done#1 --out sample.mp3`.
+
 ## Changing the music that is there
 
 `descript music` works on the beds under a composition however they came there. Every verb but `list` is a dry run until `--apply`, goes through the save gate, and leaves a row in History that `descript revert` takes back to the byte. The operations are Music mode's own (`lib/fst/music-ops.ts` over `music-edits.ts` and `space-edits.ts`).

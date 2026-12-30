@@ -3,7 +3,7 @@
  * export-wav.ts — the composition's master WAV, mixed with the Descript app's export rules,
  * without the app, from the ORIGINAL uploaded media.
  *
- *   descript export-wav <project> --comp <name> --out <file.wav> [--range 0:30-1:00] [--source original|app-proxy] [--force]
+ *   descript export-wav <project> --comp <name> --out <file.wav|file.mp3> [--range 0:30-1:00] [--source original|app-proxy] [--force]
  *
  * The mix is the app's (Export → Audio → WAV, 48 kHz, normalize off): the timeline build (a 10 ms
  * linear crossfade centred on every clip-to-clip edit, 5 ms fade-in/out next to gaps), the
@@ -27,17 +27,22 @@
  * Where the tape around it has a room you can hear, that is a hole, so here the gap gets a quiet moment
  * of that tape (lib/audio/room-fill.ts). --silent-gaps leaves them as the app does; so does app-proxy.
  *
+ * Music pinned under the composition is in it (lib/music-mix.ts): its trims, gain, fades and volume line. It is summed
+ * after the room is put under the pauses, so that a pause music plays over has both. app-proxy still refuses layers.
+ *
  * Refuses (rather than approximates) anything the port has not been checked against: speed
- * changes, clip/track/comp effects (Studio Sound, EQ...), pins/layers, ducking, room tone,
+ * changes, clip/track/comp effects (Studio Sound, EQ...), pinned layers with sound that are not music, ducking, room tone,
  * a struck clip on a track, comp gain ≠ 1. The message names what it found. A struck clip of the
  * composition takes no time, as in the app.
  *
  * Flags: --comp <name> (exact or unique substring; default the only comp) · --out <file>
- *        (default "<comp>.wav"; never overwritten) · --range <a>-<b> comp time (s, m:ss, h:mm:ss) to render
- *        a piece — the WAV then starts at a · --source original (default) | app-proxy ·
+ *        (default "<comp>.wav"; never overwritten; .mp3 makes a 160 kbps mp3, to send) · --range <a>-<b> renders a
+ *        piece, which then starts at a: each a comp time (s, m:ss, h:mm:ss) or a word, `word:so#2-end:done#1`. A word
+ *        end reaches into the pause beside it, 0.35 s at most, as word times are not exact · --source original (default) | app-proxy ·
  *        --silent-gaps · --force (read a doc failing validation)
  */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { commandFlags, flagAs, FlagError, orFlagExit } from "./flags.js";
@@ -49,15 +54,20 @@ import { pickExportComp, safeFileStem } from "./export.js";
 import { parseDurationMs } from "../lib/seams.js";
 import { buildMixTimeline, type MixTimeline } from "../lib/mixdown.js";
 import { renderMix, totalFrames, wavHeader, SAMPLE_RATE, placeClip, type MediaSource } from "../lib/audio/mixdown-render.js";
-import { FragmentMedia, OriginalMedia, prepareOriginal, type SegmentFiles } from "../lib/audio/mixdown-media.js";
-import { downloadMediaArtifact, ensureFreshJwt, fetchAudioPlaylist, MtsSegments } from "../lib/descript-api.js";
+import { FragmentMedia, type SegmentFiles } from "../lib/audio/mixdown-media.js";
+import { fetchAudioPlaylist, MtsSegments } from "../lib/descript-api.js";
 import { deadStretches, fillGap, ROOM_REACH_S, type Span } from "../lib/audio/room-fill.js";
 import { compPlaces } from "../lib/coordinate-clock.js";
 import { formatTimeHundredths } from "../lib/utils.js";
 import { mustGet } from "../lib/maps.js";
+import { compWords } from "../lib/music-beds.js";
+import { buildMusicTimeline } from "../lib/music-mix.js";
+import { endOf, placeNamed } from "../lib/fst/music-ops.js";
+import type { ResolvedComposition, ResolvedProject } from "../lib/types.js";
+import { assetsOf, Originals } from "./original-media.js";
 import { runMain } from "./exit.js";
 
-const USAGE = "Usage: descript export-wav <project> [--comp <name>] [--out <file.wav>] [--range <a>-<b>] [--source original|app-proxy] [--silent-gaps] [--force]";
+const USAGE = "Usage: descript export-wav <project> [--comp <name>] [--out <file.wav|file.mp3>] [--range <a>-<b>] [--source original|app-proxy] [--silent-gaps] [--force]";
 const SOURCES = ["original", "app-proxy"] as const;
 type Source = (typeof SOURCES)[number];
 
@@ -68,6 +78,36 @@ export function parseRange(s: string): [number, number] {
   const b = parseDurationMs(m[2]) / 1000;
   if (!(b > a)) throw new Error(`the end must be after start (${s})`);
   return [a, b];
+}
+
+/** s — how far a range that ends on a word goes on into the quiet beside it */
+const WORD_PAD_S = 0.35;
+type Place = string | number;
+const isWord = (s: string): boolean => /^(word|end):/.test(s);
+
+/** `--range` as typed: two times, or a word at either end. A word can have a "-" in it. */
+export function readRange(s: string): [Place, Place] {
+  if (!/(?:word|end):/.test(s)) return parseRange(s);
+  const side = (x: string): Place | null => { if (isWord(x)) return x; try { return parseDurationMs(x) / 1000; } catch { return null; } };
+  for (let i = s.indexOf("-"); i >= 0; i = s.indexOf("-", i + 1)) {
+    const a = side(s.slice(0, i).trim()), b = side(s.slice(i + 1).trim());
+    if (a !== null && b !== null) return [a, b];
+  }
+  throw new Error(`wants <a>-<b>, each a time, word:<w>#<n> or end:<w>#<n>, got "${s}"`);
+}
+
+/** The composition times a typed range means. */
+export function placeRange(project: ResolvedProject, rc: ResolvedComposition, [a, b]: [Place, Place]): [number, number] {
+  const words = compWords(project, rc);
+  const pad = (place: Place, side: -1 | 1): number => {
+    if (typeof place === "number") return place;
+    const t = placeNamed(project, rc, place), beside = side < 0 ? words.filter((w) => w.time < t - 1e-3).map((w) => endOf(rc, w)) : words.filter((w) => w.time >= t - 1e-3).map((w) => w.time);
+    const next = side < 0 ? Math.max(0, ...beside.map((x) => Math.min(x, t))) : Math.min(rc.duration, ...beside);
+    return t + side * Math.min(WORD_PAD_S, Math.abs(next - t) / 2);
+  };
+  const from = pad(a, -1), to = pad(b, 1);
+  if (!(to > from)) throw new Error(`--range: "${b}" is not after "${a}" in the composition`);
+  return [from, to];
 }
 
 /** The frames `--range` (comp seconds) asks for, of `total`; all of them without one. An end past the
@@ -141,6 +181,30 @@ function fillGaps(file: string, headerBytes: number, all: Span[]): void {
   }
 }
 
+/** The music under what is rendered, added to it in place. Returns how many samples were too loud to hold. */
+async function addMusic(file: string, headerBytes: number, music: MixTimeline, media: MediaSource, f0: number, f1: number): Promise<number> {
+  const fd = fs.openSync(file, "r+");
+  let clipped = 0;
+  try {
+    await renderMix(music, media, {
+      f0, f1,
+      onWindow: (pcm, a) => {
+        const had = new Int16Array(pcm.length), bytes = Buffer.from(had.buffer), at = headerBytes + (a - f0) * 2;
+        readAll(fd, bytes, at);
+        for (let i = 0; i < pcm.length; i++) {
+          const v = had[i] + pcm[i];
+          if (v > 32767 || v < -32768) clipped++;
+          had[i] = Math.max(-32768, Math.min(32767, v));
+        }
+        fs.writeSync(fd, bytes, 0, bytes.length, at);
+      },
+    });
+  } finally {
+    fs.closeSync(fd);
+  }
+  return clipped;
+}
+
 async function main(): Promise<void> {
   const { positional, options } = commandFlags("export-wav", { values: ["comp", "range", "source"], writes: ["out"], booleans: ["force", "silent-gaps"] });
   if (positional.length === 0) throw new Error(USAGE);
@@ -148,33 +212,26 @@ async function main(): Promise<void> {
   const source = (options.source ?? "original") as Source;
   if (!SOURCES.includes(source)) throw new Error(`--source wants ${SOURCES.join(" | ")}, got "${options.source}"`);
 
-  const range = orFlagExit(() => flagAs(options, "range", parseRange));
-  const { jwt: jwt0, projectId } = await resolveProjectId(positional[0]);
-  let jwt = jwt0;
+  const range = orFlagExit(() => flagAs(options, "range", readRange));
+  const { jwt, projectId } = await resolveProjectId(positional[0]);
   const backup = await createBackup(jwt, projectId, { force: options.force === "true" });
   const resolved = resolveProject(backup.doc);
   const comp = pickExportComp(resolved.compositions, options.comp, backup.project.name);
-  const tl = buildMixTimeline(resolved.doc, comp.composition);
+  const original = source === "original";
+  const tl = buildMixTimeline(resolved.doc, comp.composition, { speechOnly: original }), music = original ? buildMusicTimeline(resolved.doc, comp) : null;
   const total = totalFrames(tl);
-  const [f0, f1] = orFlagExit(() => rangeFrames(range, total));
+  const [f0, f1] = orFlagExit(() => rangeFrames(range && placeRange(resolved, comp, range), total));
   const out = options.out ?? outputPath(`${safeFileStem(tl.compName)}.wav`);
   if (fs.existsSync(out)) throw new Error(`${out} already exists — pass --out <new file> (never overwritten).`);
+  const mp3 = /\.mp3$/i.test(out);
   const nclips = tl.tracks.reduce((n, t) => n + t.clips.length, 0);
-  console.log(`2. "${tl.compName}": ${tl.tracks.length} tracks, ${nclips} clips, ${total} frames (${(total / SAMPLE_RATE).toFixed(3)} s)`);
+  console.log(`2. "${tl.compName}": ${tl.tracks.length} tracks, ${nclips} clips, ${music?.tracks.length ? `${music.tracks.length} music layers, ` : ""}${total} frames (${(total / SAMPLE_RATE).toFixed(3)} s)`);
 
-  const assets = [...new Set(tl.tracks.flatMap((t) => t.clips.map((c) => c.assetGuid)))];
+  const assets = assetsOf(tl, ...(music ? [music] : []));
   let media: MediaSource & { close?: () => void };
   if (source === "original") {
     console.log(`3. Original uploads (${assets.length} assets)...`);
-    const paths = new Map<string, string>();
-    for (const a of assets) {
-      jwt = ensureFreshJwt(jwt);
-      const file = await downloadMediaArtifact(jwt, projectId, a, { type: "audio", quality: "original" });
-      const prep = await prepareOriginal(file, SAMPLE_RATE);
-      console.log(`   ${a.slice(0, 8)}  ${prep.converted ? `converted: ${prep.converted.how}` : "48 kHz mono PCM WAV, read in place"}`);
-      paths.set(a, prep.path);
-    }
-    media = new OriginalMedia(paths, SAMPLE_RATE);
+    media = await new Originals(jwt, projectId, (l) => console.log(l)).open(assets);
   } else {
     console.log("3. App audio proxies (MTS, AAC)...");
     const providers = new Map<string, MtsSegments>();
@@ -213,12 +270,22 @@ async function main(): Promise<void> {
     },
   });
   fs.closeSync(fd);
-  media.close?.();
   if (source === "original" && options["silent-gaps"] !== "true") {
     const gaps = compPlaces(resolved.compositions.find((c) => c.composition === comp.composition)?.taus ?? []).filter((p) => !p.tau.audioSegment?.mediaRefId && p.end > p.start); // the app's own gap clips too, which isSpacer does not count
     fillGaps(tmp, header.length, gaps.map((p): Span => [Math.round(p.start * SAMPLE_RATE) - f0, Math.round(p.end * SAMPLE_RATE) - f0]));
   }
-  fs.renameSync(tmp, out);
+  if (music?.tracks.length) {
+    const clipped = await addMusic(tmp, header.length, music, media, f0, f1);
+    console.log(`6. Music: ${music.tracks.length} layers laid under it${clipped ? `; ${clipped} samples were too loud and are clipped: turn the music down (descript music level)` : ""}`);
+  }
+  media.close?.();
+  if (mp3) {
+    // a file of its own until it is whole, as the WAV has
+    const made = `${out}.partial.mp3`;
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", tmp, "-map_metadata", "-1", "-b:a", "160k", made]);
+    fs.rmSync(tmp);
+    fs.renameSync(made, out);
+  } else fs.renameSync(tmp, out);
   console.log(`   → ${out}`);
 }
 

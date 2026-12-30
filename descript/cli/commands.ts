@@ -49,7 +49,7 @@ const LISTED = [
   { name: "patch-word", group: "Build & edit", file: "cli/patch-word.ts", summary: "Patch a misspoken word in place: mute its span (picture keeps playing) + donor take on its own audio layer — dry run + save gate; --apply saves" },
   { name: "add-narration", group: "Build & edit", file: "cli/add-narration.ts", summary: "Voice text-only narration taus with Descript's AI speaker (overdub jobs; native regenerable clips) — live edit through the save gate; --dry-run lists" },
   { name: "beds", group: "Build & edit", file: "cli/beds.ts", summary: "Music beds from plan.json or --score score.md (cue markup compiled to a plan): music WAVs as pinned audio layers (gain, fades, volume keyframes, loop repeats), optional silence opened at a word — dry run + save gate; --apply uploads + saves" },
-  { name: "music", group: "Build & edit", file: "cli/music.ts", summary: "The music already under a composition: list the beds (time, bars, level, the line each lands on, spaces), then move, length, level (all of it or a stretch), remove, space, copy to another composition, or run a JSON list of those as one undo — dry run + save gate; --apply saves" },
+  { name: "music", group: "Build & edit", file: "cli/music.ts", summary: "The music under a composition: add beds from a score in bars and words (takes, layers over them, lines on bars, levels beside the voice), list the beds (time, bars, level, the line each lands on, spaces), then move, length, level (all of it or a stretch), remove, space, copy to another composition, or run a JSON list of those as one undo — dry run + save gate; --apply saves" },
   { name: "full-pipeline", group: "Build & edit", file: "inline", summary: "remove-continuers → create-composition → silence, then prints the build step (no apply-effects: dynamics live in the auphonic-enhance masters)" },
 
   // Create & media
@@ -90,7 +90,7 @@ const LISTED = [
   { name: "pull-take", group: "Dump & export", file: "cli/pull-take.ts", summary: "`studio pull`: a recording, its cut and project.yaml into a new-layout project's media/<script>/" },
   { name: "sync-edits", group: "Dump & export", file: "cli/sync-edits.ts", summary: "Refresh a Studio project's .edits.msm from its Descript composition, only if the cut changed (compile runs it)" },
   { name: "export", group: "Dump & export", file: "cli/export.ts", summary: "Render a composition with Descript's own renderer (official API publish, always private) and download the mp4/m4a; --dry-run shows the request" },
-  { name: "export-wav", group: "Dump & export", file: "cli/export-wav.ts", summary: "Master WAV with the app's Export → Audio → WAV mixing (crossfades, gain, rounding), from the ORIGINAL uploads; --source app-proxy reproduces the app's AAC-proxy export exactly; read-only, --range for a piece" },
+  { name: "export-wav", group: "Dump & export", file: "cli/export-wav.ts", summary: "Master WAV with the app's Export → Audio → WAV mixing (crossfades, gain, rounding), from the ORIGINAL uploads; --source app-proxy reproduces the app's AAC-proxy export exactly; music beds are in it; read-only, --range for a piece (times or words), .mp3 for one to send" },
 
   // Compositions
   { name: "copy-composition", group: "Compositions", file: "cli/copy-composition.ts", summary: "Copy a composition within the same project" },

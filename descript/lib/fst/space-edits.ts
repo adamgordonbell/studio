@@ -57,11 +57,16 @@ export function buildSpaceEdits(project: ResolvedProject, { comp, at, seconds }:
   const gap = clipOf(project, comp, at.gap), a = gap.audioSegment;
   if (!a || a.mediaRefId) throw new Refused(`clip ${clipName(gap.id)} plays a recording: it is no space`);
   const now = a.duration / (a.speed ?? 1), length = spaceLength(seconds, now, most);
-  if (length === 0) return [{ type: "replaceTau", tauId: gap.id, newTaus: [] }];
-  // the clip that is there, whatever else the app keeps on it, with another length
+  return spaceOfLength(gap, length);
+}
+
+/** A space with another length, whatever length: the clip that is there and all the app keeps on it. 0 takes it out. */
+export function spaceOfLength(gap: Tau, seconds: PlayDur): Edit[] {
+  const a = gap.audioSegment;
+  if (!a || seconds === 0) return [{ type: "replaceTau", tauId: gap.id, newTaus: [] }];
   const { text, ...clip } = structuredClone(gap);
   const blank = text.string.trim() === "" ? { blank: text.string } : {};
-  return [{ type: "replaceTau", tauId: gap.id, newTaus: [{ offset: a.offset, duration: length * (a.speed ?? 1), text: text.string, clip: { ...clip, attributes: text.attributes ?? [], ...blank } }] }];
+  return [{ type: "replaceTau", tauId: gap.id, newTaus: [{ offset: a.offset, duration: seconds * (a.speed ?? 1), text: text.string, clip: { ...clip, attributes: text.attributes ?? [], ...blank } }] }];
 }
 
 /** s — a split leaves at least this of the clip on each side: less is a click, not a clip. */

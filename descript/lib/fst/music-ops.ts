@@ -143,13 +143,19 @@ export function musicListing(project: ResolvedProject, comp: string): BedSaid[] 
   });
 }
 
+/** The bars up to the last note where that is known, else those of the part that repeats. */
+function barsSaid({ bars, bpm, lands, start }: BedSaid): string {
+  if (bars === null || bpm === null) return "bars not known";
+  const n = lands ? Math.round(((lands.at - start) * bpm) / 2.4) / 100 : bars;
+  return `${n} bar${n === 1 ? "" : "s"}${lands ? " to its last note," : ""} at ${bpm} bpm`;
+}
 /** The listing as lines. */
 export function musicLines(beds: readonly BedSaid[]): string[] {
   const db = (level: number): string => decibels(ratio(level)), tail = (line: string): string => { const w = line.split(" "); return `${w.length > 6 ? "… " : ""}${w.slice(-6).join(" ")}`; };
   return beds.flatMap((b) => {
     const bends = b.line.filter((p, i) => i === 0 || i === b.line.length - 1 || p.level !== b.line[i - 1].level || p.level !== b.line[i + 1].level);
     return [
-      `${b.n}  ${b.bed}  ${at(b.start)}–${at(b.end)}  ${b.bars === null ? "bars not known" : `${b.bars} bar${b.bars === 1 ? "" : "s"} at ${b.bpm} bpm`}  ${db(b.level)}`,
+      `${b.n}  ${b.bed}  ${at(b.start)}–${at(b.end)}  ${barsSaid(b)}  ${db(b.level)}`,
       ...b.layers.map((l) => `     layer   ${at(l.start)}–${at(l.end)}  ${l.file}`),
       ...(new Set(b.line.map((p) => p.level)).size > 1 ? [`     volume  ${bends.map((p) => `${at(p.at)} ${db(p.level)}`).join(", ")}`] : []),
       ...(b.lands ? [`     lands   ${at(b.lands.at)}, ${b.lands.off === null ? "with nobody stopping near it" : `${Math.abs(b.lands.off).toFixed(2)} s ${b.lands.off < 0 ? "before" : "after"} the end of “${tail(b.lands.line)}”`}`] : ["     lands   not known: neither a tempo nor a landing in the ending's file name"]),
@@ -170,16 +176,16 @@ function bedNamed(beds: readonly MusicBed[], name: BedName): MusicBed {
 
 const wordPoints = (words: readonly CompWord[]): AnchorPoint[] => words.flatMap((w) => w.point ?? w.clipStartPoint ?? []);
 /** The word a name says. The words are counted as `beds` counts them for one with a gap. */
-function wordNamed(project: ResolvedProject, rc: ResolvedComposition, words: readonly CompWord[], name: string): CompWord {
+export function wordNamed(project: ResolvedProject, rc: ResolvedComposition, words: readonly CompWord[], name: string): CompWord {
   const p = orRefused(() => findWord(project, rc, name, wordPoints(words))), w = words.find((x) => x.point === p || x.clipStartPoint === p);
   if (!w) throw new Refused(`"${name}" is not in "${cname(rc)}"`);
   return w;
 }
-const endOf = (rc: ResolvedComposition, w: CompWord): CompT => {
+export const endOf = (rc: ResolvedComposition, w: CompWord): CompT => {
   const a = rc.taus[w.tauIndex].audioSegment;
   return a ? plus(w.time, clipOut(a, asComp(0), w.word.endTime) - clipOut(a, asComp(0), w.word.startTime)) : w.time;
 };
-function placeNamed(project: ResolvedProject, rc: ResolvedComposition, name: PlaceName): CompT {
+export function placeNamed(project: ResolvedProject, rc: ResolvedComposition, name: PlaceName): CompT {
   const m = typeof name === "string" ? NAMED.exec(name) : null;
   if (m) { const w = wordNamed(project, rc, compWords(project, rc), m[2]); return m[1] === "end" ? endOf(rc, w) : w.time; }
   return orRefused(() => parseTime(String(name), asComp));

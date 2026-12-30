@@ -64,6 +64,7 @@ import type { Edit } from "../lib/store/types.js";
 import { finishLiveEdit, gateLiveEdit, saveLiveEdit, type LiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { mustGet } from "../lib/maps.js";
+import { refuseWhereOpen } from "./any-editor.js";
 import { EXIT, runMain } from "./exit.js";
 import { orRefused } from "../lib/refused.js";
 
@@ -150,6 +151,8 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
+  const held = async (): Promise<void> => { if (apply) await refuseWhereOpen(projectId, "Close it there, or open another project in it, and run this again"); };
+  await held();
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { store, project: loaded, projectInfo, target: rc } = await openLive(jwt, projectId, {
     apply, force, share: true,
@@ -214,6 +217,7 @@ async function main(): Promise<void> {
   });
   // before anything is uploaded
   if (!gateLiveEdit(ending(4, "Nothing uploaded."))) return;
+  await held();
 
   // Pass 2: upload each new file once, rebuild with the real refs, gate again.
   if (pending.length > 0) {

@@ -63,6 +63,8 @@ export interface Receipt extends Did {
   refused?: string[];
   /** what was asked for and is not done, each with the reason */
   notDone?: string[];
+  /** what a command that works something out says of it, in the command's own form */
+  table?: unknown;
   /** what is owed after it, in order */
   then: Step[];
   /** the command that takes back this write and nothing else */
@@ -76,7 +78,7 @@ export interface Receipt extends Did {
 export const UNDONE = "an undo is taken back in the editor (redo, or its row in History)";
 
 /** What is known of a command's writes when it ends. */
-export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "way" | "runs" | "rows" | "rowsUnread" | "notDone"> {
+export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "way" | "runs" | "rows" | "rowsUnread" | "notDone" | "table"> {
   did: Did;
   /** through the editor, whose undo it then is */
   open?: boolean;

@@ -42,6 +42,7 @@ const INFO_RULES: ReadonlySet<LiveRule> = new Set<LiveRule>([
   "tau-silence",           // a long gap: pacing, not a defect
   "tau-contiguous-split",  // lossless merge, identical playback
   "alignment-suspect-gap", // usually an intentional mute
+  "comp-music-gap", // most of an episode has none, and is meant to
   "track-speaker-change-break", // paragraph spacing on a track: the sequence text is unchanged until a later cut
 ]);
 
@@ -66,6 +67,7 @@ function baseTier(i: TierInput): Tier {
     case "tau-room-noise":
     case "tau-suspect-seam":
     case "tau-run-on":
+    case "comp-music-repeats":
       return "check";
     case "tau-suspect-sliver":
       // A piece of a pause (source in order, silence on every track, no track word) is info;
@@ -80,6 +82,7 @@ function baseTier(i: TierInput): Tier {
     case "alignment-suspect-gap":
     case "anchor-location-fractional":
     case "comp-components-unordered":
+    case "comp-music-gap":
     case "comp-video-card-no-source":
     case "doc-duplicate-id":
     case "seq-alignment-source-schema":

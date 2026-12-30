@@ -41,6 +41,7 @@ import { heardPauses } from "../lib/audio/heard-pauses.js";
 import { buildWordTimingMap } from "../lib/audio/silence-plan.js";
 import { applyCompEditPlan, asWritten, planCompEdits, type CompEditSpec } from "../lib/comp-edits.js";
 import { pullComp } from "../lib/comp-roundtrip/pull.js";
+import { musicSounds } from "../lib/audio/music-sounds.js";
 import { resolveProjectEnergy, resolveTrackEnergyAsync, trackMeta, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { commandLine } from "../lib/command-line.js";
 import { downloadMediaAudio, getDescriptJWT } from "../lib/descript-api.js";
@@ -95,8 +96,8 @@ export interface Look { project: ResolvedProject; mix: EnergyMap; tracks: TrackE
 export async function lookAt(project: ResolvedProject, comp: string, o: { projectId: string; fetcher: AudioFetcher; ignores: IgnoreEntry[] }): Promise<Look> {
   const rc = requireComposition(project.compositions, comp), { doc } = project;
   const refs = new Set(rc.taus.flatMap((t) => (t.audioSegment?.mediaRefId ? [t.audioSegment.mediaRefId] : [])));
-  const mix = await resolveProjectEnergy(project, refs, o), tracks = await resolveTrackEnergyAsync(project, o);
-  const { issuesByRule, notRun } = runLint(narrowTo(doc, rc.composition.id), liveRules, { whole: doc, mix, tracks, projectId: o.projectId, scope: project.scope });
+  const mix = await resolveProjectEnergy(project, refs, o), tracks = await resolveTrackEnergyAsync(project, o), music = await musicSounds(project, o.fetcher);
+  const { issuesByRule, notRun } = runLint(narrowTo(doc, rc.composition.id), liveRules, { whole: doc, mix, tracks, music, projectId: o.projectId, scope: project.scope });
   const issues = [...issuesByRule.values()].flat();
   stampFindings(issues, project);
   const absorbTiles = tilesOf(project, tracks, o.projectId);

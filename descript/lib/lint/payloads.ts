@@ -14,6 +14,8 @@ import type { AlignmentWordOverlongPayload } from "./rules/alignment-word-overlo
 import type { AnchorLocationFractionalPayload } from "./rules/anchor-location-fractional.js";
 import type { CompComponentsUnorderedPayload } from "./rules/comp-components-unordered.js";
 import type { CompDraftMissingPayload } from "./rules/comp-draft-missing.js";
+import type { CompMusicGapPayload } from "./rules/comp-music-gap.js";
+import type { CompMusicRepeatsPayload } from "./rules/comp-music-repeats.js";
 import type { CompVideoCardNoSourcePayload } from "./rules/comp-video-card-no-source.js";
 import type { DocDuplicateIdPayload } from "./rules/doc-duplicate-id.js";
 import type { SeqAlignmentSourceSchemaPayload } from "./rules/seq-alignment-source-schema.js";
@@ -45,6 +47,8 @@ export interface RulePayloads {
   "anchor-location-fractional": AnchorLocationFractionalPayload;
   "comp-components-unordered": CompComponentsUnorderedPayload;
   "comp-draft-missing": CompDraftMissingPayload;
+  "comp-music-gap": CompMusicGapPayload;
+  "comp-music-repeats": CompMusicRepeatsPayload;
   "comp-video-card-no-source": CompVideoCardNoSourcePayload;
   "doc-duplicate-id": DocDuplicateIdPayload;
   "seq-alignment-source-schema": SeqAlignmentSourceSchemaPayload;

@@ -243,6 +243,7 @@ export function contextKey(src: LintSources): string {
       scope: src.scope ?? null,
       tracks: (src.tracks ?? []).map((t) => [t.name, t.speakerId, t.hz, t.threshold, envelopeHash(t.rms)]),
       mix: [...(src.mix ?? [])].map(([id, e]) => [id, e.hz, envelopeHash(e.rms)]),
+      music: [...(src.music ?? [])].map(([id, n]) => [id, n.key]),
       drafts: src.drafts ?? null,
       transcripts: src.transcripts ?? null,
       labels: [...dirs].map(dirStamp),

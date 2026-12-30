@@ -32,6 +32,8 @@
 
 import type { Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScope } from "../types.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
+import { noBars, unhadIn, type MusicSounds } from "../fst/music-variety.js";
+import { musicBeds } from "../fst/music-view.js";
 import type { TrackEnergy } from "../audio/resolve-energy.js";
 import type { TrackName } from "../id-types.js";
 import { compViews, type CompView } from "./comp-view.js";
@@ -44,6 +46,7 @@ import { sceneClocks } from "../audio/track-clock.js";
 import type { TrackSeg } from "../coordinate-clock.js";
 import { labelsToDecide, readTrackLabelsByName, labelsDirFor, type Labeling } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
+import { cname } from "../pick-comp.js";
 import fs from "node:fs";
 import { draftPathFor, transcriptPathFor } from "../build/draft-registry.js";
 import { buildSegments } from "../build/draft-model.js";
@@ -83,6 +86,8 @@ export interface LintLayers {
   labels: TrackLabels;
   drafts: CompDrafts;
   transcripts: SeqTranscripts;
+  /** the notes in the recordings the music plays; empty where none were supplied */
+  music: MusicSounds;
 }
 export type LayerName = keyof LintLayers;
 
@@ -102,6 +107,8 @@ export interface LintSources {
   projectId?: string;
   tracks?: TrackEnergy[];
   mix?: EnergyMap;
+  /** lib/audio/music-sounds.ts */
+  music?: MusicSounds;
   /** where the labeling files are; default is the project's own folder */
   labelsDir?: string;
   /** composition name → draft file, overriding the recorded pairing */
@@ -198,6 +205,12 @@ const LACKS: { readonly [L in LayerName]?: (src: LintSources, inp: AllInputs) =>
       })),
   drafts: (_, inp) => lacks("drafts", inp.comps.map((c) => c.name), (name) => (inp.drafts.forComp(name) ? null : { name })),
   transcripts: (_, inp) => lacks("transcripts", inp.project.sequences.map(sequenceLabel), (name) => (inp.transcripts.forSequence(name) ? null : { name })),
+  // asked only where there is music; one bed that can be looked at is enough for the rule to run
+  music: (_, inp) => {
+    const beds = inp.project.compositions.flatMap((rc) => musicBeds(inp.project.doc, rc).map((b) => ({ name: cname(rc), why: noBars(b) ?? unhadIn(b, inp.music) })));
+    const of = [...new Map(beds.flatMap(({ name, why }) => (why === null ? [] : [[name, { name, why }] as const]))).values()];
+    return of.length ? [{ layer: "music", all: beds.every((b) => b.why !== null), of }] : [];
+  },
 };
 
 /** What of `needs` this run has not got. Empty: the rule can look everywhere. */
@@ -219,7 +232,7 @@ export const missingFor = (missing: readonly Missing[] = [], name: string): Miss
   missing.filter((m) => m.all || m.of.some((o) => o.name === name)).map((m) => ({ ...m, of: m.of.filter((o) => o.name === name) }));
 
 const LAYER_SAID: { readonly [L in LayerName]?: string } = {
-  tracks: "track audio", mix: "mix audio", labels: "usable word labels (`just descript label` makes them)", drafts: "recorded draft", transcripts: "recorded transcript",
+  tracks: "track audio", mix: "mix audio", labels: "usable word labels (`just descript label` makes them)", drafts: "recorded draft", transcripts: "recorded transcript", music: "bars to compare",
 };
 const NAMED = 4; // how many it names
 /** What was missing, as a person reads it: "no recorded draft for a, b". */
@@ -314,6 +327,7 @@ export function lintInputs(src: LintSources): AllInputs {
     labels,
     drafts,
     transcripts,
+    music: src.music ?? new Map(),
   };
   return inp;
 }
@@ -424,6 +438,7 @@ export function compositionView(inp: AllInputs, comp: Composition): AllInputs {
     labels: inp.labels,
     drafts: inp.drafts,
     transcripts: inp.transcripts,
+    music: inp.music,
     // the base is the same with one composition as with all of them: the same stages
     ...(inp.stage ? { stage: inp.stage } : {}),
   };

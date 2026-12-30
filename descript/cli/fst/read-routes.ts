@@ -39,9 +39,9 @@ import type { ResolvedComposition, ResolvedProject } from "../../lib/types.js";
 
 type ReadPath = "/doc" | "/lint" | "/history" | "/marks" | "/marks.json" | "/vocab" | "/labels" | "/peaks" | "/level" | "/spectro" | "/blendpeaks" | "/audio" | "/audition";
 
-/** What a composition's panel says of a rule that lacked something: another composition's draft is not its business. */
+/** What a composition's panel says of a rule that lacked something: another composition's draft, or its music, is not its business. */
 function notRunHere(rule: LiveRule, missing: readonly Missing[], comp: string): string[] {
-  const here = missing.flatMap((m) => (m.layer === "drafts" ? missingFor([m], comp) : [m]));
+  const here = missing.flatMap((m) => (m.layer === "drafts" ? missingFor([m], comp) : m.layer === "music" ? missingFor([m], comp).filter((x) => x.of.length) : [m]));
   return here.length ? [notRunText(rule, here)] : [];
 }
 

@@ -25,6 +25,7 @@ import { sounds } from "./transport-tick.js";
 import { createSourceLane } from "./widgets/source-lane.js";
 import { createFold } from "./widgets/fold.js";
 import { createMusic } from "./widgets/music.js";
+import { createMusicStrip } from "./widgets/music-strip.js";
 import { createMarquee } from "./widgets/marquee.js";
 import { createSections } from "./widgets/sections.js";
 import { createEdgePick } from "./widgets/edge-pick.js";
@@ -668,7 +669,8 @@ const marquee = createMarquee({ foldFrame: () => fold.frame(), sourceFrame: () =
 // The fold lane (widgets/fold.ts). REG_CTX, transport and edits reach it through the hoisted
 // forwarders above, because they are created first.
 const sections = createSections();   // Episode › the section, above the lane
-const fold = createFold({ startAt, audition, unfocusSrc, marquee, atSection: sections.at, EDIT });
+const musicStrip = createMusicStrip();
+const fold = createFold({ startAt, audition, unfocusSrc, marquee, atSection: sections.at, drawn: musicStrip.draw, EDIT });
 // The source panel (widgets/source-lane.ts).
 const sourceLane = createSourceLane({ updateStatus, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
   updateZoomLabel: fold.updateZoomLabel, marquee, EDIT });
@@ -685,7 +687,7 @@ const preview = createPreviewAB({ audition, isRedact, probKey });
 // The picked edge and its arrow keys (widgets/edge-pick.ts).
 const edgePick = createEdgePick({ showEdge: fold.showEdge, dropEdge: fold.dropEdge, dropSpace: fold.dropSpace, draw, drawn: ()=>edits.drawn(), EDIT });
 // Music mode (widgets/music.ts): the beds, and the speech over them. While it is on, draw() is its.
-const musicLane = createMusic({ startAt, pauseComp: transport.pauseComp, audio: transport.music, back: () => { relayout(); ensureVisible(PB.headC); draw(); drawSrc(); }, EDIT });
+const musicLane = createMusic({ startAt, pauseComp: transport.pauseComp, audio: transport.music, back: () => { relayout(); ensureVisible(PB.headC); draw(); drawSrc(); }, changed: markMusic, EDIT });
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.
@@ -716,6 +718,8 @@ const WIDGETS: Widget[] = [
   // sections: the breadcrumb and its list; registers section.tip.
   sections.widget,
   musicLane.widget,
+  // music-strip: where there is music, under the fold lane. No commands of its own.
+  musicStrip.widget,
 ];
 for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // ── the keyboard surface, as a TABLE ──────────────────────────────────
@@ -748,7 +752,7 @@ const KEYMAP: KeyBinding[] = [
     run:()=>exec("play.toggle") },
   { key:"b", hint:()=>MM.mode?"back to cutting":"music mode: move beds, set level and length", music:"too", match:e=>plain(e)&&e.key==="b", not:takesLetters,
     run:e=>{ if(!e.repeat) exec("music.mode"); } },
-  { key:"u", hint:()=>"music "+(A("#musicOn").classList.contains("on")?"off":"on")+(PB.rate>1?" above 1\u00d7":""), music:"too", match:e=>plain(e)&&e.key==="u", not:takesLetters,
+  { key:"u", hint:()=>(A("#musicOn").classList.contains("on")?"mute":"hear")+" the music"+(PB.rate>1?" above 1\u00d7":""), music:"too", match:e=>plain(e)&&e.key==="u", not:takesLetters,
     run:e=>{ if(!e.repeat) exec("music.toggle"); } },
   // A letter that elsewhere is the A/B preview's, over a row of the panel (widgets/preview-ab.ts); not in this mode.
   { key:"S", hint:"split the clip at the playhead", music:"only", when:()=>EDIT&&!SY.frozen, match:e=>!e.metaKey&&!e.ctrlKey&&!e.altKey&&(e.key==="s"||e.key==="S"), not:takesLetters,
@@ -829,7 +833,10 @@ ppick.onchange=()=>{ void loadProjectById(ppick.value); };
 syncChainLink();   // boot: V.projName is seeded from the boot constants above
 // Reflect "where I am" in the URL bar (#project=<id>&comp=<name>) so the address is always
 // copy-pasteable. replaceState — no history entry spam, and it never fires hashchange.
-function syncHash(){ try{ history.replaceState(null,"","#project="+encodeURIComponent(SY.page.project)+"&comp="+encodeURIComponent(V.comp)); }catch(e){} }
+function syncHash(){ try{ history.replaceState(null,"","#project="+encodeURIComponent(SY.page.project)+"&comp="+encodeURIComponent(V.comp)+(MM.mode?"&music=1":"")); }catch(e){} }
+/** The address says whether Music mode is on; the rest of it stays. */
+function markMusic(){ const was=location.hash.replace(/^#/,"").split("&").filter((p)=>p&&!p.startsWith("music="));
+  try{ history.replaceState(null,"","#"+[...was,...(MM.mode?["music=1"]:[])].join("&")); }catch(e){} }
 // The picker's project switch, callable — the #project= deep link routes here too.
 function loadProjectById(id: string): Promise<void>{
   if(edits.waits?.down()&&id!==SY.page.project){   // the edits that wait would be waited for first
@@ -876,7 +883,7 @@ window.__fst=function(){ return {comp:V.comp, scrollX:V.scrollX, pxps:V.pxps, to
   // audition-range state (additive — docs/audition-design.md): the Playwright bounded-stop
   // + re-arm specs read these alongside the frozen fields above.
   playing:sounds(PB.going,"comp"), headC:PB.headC,
-  music:{mode:MM.mode, heard:{...MM.heard}, frame:musicLane.frame(), beds:V.beds},
+  music:{mode:MM.mode, heard:{...MM.heard}, frame:musicLane.frame(), strip:musicStrip.frame(), beds:V.beds},
   // reality-playback routing (additive): which comp-audio
   // path is live; the Gate 3 specs assert client-path playback + fallback routing on it.
   reality:transport.realityState(),
@@ -912,10 +919,13 @@ window.__srcFocusAt=function(t,px){ PB.srcFocus=true; A("#src").classList.add("f
 // running viewer. Comp validity reads the LIVE dropdown (pick.options, refilled by fillComps
 // on every project switch) — the boot COMPS constant goes stale after a /load.
 function applyHash(){ const h=new URLSearchParams(location.hash.replace(/^#/,""));
-  const hp=h.get("project"), hc=h.get("comp"), ht=asComp(parseFloat(h.get("t")||"")), hq=h.get("q");
+  const hp=h.get("project"), hc=h.get("comp"), ht=asComp(parseFloat(h.get("t")||"")), hq=h.get("q"), hm=h.get("music");
   // &q=<set>: open the problems panel on that question set (once its /lint has landed)
   const showQ=()=>{ if(hq==null) return; let n=0; const tryQ=()=>{ if(store.state.problems.questionSets.length||++n>40){ exec("problems.showQuestions",hq); return; } setTimeout(tryQ,250); }; tryQ(); };
-  const go=()=>{ showQ(); if(isNaN(ht)) return;
+  // &music=1: in Music mode. An address that says nothing of it leaves the mode as it is.
+  const inMode=()=>{ if(hm!==null&&(hm==="1")!==MM.mode) exec("music.mode"); else markMusic(); };
+  const go=()=>{ seek(); inMode(); };
+  const seek=()=>{ showQ(); if(isNaN(ht)) return;
     exec("aud.disarm");   // a deep-link retarget is a manual seek — a stale armed range must not survive it
     transport.pauseComp();   // what plays carries the playhead on with it, and the seek would last one frame
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i];

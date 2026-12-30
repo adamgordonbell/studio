@@ -34,6 +34,7 @@
 // the transport. The #speed <select> onchange wires setRate directly (its parseFloat path), the same
 // way #play wires togglePlay — no rate command (an exec("rate.set") surface never materialized).
 //
+import { speakerSvg } from "../speaker-sign.js";
 import { later, earlier } from "../../lib/clock-types.js";
 import type { CompT, SeqT } from "../../lib/clock-types.js";
 import { store } from "../store.js";
@@ -145,9 +146,10 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     const from=asComp(c0); music.lay(rp.mixer.ctx,V.beds,from,asComp(c1),rp.active.startCtx,(t)=>soundsAfter(t,from,seams,REALITY_XFADE)); }
   function toggleMusic(){ if(PB.rate>1) M.heard.fast=!M.heard.fast; else M.heard.slow=!M.heard.slow;
     music.hear(heard()); showMusic(); ahead=null;
-    if(!rp.active&&V.beds.length) dropAudioWindows()(); }   // an element's window has the music in it, or not
-  function showMusic(){ const b=A("#musicOn"), on=heard(); b.classList.toggle("on",on); b.innerHTML=on?"&#9835; on":"&#9835; off";
-    b.title=(on?"music plays":PB.rate>1?"music is off above 1\u00d7":"music is off")+" \u2014 u turns it "+(on?"off":"on"); }
+    if(!rp.active&&V.beds.length) dropAudioWindows()();
+    deps.draw(); }   // an element's window has the music in it, or not
+  function showMusic(){ const b=A("#musicOn"), on=heard(); b.classList.toggle("on",on); b.innerHTML=speakerSvg(on)+(on?" sound on":" muted");
+    b.title=(on?"the music is heard":PB.rate>1?"the music is muted above 1\u00d7":"the music is muted")+"; the speech is not changed. Click, or u, "+(on?"to mute it":"to hear it"); }
 
   // ── field diagnostics: window.__audLog, a ring buffer of every transport event with its
   // args (last 80). When a play gesture misbehaves in a real session, read this in the
@@ -369,7 +371,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function takeWindow(el: HTMLAudioElement, url: string): Promise<void> { el.src=url; applyRate(el);
     return new Promise((res,rej)=>{ el.onloadedmetadata=()=>res(); el.onerror=()=>rej(new Error("the browser could not read the audio")); el.load(); }); }
   function applyRate(el: HTMLAudioElement | null | undefined){ if(el){ el.defaultPlaybackRate=PB.rate; el.playbackRate=PB.rate; } }
-  function setRate(r: number){ const was=heard(); PB.rate=r; music.hear(heard()); showMusic(); applyRate(media.audio); applyRate(media.srcAudio);
+  function setRate(r: number){ const was=heard(); PB.rate=r; music.hear(heard()); showMusic(); if(was!==heard()) deps.draw(); applyRate(media.audio); applyRate(media.srcAudio);
     if(PB.going?.on==="comp"&&(!PB.going.sounding||rp.active&&r!==1||!rp.active&&V.beds.length>0&&was!==heard())){ alog("rp.rateHandoff",{r}); startAt(PB.headC); } }
 
   // source context — N stacked per-track waveforms (one per source mic), in speaker colours

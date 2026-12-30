@@ -90,7 +90,10 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   /* what an edit says stands in the lane's own heading: a longer bar would push the lane down under the pointer */
   .musicmode #bar{position:relative} .musicmode #hint{position:absolute;right:14px;top:calc(100% + 7px);z-index:2}
   #musicMode.on{background:#b86a1c;border-color:#e0913b}
-  #musicOn.on{background:#1b1f29;border-color:#e0913b;color:#ffc98a}
+  /* whether the music is heard: a loudspeaker with waves, or with a cross in a dashed box. Only in Music mode: while cutting, the strip says it */
+  #musicOn{display:none;background:#12161e;border:1px dashed #98a2b5;color:#e6e8ec} .musicmode #musicOn{display:inline-block}
+  #musicOn.on{background:#1b1f29;border:1px solid #e0913b;color:#ffc98a}
+  #musicstrip{width:100%;height:20px;margin-top:2px}
   .laneresize{position:absolute;right:14px;width:12px;cursor:ns-resize;z-index:5;border-radius:3px;
     background:linear-gradient(to bottom,transparent calc(100% - 26px),rgba(124,135,155,.35) calc(100% - 26px));opacity:.55}
   .laneresize::after{content:"";position:absolute;left:3px;right:3px;bottom:8px;height:6px;
@@ -250,10 +253,10 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
     <button id="play" title="play / pause (space)">&#9654; play</button>
     <span id="time">0:00.00 <span class="tot">/ 0:00.00</span></span>
     <select id="speed" title="playback speed"><option value="1">1&times;</option><option value="1.5">1.5&times;</option><option value="2">2&times;</option><option value="2.5">2.5&times;</option></select>
-    <button id="musicOn">&#9835; on</button>
     <input id="goto" type="text" placeholder="m:ss" autocomplete="off" title="go to time, e.g. 45:39 or 2735"><button id="gotoBtn">go</button>
   </span>
   <button id="musicMode" title="music mode (b): move beds, set their level and length, and push the speech apart over them. Nothing in it cuts speech">&#9835; music mode</button>
+  <button id="musicOn"></button>
   <span class="grp" style="margin-left:auto">
     <span id="editbadge" style="display:none">&#9998; EDITING</span>
     <span id="hint"></span>
@@ -262,6 +265,7 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
 <div class="panel" id="foldpanel">
   <div class="ph"><b id="hdr"></b><span id="foldlab" style="color:var(--accent)">folded edit &middot; cuts re-inserted</span><span id="stat"></span></div>
   <canvas id="fold" height="260"></canvas>
+  <canvas id="musicstrip" height="20" style="display:none"></canvas>
   <div id="busy"><span class="spinner"></span><span id="busymsg">loading&hellip;</span></div>
 </div>
 <div class="panel" id="srcpanel">

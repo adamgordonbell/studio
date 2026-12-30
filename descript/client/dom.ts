@@ -17,6 +17,7 @@ interface PageElements {
   "#fold": HTMLCanvasElement;
   "#src": HTMLCanvasElement;
   "#music": HTMLCanvasElement;
+  "#musicstrip": HTMLCanvasElement;
   "#goto": HTMLInputElement;
   "#speed": HTMLSelectElement;
   "#pickComp": HTMLSelectElement;

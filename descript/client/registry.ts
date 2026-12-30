@@ -150,6 +150,8 @@ export interface CommandArgs {
   "music.toggle": void;
   /** into Music mode, and out of it */
   "music.mode": void;
+  /** Music mode, with the playhead at that place */
+  "music.open": CompT;
   /** the clip at the playhead made two there */
   "music.split": void;
   "aud.loopToggle": void;

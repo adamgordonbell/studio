@@ -47,6 +47,8 @@ export interface FoldDeps {
   marquee: Marquee;
   /** the section a draw has as the current one, -1 for none (widgets/sections.ts) */
   atSection: (i: number) => void;
+  /** the lane has been drawn: what lies along it follows (widgets/music-strip.ts) */
+  drawn: () => void;
   /** --allow-write flag: gates the trim-drag/marquee gestures + the edit overlays (main.ts EDIT) */
   EDIT: boolean;
 }
@@ -80,7 +82,7 @@ export interface FoldWidget {
 }
 
 export function createFold(deps: FoldDeps): FoldWidget {
-  const { startAt, audition, unfocusSrc, marquee, atSection, EDIT } = deps;
+  const { startAt, audition, unfocusSrc, marquee, atSection, drawn, EDIT } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
   const IX = store.state.interaction;
@@ -216,7 +218,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       band:PB.audRange&&{range:PB.audRange,core:PB.audCoreC,loop:PB.audLoop}, markers:PR.markers, cursor:PR.probIdx,
       selection:SEL.foldSel, sections:V.sections, layers:PF.layerOn, edit:EDIT,
       measure:(font,text)=>{ ctx.font=font; return ctx.measureText(text).width; } });
-    paintFold(ctx,frame,ink); atSection(frame.section);
+    paintFold(ctx,frame,ink); atSection(frame.section); drawn();
     if(EDIT&&V.pxps>=WORD_MIN_PXPS&&(SEL.foldSel||SEL.laneSel)) marquee.place();
   }
 

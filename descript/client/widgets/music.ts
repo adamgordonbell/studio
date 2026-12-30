@@ -34,6 +34,8 @@ export interface MusicDeps {
   audio: MusicAudio;
   /** the lanes that cut, drawn again when they are back */
   back: () => void;
+  /** the mode is on, or off again */
+  changed: () => void;
   EDIT: boolean;
 }
 export interface MusicWidget {
@@ -50,7 +52,7 @@ const CLICK_PX = 4;
 const LIST_PX = 150, FOOTER_PX = 46, LEAST_PX = 330;
 const SPLIT_SHOWN_MS = 2_500;
 
-export function createMusic({ startAt, pauseComp, audio, back, EDIT }: MusicDeps): MusicWidget {
+export function createMusic({ startAt, pauseComp, audio, back, changed, EDIT }: MusicDeps): MusicWidget {
   const M = store.state.music, V = store.state.view, PB = store.state.playback, SY = store.state.sync, D = store.state.doc;
   const tiles = createTilePainter(redraw), widths = new Map<string, number>();
   let last: MusicFrame | null = null, held: Held | null = null, hover: MusicTarget | null = null, headWas = -1, waiting = false, split: { at: CompT; until: number } | null = null;
@@ -124,6 +126,15 @@ export function createMusic({ startAt, pauseComp, audio, back, EDIT }: MusicDeps
       M.left = PB.headC - (A("#music").clientWidth / M.pxps) * 0.3;
       draw();
     } else { held = null; last = null; back(); }
+    changed();
+  }
+  /** Into the mode, with the playhead there: what plays goes on from there. */
+  function open(t: CompT): void {
+    exec("aud.disarm");
+    if (PB.going?.on === "comp") startAt(t);
+    else PB.headC = t;
+    if (!M.mode) toggle();
+    else draw();
   }
 
   // ── S ──
@@ -248,9 +259,10 @@ export function createMusic({ startAt, pauseComp, audio, back, EDIT }: MusicDeps
       c.addEventListener("mousemove", hovering);
       c.addEventListener("mouseleave", () => { hover = null; redraw(); });
       c.addEventListener("wheel", wheel, { passive: false });
-      A("#musicMode").onclick = () => { exec("music.mode"); };
+      // a double click is one: `detail` counts the clicks of a quick row
+      A("#musicMode").onclick = (e) => { if (e.detail < 2) exec("music.mode"); };
     },
-    commands: [{ id: "music.mode", run: toggle }, { id: "music.split", run: splitHere }],
+    commands: [{ id: "music.mode", run: toggle }, { id: "music.open", run: open }, { id: "music.split", run: splitHere }],
   };
   return { widget, draw, redraw, frame: () => last };
 }

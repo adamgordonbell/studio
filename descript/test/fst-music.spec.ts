@@ -19,7 +19,7 @@ interface Box { bed: Bed; x: number; w: number; name: string; level: string; lin
 interface Clip { tauId: string; start: number; end: number; space: number }
 interface Frame { cam: { pxps: number; left: number }; whole: number; voice: { y: number; h: number; clips: { clip: Clip; x: number; w: number }[]; spaces: { x: number; w: number; says: string }[] }; music: { y: number; h: number; beds: Box[] }; grid: { x: number; bar: boolean }[]; guide: { says: string } | null; said: { text: string } | null }
 interface Seg { type: string; tauId?: string; sourceStart: number; sourceEnd: number; outStart: number; outEnd: number }
-interface Snap { total: number; headC: number; playing: boolean; segs: Seg[]; edge: unknown; foldSel: unknown; music: { mode: boolean; heard: { slow: boolean; fast: boolean }; frame: Frame | null; beds: Bed[] } }
+interface Snap { total: number; headC: number; playing: boolean; segs: Seg[]; edge: unknown; foldSel: unknown; music: { mode: boolean; heard: { slow: boolean; fast: boolean }; frame: Frame | null; strip: { heard: boolean; boxes: { bed: Bed; x: number; w: number }[] } | null; beds: Bed[] } }
 interface Heard { head: number; ring: number; loud: number }
 type Win = Window & { __fst(): Snap; __optimisticStats: Record<string, number>; tap: { rows: Heard[]; el: HTMLMediaElement | null } };
 
@@ -181,6 +181,54 @@ test("the ending is heard where it is drawn, in both modes, and u turns the musi
   await expect.poll(async () => (await snap(page)).headC, { timeout: SETTLE }).toBeGreaterThan(drawn + 0.6);
   await page.keyboard.press("Space");
   expect(note(await page.evaluate(() => (window as unknown as Win).tap.rows), drawn + 0.1, 99), "in cutting").toBeGreaterThan(-35);
+});
+
+test("the button: a double click is one, and the address says the mode", async ({ page }) => {
+  const on = async (): Promise<boolean> => (await snap(page)).music.mode;
+  await page.locator("#musicMode").dblclick();
+  expect(await on()).toBe(true);
+  expect(new URL(page.url()).hash).toMatch(/^#project=.+&comp=.+&music=1$/);
+  await page.reload();
+  await expect.poll(on, { timeout: SETTLE }).toBe(true);
+  await expect(page.locator("#music")).toBeVisible();
+  await page.locator("#musicMode").click();
+  expect(await on()).toBe(false);
+  expect(page.url()).not.toContain("music=");
+  // from outside, with a time
+  const link = `${page.url()}&t=36&music=1`;
+  await page.goto("about:blank");
+  await page.goto(link);
+  await page.waitForFunction(() => typeof (window as unknown as Win).__fst === "function");
+  await expect.poll(on, { timeout: SETTLE }).toBe(true);
+  expect((await snap(page)).headC).toBeCloseTo(36, 1);
+  const { cam } = await frame(page);
+  expect(cam.left).toBeLessThan(36);
+});
+
+test("while cutting, a strip says where there is music and whether it is heard; a click on it goes there", async ({ page }) => {
+  const strip = page.locator("#musicstrip"), button = page.locator("#musicOn");
+  await expect(strip).toBeVisible();
+  await expect(button).toBeHidden();
+  // all of it in view
+  await page.locator(".zoom[data-z=\"10\"]").click();
+  await expect.poll(async () => (await snap(page)).music.strip?.boxes.length, { timeout: SETTLE }).toBe(3);
+  const { x, y } = (await strip.boundingBox())!, { strip: was, beds: all } = (await snap(page)).music, [, box] = was!.boxes;
+  expect([was!.heard, was!.boxes.map((b) => b.bed.id)]).toEqual([true, all.map((b) => b.id)]);
+  await page.keyboard.press("u");
+  await expect.poll(async () => (await snap(page)).music.strip?.heard).toBe(false);
+  await strip.hover({ position: { x: box.x + 3, y: 8 } });
+  await expect(strip).toHaveAttribute("title", /click to work on it in Music mode\nThe music is muted: u turns it on/);
+  await page.mouse.click(x + box.x + box.w / 2, y + 8);
+  const now = await snap(page);
+  expect(now.music.mode).toBe(true);
+  expect(now.headC).toBeGreaterThan(box.bed.start);
+  expect(now.headC).toBeLessThan(box.bed.end);
+  await expect(strip).toBeHidden();
+  await expect(button).toHaveText("muted");
+  await button.click();
+  await expect(button).toHaveText("sound on");
+  await page.keyboard.press("b");
+  expect((await snap(page)).music.strip?.heard).toBe(true);
 });
 
 test("playback goes on past the last word to the end of the music", async ({ page }) => {

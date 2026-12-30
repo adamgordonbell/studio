@@ -500,6 +500,9 @@ export interface AppliedBed {
   split?: { pre: ResolvedProject; edits: Edit[]; pieces: ClipPiece[] };
   /** The layer edits (one `addMusicLayer` per layer) and the project they were built against. */
   pins: { pre: ResolvedProject; edits: Extract<Edit, { type: "addMusicLayer" }>[] };
+  /** The project before it, and with it. */
+  pre: ResolvedProject;
+  after: ResolvedProject;
   /** Composition time the bed starts at in the project right after this bed (gap start). */
   start: number;
 }
@@ -520,6 +523,7 @@ export function applyBedsPlan(project: ResolvedProject, plan: BedsPlan, opts?: {
   const applied: AppliedBed[] = [];
   const order = [...plan.beds].sort((x, y) => y.atTime - x.atTime || y.index - x.index);
   for (const bed of order) {
+    const before = cur;
     let split: AppliedBed["split"];
     let base: LayerAnchor;
     let start: CompT;
@@ -570,7 +574,7 @@ export function applyBedsPlan(project: ResolvedProject, plan: BedsPlan, opts?: {
     });
     const pre = cur;
     cur = applyEdits(cur, edits, opts);
-    applied.push({ bed, split, pins: { pre, edits }, start });
+    applied.push({ bed, split, pins: { pre, edits }, pre: before, after: cur, start });
   }
   return { project: cur, applied };
 }

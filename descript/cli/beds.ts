@@ -57,6 +57,7 @@ import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { musicMediaRefEdit } from "../lib/media-ref.js";
 import { probeAudioFile, findExistingMediaRef, registerAudioMediaRef, type LocalAudioFile } from "../lib/register-media.js";
 import { parseBedsPlan, planBeds, applyBedsPlan, describeBeds, compWords, type BedAsset, type BedsPlanSpec } from "../lib/music-beds.js";
+import { rowOfStep } from "../lib/fst/record-edit.js";
 import { parseScore, compileScore, loadKit, type Kit, type ParsedScore } from "../lib/score.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
@@ -208,8 +209,8 @@ async function main(): Promise<void> {
   const ending = (step: number, refusedNote: string): LiveEdit => ({
     store, projectId, project: result.project, apply, step, refusedNote,
     toSave: "nothing uploaded; pass --apply to upload and save",
-    // rows for the gap splits; layers have no lane
-    history: result.applied.flatMap(({ split }) => (split ? [{ op: "beds gap", comp, pre: split.pre, edits: split.edits }] : [])),
+    // a row for each bed, its gap and its layers; the recordings stay in the project
+    history: result.applied.map(({ pre, after }) => ({ op: "beds", comp, pre, rows: () => rowOfStep(pre, after, { op: "beds", comp }) })),
   });
   // before anything is uploaded
   if (!gateLiveEdit(ending(4, "Nothing uploaded."))) return;

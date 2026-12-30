@@ -501,9 +501,14 @@ export function attributableLanes(entry: ActionEntry): AppliedLane[] | null {
   return out.length > 0 ? out : null;
 }
 
-/** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
- *  A row with none edited the sequence or a track, which no rebuild replaces. */
-export const compsOf = (e: Pick<ActionEntry, "applied">): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
+/** Of the parts of a document, those that are a composition's: its clips, and the layers pinned to it. */
+const COMP_PARTS: ReadonlySet<unknown> = new Set(["compositions", "pinScenes", "validity"]);
+/** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it), or, of a row held as
+ *  parts of the document, the parts. A row with none edited the sequence or a track, which no rebuild replaces. */
+export function compsOf(e: Pick<ActionEntry, "applied" | "inverse" | "comp">): string[] {
+  if (!e.applied?.length && e.comp && e.inverse?.length && e.inverse.every((x) => x.type === "swapParts" && x.parts.every((p) => COMP_PARTS.has(p.at[0] ?? "")))) return [e.comp];
+  return [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
+}
 
 /** Asked by what ⌘Z may offer (`invertible`) and by what carries it out (revert.ts `computeRevert`), so
  *  the two cannot answer differently. A spread's plan goes before its lanes: those describe the shift of

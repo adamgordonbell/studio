@@ -19,10 +19,12 @@ import { getOrMake, must, pushTo } from "../maps.js";
 import { cname } from "../pick-comp.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { diffWords } from "../text/word-diff.js";
+import { musicLayerSceneId } from "../store/handlers/pins.js";
 import type { Edit } from "../store/types.js";
 import { formatTimeHundredths } from "../utils.js";
-import type { ResolvedProject, ResolvedSequence, Tau } from "../types.js";
+import type { ResolvedComposition, ResolvedProject, ResolvedSequence, Tau } from "../types.js";
 import { invertContiguousMerge, subtractBands, type Band } from "./action-log.js";
+import { musicLayers, type MusicLayer } from "./music-view.js";
 import type { AppliedWrite } from "./recorded-row.js";
 
 /** [start, end], in seconds. */
@@ -166,10 +168,10 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
   const compOfClip = (tauId: string): string | undefined => { const at = clipAt(pre, tauId); return "reason" in at || at.addr.on !== "comp" ? undefined : at.addr.id; };
   const scene = (id: string) => { const t = trackOfScene(pre, id); return t ? trackSpeakerName(pre, t) ?? t.scene.name ?? clipName(id) : clipName(id); };
   const heading = (e: { compositionId: string }, what: string) => also.push(`"${nameOf(e.compositionId)}": ${what}`);
-  const layer = (e: Extract<Edit, { type: "addAudioPin" | "addMusicLayer" }>, offset: number) => {
+  const layer = (e: Extract<Edit, { type: "addAudioPin" | "addMusicLayer" }>, offset: number, at?: Span) => {
     const start = (compNow(e.compositionId).get(e.anchorTauId)?.start ?? 0) + offset;
     const c = inComp(e.compositionId);
-    c.layers = [...(c.layers ?? []), { name: e.name ?? after.mediaRefById.get(e.mediaRefId)?.displayName ?? clipName(e.mediaRefId), at: [start, start + e.duration] }];
+    c.layers = [...(c.layers ?? []), { name: e.name ?? after.mediaRefById.get(e.mediaRefId)?.displayName ?? clipName(e.mediaRefId), at: at ?? [start, start + e.duration] }];
   };
 
   // a merge writes one clip where there were several, and plays the same
@@ -209,7 +211,11 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
       case "setTrackTrailings": also.push(`${e.words.length} break(s) of ${scene(e.sceneId)}'s text set`); break;
       case "setTranscriptTauText": also.push(`a recording's own transcript says “${e.text.trim().slice(0, 60)}”`); break;
       case "addAudioPin": layer(e, 0); break;
-      case "addMusicLayer": layer(e, e.offsetFromBaseTime); break;
+      case "addMusicLayer": {
+        const c = cur.get(e.compositionId), id = musicLayerSceneId(e), l = c && musicLayers(after.doc, c).find((x) => x.id === id);
+        layer(e, e.offsetFromBaseTime, l && [l.start, l.end]);
+        break;
+      }
       case "setMarkers": heading(e, `its headings are now ${e.markers.map((m) => `“${m.text}”`).join(", ") || "none"}`); break;
       case "setMarkerTexts": for (const t of e.texts) heading(e, `a heading is now “${t.text}”`); break;
       case "setMarkerAnchors": heading(e, `${e.anchors.length} heading(s), card(s) or layer(s) put at another word`); break;
@@ -227,7 +233,8 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
         }
         for (const id of inList("sequenceScenes")) silencedIn.add(id);
         for (const { at: [a, b, c] } of e.parts) if (a === "mediaLibrary" && b === "mediaRefs" && typeof c === "object" && c.id !== undefined && seqIn(pre, c.id)) rewritten(c.id);
-        also.push("each part it names is as it was recorded");
+        const music = musicChanged(pre, after);
+        also.push(...(music.length ? music : ["each part it names is as it was recorded"]));
         break;
       }
       // told of below, by its length
@@ -283,6 +290,26 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
     ],
     also,
   };
+}
+
+/** The layers of music put in, taken off, or heard otherwise. One that only went along with the speech is not told of. */
+function musicChanged(pre: ResolvedProject, after: ResolvedProject): string[] {
+  const layersOf = (p: ResolvedProject, c: ResolvedComposition | undefined) => new Map((c ? musicLayers(p.doc, c) : []).map((l) => [l.id, l]));
+  const at = (l: MusicLayer): string => `${formatTimeHundredths(l.start)}–${formatTimeHundredths(l.end)}`;
+  return after.compositions.flatMap((c) => {
+    const old = pre.compositions.find((x) => x.composition.id === c.composition.id), was = layersOf(pre, old), now = layersOf(after, c), along = c.duration - (old?.duration ?? 0);
+    const says = [
+      ...[...was.values()].flatMap((l) => (now.has(l.id) ? [] : [`music "${l.name}" at ${at(l)} taken off`])),
+      ...[...now.values()].flatMap((l) => {
+        const o = was.get(l.id);
+        if (!o) return [`music "${l.name}" put in at ${at(l)}`];
+        const by = l.start - o.start, stays = Math.abs(by) < 2e-3 || Math.abs(by - along) < 2e-3;
+        const moved = !stays || Math.abs(l.duration - o.duration) > 1e-3 || Math.abs(l.offset - o.offset) > 1e-3, level = l.gain !== o.gain || JSON.stringify(l.line) !== JSON.stringify(o.line);
+        return moved ? [`music "${l.name}" plays at ${at(l)}, not ${at(o)}${level ? ", at another level" : ""}`] : level ? [`music "${l.name}" at ${at(l)} has another level`] : [];
+      }),
+    ];
+    return says.map((s) => `"${cname(c)}": ${s}`);
+  });
 }
 
 /** What several writes did, one after the other: a place the next one changed again is told of once. */

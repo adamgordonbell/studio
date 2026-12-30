@@ -15,7 +15,11 @@ const madeBy = new WeakMap<DescriptDocument, AppliedWrite>();
 let kept = false;
 /** Called where a command loads a project (lib/store/project-store.ts). */
 export const keepSteps = (): void => void (kept = true);
-export const noteStep = (w: AppliedWrite): void => void (kept && madeBy.set(w.after.doc, w));
+export function noteStep(w: AppliedWrite): void {
+  // a write of nothing gives back the document it was given: kept, it would hide the write that made that one, and
+  // be its own predecessor for ever
+  if (kept && w.after.doc !== w.pre.doc) madeBy.set(w.after.doc, w);
+}
 
 /** The writes from `from` to `to`; null when the engine did not make the one of the other. */
 export function stepsBetween(from: DescriptDocument, to: DescriptDocument): AppliedWrite[] | null {

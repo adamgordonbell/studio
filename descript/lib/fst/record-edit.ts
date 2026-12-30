@@ -24,6 +24,7 @@
  */
 
 import type { ResolvedProject } from "../types.js";
+import { partsBetween } from "../store/swap-parts.js";
 import type { Edit } from "../store/types.js";
 import { notHeld, recordOfWrite } from "./recorded-row.js";
 import { withBands } from "./action-log.js";
@@ -69,6 +70,14 @@ export function manualEntriesForEdits(
   if (opts.rowsAs === "one") return [buildActionRow({ op: opts.op, at, lanes, comp: opts.comp }, null)];
   const rows = lanes.map((lane) => buildActionRow({ op: opts.op, at, lanes: [lane], comp: lane.comp ?? opts.comp }, null));
   return opts.rowsAs === "each" ? rows.flatMap(eachSilence) : rows;
+}
+
+/** One row that takes a step back whole, by the parts of the document it changed: for a step whose edits have no lane
+ *  and no inverse of their own (a clip split for a space, a layer of music). Undone out of turn it is refused
+ *  (`partsFault`, lib/store/swap-parts.ts). None where nothing changed. */
+export function rowOfStep(pre: ResolvedProject, after: ResolvedProject, { op, comp }: { op: string; comp: string }): ManualEntry[] {
+  const parts = partsBetween(after.doc, pre.doc);
+  return parts.length ? [buildActionRow({ op, comp, at: new Date().toISOString(), by: { by: "edits", edits: [{ type: "swapParts", parts }] } }, null)] : [];
 }
 
 /** A row for each silence of one that has several, so that each word can be given back without the others. */

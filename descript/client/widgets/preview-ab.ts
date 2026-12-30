@@ -179,7 +179,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
     // __pvHover lives in the pv module holder (declared above) as pv.hover.
     mount(_ctx: Ctx){
       document.addEventListener("keydown",function(e){
-        if(!PREVIEW_MIX||!pv.hover) return;
+        if(!PREVIEW_MIX||!pv.hover||store.state.music.mode) return;   // S is a split there
         if(takesLetters(focusOf(e))) return;
         const map: Record<string, number>={a:0,s:1,d:2}; if(!(e.key in map)) return;
         const vs=pvVariants(pv.hover); const idx=map[e.key]; if(idx>=vs.length) return;

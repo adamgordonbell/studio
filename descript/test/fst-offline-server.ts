@@ -18,6 +18,7 @@
  * `test.use({ twins: true })` serves it with a second sequence over the same recordings
  * (test/ui-edit-twins.ts). `test.use({ damaged: true })`: with two clips of one id.
  * `test.use({ sections: true })`: with headings (test/ui-edit-sections.ts).
+ * `test.use({ music: true })`: with three beds of made-up music (test/ui-edit-music.ts).
  *
  * `FST_TEST_SHADOW=1` starts the server with --shadow (cli/fst/shadow.ts), and each test then also fails on
  * an edit whose command did not come to the same. `FST_TEST_HEADS=<file>` gets a line for each test with
@@ -41,6 +42,7 @@ import { postBody } from "./fst-e2e-helpers.js";
 import { writeBleedFixture, writeDamagedFixture } from "./ui-edit-bleed.js";
 import { writeTwinFixture } from "./ui-edit-twins.js";
 import { writeSectionsFixture } from "./ui-edit-sections.js";
+import { writeMusicFixture } from "./ui-edit-music.js";
 
 // __dirname, not import.meta: Playwright loads specs as CommonJS (package "type": "commonjs").
 const ROOT = path.join(__dirname, "..");
@@ -84,14 +86,15 @@ async function waitUp(url: string, proc: ChildProcess, log: () => string, ms = 2
   throw new Error(`offline fst-serve did not come up in ${ms}ms:\n${log()}`);
 }
 
-export const test = base.extend<{ fstReset: void }, { fstServer: { url: string; state: string }; bleeds: boolean; twins: boolean; damaged: boolean; sections: boolean; offlineEdits: boolean }>({
+export const test = base.extend<{ fstReset: void }, { fstServer: { url: string; state: string }; bleeds: boolean; twins: boolean; damaged: boolean; sections: boolean; music: boolean; offlineEdits: boolean }>({
   bleeds: [false, { scope: "worker", option: true }],
   twins: [false, { scope: "worker", option: true }],
   damaged: [false, { scope: "worker", option: true }],
   sections: [false, { scope: "worker", option: true }],
+  music: [false, { scope: "worker", option: true }],
   offlineEdits: [OFFLINE_EDITS, { scope: "worker", option: true }],
   fstServer: [
-    async ({ bleeds, twins, damaged, sections, offlineEdits }, use, workerInfo) => {
+    async ({ bleeds, twins, damaged, sections, music, offlineEdits }, use, workerInfo) => {
       const env = { ...process.env };
       delete env.NODE_OPTIONS; // the harness preload breaks child node processes
       delete env.FST_STATE_DIR; // the server makes its own temp dir under --offline
@@ -100,7 +103,7 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string; 
       // FST_TEST_AUDIO_CACHE names another directory for them (a run that must not touch the shared one).
       env.STUDIO_AUDIO_CACHE =
         process.env.FST_TEST_AUDIO_CACHE ?? path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
-      const fixture = damaged ? writeDamagedFixture() : sections ? writeSectionsFixture() : twins ? writeTwinFixture() : bleeds ? writeBleedFixture() : FIXTURE;
+      const fixture = music ? writeMusicFixture() : damaged ? writeDamagedFixture() : sections ? writeSectionsFixture() : twins ? writeTwinFixture() : bleeds ? writeBleedFixture() : FIXTURE;
       const state = fs.mkdtempSync(path.join(os.tmpdir(), "fst-state-"));
       let out = "";
       const start = async (): Promise<{ proc: ChildProcess; url: string }> => {

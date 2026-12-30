@@ -222,12 +222,12 @@ function lineFor(line: readonly { t: number; value: number }[], from: number, to
   return [{ t: from, value: valueAt(from) }, ...line.filter((p) => p.t > from + 1e-4 && p.t < to - 1e-4), { t: to, value: valueAt(to) }];
 }
 
-function lengthened(project: ResolvedProject, rc: ResolvedComposition, bed: MusicBed, by: PlayDur, edge: "start" | "end"): DescriptDocument {
+function lengthened(project: ResolvedProject, rc: ResolvedComposition, bed: MusicBed, wanted: PlayDur, edge: "start" | "end"): DescriptDocument {
   const { from, to } = bed.loop, run = bed.layers.slice(from, to + 1), before = bed.layers.slice(0, from), after = bed.layers.slice(to + 1), { speed } = run[0];
-  const { least, most, step } = lengthRange(bed);
+  const { least, most, step } = lengthRange(bed), by = step === null ? wanted : Math.round(wanted / step) * step;
   if (by < least - 1e-3) throw new Refused(`the bed cannot be made shorter than ${step === null ? "that" : "one " + (bed.loop.step?.of ?? "bar")}`);
   if (by > most + 1e-3) throw new Refused("the recording has no more, and nothing says how long its bars are, so it cannot go round again");
-  if (step !== null && Math.abs(by / step - Math.round(by / step)) > 0.01) throw new Refused(`that is not a whole number of ${bed.loop.step?.of ?? "bar"}s`);
+  if (step !== null && Math.abs(by - wanted) > 0.02) throw new Refused(`that is not a whole number of ${bed.loop.step?.of ?? "bar"}s`);
   const was = piecesOf(bed), pieces = relaid(was, by * speed, edge, bed.loop);
   // A layer runs on past where the next one starts by the length of the join; a new join is made like the ones there are.
   const lap = (l: MusicLayer, next: MusicLayer | undefined): RecDur => (next ? Math.max(0, (l.end - next.start) * speed) : 0);

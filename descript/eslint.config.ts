@@ -25,7 +25,7 @@ const CLOCK_EDGES = [
   "lib/label-lift.ts", "lib/resolve-formatted-words.ts", "lib/sequence-words.ts",
   // still to do: plain numbers passed between functions on one side of the marker
   "cli/fst/audio-windows.ts", "cli/problems.ts", "lib/lint/pauses.ts", "lib/lint/rules/*.ts",
-  "client/{edits-controller,main,transport-tick}.ts", "client/widgets/{fold,marquee,source-lane,transport}.ts",
+  "client/{edits-controller,main,music-frame,transport-tick}.ts", "client/widgets/{fold,marquee,source-lane,transport}.ts",
 ];
 
 export default tseslint.config(

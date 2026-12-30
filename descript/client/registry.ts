@@ -148,6 +148,10 @@ export interface CommandArgs {
   "aud.disarm": void;
   /** music heard, or not */
   "music.toggle": void;
+  /** into Music mode, and out of it */
+  "music.mode": void;
+  /** the clip at the playhead made two there */
+  "music.split": void;
   "aud.loopToggle": void;
   "focus.source": number | null | undefined;
   "focus.comp": void;

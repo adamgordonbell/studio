@@ -431,7 +431,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       if(gap) onSpace(gap,pick); else reseatAtSeam(from);
       if(play) exec("play.toggle"); };
     commitEdit({op:"space",comp:V.comp,at,seconds},{comp:V.comp,seconds,...at},okMsg,{after}); }
-  function music({bed,change}: MusicArg){ commitEdit({op:"music",comp:V.comp,bed,change},{comp:V.comp,bed,change},"music "+musicSays(change)); }
+  function music({bed,change}: MusicArg){ commitEdit({op:"music",comp:V.comp,bed,change},{comp:V.comp,bed,change},(change.do==="space"?"":"music ")+musicSays(change)); }
   function split({tauId,at,space,bare}: SplitArg){
     const after=function(){ const segIdx=V.segs.findIndex(s=>s.type==="kept"&&s.tauId===tauId), next=segIdx<0?null:spaceBeside(V.segs,{segIdx,edge:"end"}), gap=next&&spaceNow(V.segs,next);
       if(gap) onSpace(gap,true); else exec("edge.pick",{tauId,edge:"end"}); };

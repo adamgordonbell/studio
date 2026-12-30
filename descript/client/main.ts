@@ -24,6 +24,7 @@ import { createTransport } from "./widgets/transport.js";
 import { sounds } from "./transport-tick.js";
 import { createSourceLane } from "./widgets/source-lane.js";
 import { createFold } from "./widgets/fold.js";
+import { createMusic } from "./widgets/music.js";
 import { createMarquee } from "./widgets/marquee.js";
 import { createSections } from "./widgets/sections.js";
 import { createEdgePick } from "./widgets/edge-pick.js";
@@ -41,7 +42,7 @@ import { u } from "./mount.js";
 import { showHint } from "./hint.js";
 import { FINDING_KEYS, findingCommand, type FindingKey, type FindingState } from "./finding-keys.js";
 import { changesAudio } from "./edit-effects.js";
-import { dispatchKey, focusOf, takesArrows, takesLetters, typesText, type KeyBinding } from "./keymap.js";
+import { dispatchKey, focusOf, rowsIn, takesArrows, takesLetters, typesText, type KeyBinding } from "./keymap.js";
 import { apiGet, apiPost, apiPostQuery, apiUrl, ApiError, listen, PAGE_ID, type SseHandlers } from "./api.js";
 import type { ResolvedProject, DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import { DAMAGE_NOTE, type BannerNote, type RouteResponse } from "../lib/fst/routes.js";
@@ -160,6 +161,7 @@ const V=store.state.view;   // VIEW-family module globals (the rendered composit
 const PR=store.state.problems;   // PROBLEMS-family module globals (authoritative lint rows + filter/sort/cursor state: rows/ignored/sort/view/tier/typeSel/probIdx/curSel/probSrcRange/pendingCleared) live in store.state.problems; mutated in place — the imperative path, no subscribers. probSrcRange is branded [SeqT,SeqT] (asSeq at the fresh-literal write sites); the fold-lane range concept is PB.audRange (docs/audition-design.md). The DOM render artifacts (PROBNAV row->tr map, the tombstone row) stay OUT of the store as module lets. All defaults match initialState() verbatim, so no boot seeding.
 const PF=store.state.prefs;   // PREFS-family module globals (display preferences: layerOn = per-(lane,kind) overlay toggles persisted as fstLayers; vocab = the /vocab label kinds; rms = waveform shape) live in store.state.prefs; mutated in place — the imperative path, no subscribers. All plain data (JSON-ish); layerOn is seeded from localStorage below, vocab from /vocab.
 const IX=store.state.interaction;   // INTERACTION-family module globals (transient pointer gestures + their guards: the fold-lane trim drag, edge/marquee hovers, marquee drag, source-lane edge drag, click-swallow guards, the rAF draw-pending flag, and the source lane's on-screen window srcW0/srcW1) live in store.state.interaction; mutated in place — no subscribers. All plain + serializable (so __state() shows the live gesture). The per-frame lane cache (ux.laneInfo) and the preview-audio handles (pv.*) stay OUT of the store as module holders (the remove-arm timer moved into widgets/problems.ts). Time-ish fields (drag.previewSrc, selDrag.anchor, srcEdge.cut/pos, srcW0/srcW1) are kept plain — branded only where they enter SEL/PB/an edit.
+const MM=store.state.music;
 const SEL=store.state.selection;   // SELECTION-family module globals (marquee selections: foldSel = comp-clock {t0,t1}; laneSel = sequence-clock {lane,name,ref,s0,s1} — name/ref frozen at creation so a reseat can't silence the wrong track) live in store.state.selection; mutated in place — the imperative path, no subscribers. foldSel.t0/t1 are branded CompT, laneSel.s0/s1 SeqT (asComp/asSeq at the fresh-literal write sites). Defaults (null/null) match initialState(). __fst() reads SEL.foldSel/SEL.laneSel — hook shape unchanged.
 const PROJECT=BOOT.project, COMPS=BOOT.comps, DEFAULT=BOOT.defaultComp, PROJECTS=BOOT.projects, PROJECTID=BOOT.projectId;
 // PROJECTID is the one at boot; the picker swaps projects live, and SY.page.project is the one now.
@@ -381,7 +383,7 @@ function goTo(comp: string, t: CompT){
   void Promise.resolve(switchComp()).then(()=>{ jumpTo(t); }); }
 function relayout(){ fold.relayout(); }
 function clampScroll(){ fold.clampScroll(); }
-function draw(){ fold.draw(); }
+function draw(){ if(MM.mode) musicLane.draw(); else fold.draw(); }
 function clearSel(){ marquee.clear(); }
 
 function setBusy(msg?: string){ A("#busymsg").textContent=msg||"loading\u2026"; A("#busy").classList.add("on"); }
@@ -455,7 +457,7 @@ function loadSegs(quiet=false, touched: Touched=null){
 // forwarding drawSrc() so every existing caller + REG_CTX targets the same name; it delegates to the
 // sourceLane widget created in boot below (whose own handlers also call it), defined before any paint
 // fires (loadDoc().then(loadSegs) at boot), so the forward is always live.
-function drawSrc(){ sourceLane.drawSrc(); }
+function drawSrc(){ if(!MM.mode) sourceLane.drawSrc(); }
 
 // ── inline editing — drag a kept clip's edge to TRIM (op 1), or use a mute row's
 // "Redact {track}" action (op 2). Only active with --allow-write. Like Descript: edge
@@ -530,7 +532,7 @@ function openSidebar(o?: boolean){ const sb=A("#sidebar"); const on=(o===undefin
   sb.classList.toggle("open",on);
   document.body.classList.toggle("sbopen",on&&!!A("#rail"));   // push layout (new chrome only)
   syncRail(); syncKeysTimer();
-  relayout(); drawSrc(); }   // the push changes every lane's clientWidth
+  relayout(); drawSrc(); if(MM.mode) musicLane.redraw(); }   // the push changes every lane's clientWidth
 const railTab=(tab: SbTab)=>()=>{ const open=A("#sidebar").classList.contains("open");
   if(open&&sbTab===tab) openSidebar(false); else { showTab(tab); openSidebar(true); } };
 if(A("#railKeys")) A("#railKeys").onclick=railTab("keys");
@@ -553,15 +555,25 @@ const HOW_TO: readonly (readonly [string, string])[] = [
   ["Get around:","two fingers to scroll, pinch to zoom. The section's name above the lane lists them all; Episode shows the whole of it."],
   ["Changed your mind:","Esc before it saves, ⌘Z after. A run of arrows, or of . and , is one undo."],
 ];
+const MUSIC_HOW_TO: readonly (readonly [string, string])[] = [
+  ["Move a bed:","drag its middle. It snaps to the start and end of words, and so does the note it lands on (\u25c6). \u2325 for anywhere."],
+  ["Set its level:","drag the white line up or down. All of the bed goes, and keeps its shape."],
+  ["Make it longer:","drag either end. It goes by whole bars, and the ending stays whole."],
+  ["Push the speech apart:","S splits at the playhead, or at the edge of the word it is in. Then drag the clip after it: right for space, left to take it out. All after it goes along."],
+  ["Under music:","the clip's first word snaps to the bars (lines) and beats (dots). Move it by whole bars and a bed that landed on a line gets longer by as much, so that it still does."],
+  ["Where it lands:","\u25c6 is on the end of a spoken line, \u25c7 is off it, and says by how much."],
+  ["Get around:","scroll to move, pinch to zoom, or drag along the strip on top."],
+  ["Changed your mind:","Esc while dragging, \u2318Z after. A drag is one undo."],
+];
 function buildKeysPanel(){
   const root=A("#keylist"); root.innerHTML="";
   // First, because it is what someone fighting the trackpad opens this panel for.
   if(EDIT){ const how=document.createElement("div"); how.className="kstatic khow";
-    const h=document.createElement("div"); h.className="gh"; h.textContent="cutting without dragging"; how.appendChild(h);
-    for(const [name,steps] of HOW_TO){ const p=document.createElement("div"); p.className="khowto";
+    const h=document.createElement("div"); h.className="gh"; h.textContent=MM.mode?"music mode":"cutting without dragging"; how.appendChild(h);
+    for(const [name,steps] of MM.mode?MUSIC_HOW_TO:HOW_TO){ const p=document.createElement("div"); p.className="khowto";
       const b=document.createElement("b"); b.textContent=name; p.append(b," "+steps); how.appendChild(p); }
     root.appendChild(how); }
-  for(const b of KEYMAP){ if(!b.hint) continue;
+  for(const b of rowsIn(KEYMAP,MM.mode)){ if(!b.hint) continue;
     const on=b.when?b.when():true;
     const row=document.createElement("div"); row.className="krow"+(on?"":" koff");
     const dot=document.createElement("span"); dot.className="kdot"; dot.textContent=on?"●":"·";
@@ -569,6 +581,7 @@ function buildKeysPanel(){
     const kb=document.createElement("kbd"); kb.textContent=b.key;
     const tx=document.createElement("span"); tx.className="ktext"; tx.textContent=typeof b.hint==="function"?b.hint():b.hint;
     row.appendChild(dot); row.appendChild(kb); row.appendChild(tx); root.appendChild(row); }
+  if(MM.mode) return;   // the pointer is what the lines above are about
   // pointer/wheel affordances — always available, not KEYMAP rows
   const g=document.createElement("div"); g.className="kstatic";
   const st=(k: string,t: string)=>{ const r=document.createElement("div"); r.className="krow";
@@ -628,7 +641,7 @@ const REG_CTX: Ctx = { drawSrc };
 // main-resident needs ride in on this deps object: the DIRECT draw (not scheduleDraw — see the
 // widget header) and the fold geometry/nav compToX/clampScroll/ensureVisible/jumpTo
 //. fmt is imported from client/util.ts by the widget itself. drawSrc arrives via REG_CTX at mount.
-const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, jumpTo, musicLoaded: () => {} });
+const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, jumpTo, musicLoaded: () => musicLane.redraw() });
 const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
 // transport (it uses dropAudioWindows directly) but before the other widgets, since problems
@@ -671,6 +684,8 @@ const problems = createProblems({ queueRow, EDIT, projectId: () => SY.page.proje
 const preview = createPreviewAB({ audition, isRedact, probKey });
 // The picked edge and its arrow keys (widgets/edge-pick.ts).
 const edgePick = createEdgePick({ showEdge: fold.showEdge, dropEdge: fold.dropEdge, dropSpace: fold.dropSpace, draw, drawn: ()=>edits.drawn(), EDIT });
+// Music mode (widgets/music.ts): the beds, and the speech over them. While it is on, draw() is its.
+const musicLane = createMusic({ startAt, pauseComp: transport.pauseComp, audio: transport.music, back: () => { relayout(); ensureVisible(PB.headC); draw(); drawSrc(); }, EDIT });
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.
@@ -700,6 +715,7 @@ const WIDGETS: Widget[] = [
   createCutMenu({ frame: fold.frame, draw, EDIT }),
   // sections: the breadcrumb and its list; registers section.tip.
   sections.widget,
+  musicLane.widget,
 ];
 for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // ── the keyboard surface, as a TABLE ──────────────────────────────────
@@ -720,16 +736,23 @@ const KEYMAP: KeyBinding[] = [
   // ⌘Z/⌃Z undo · ⇧⌘Z/⇧⌃Z or ⌃Y redo — the standard pair. preventDefault keeps the browser's
   // own text-field undo from firing; doUndo/doRedo self-guard on SY.editAvail (and the server
   // no-ops a reversal with no target), so this is safe to dispatch unconditionally outside inputs.
-  { key:"⌘Z / ⇧⌘Z", hint:"undo / redo the last edit", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&(e.key==="z"||e.key==="Z"), not:typesText, prevent:true,
+  { key:"⌘Z / ⇧⌘Z", hint:"undo / redo the last edit", music:"too", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&(e.key==="z"||e.key==="Z"), not:typesText, prevent:true,
     run:e=>exec(e.shiftKey?"edit.redo":"edit.undo") },
-  { key:"⌃Y redo", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&(e.key==="y"||e.key==="Y"), not:typesText, prevent:true,
+  { key:"⌃Y redo", music:"too", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&(e.key==="y"||e.key==="Y"), not:typesText, prevent:true,
     run:()=>exec("edit.redo") },
   // Space is play/pause wherever focus sits — a dropdown, a button, the fold — except where
   // it types a space (a text field). It used to stand down on any <select>, so after picking a
   // speed or a comp the focused picker ate every Space. preventDefault keeps a focused select
   // from opening and a focused button from clicking (see the keyup row below).
-  { key:"Space", hint:"play / pause (the armed band when one is armed)", match:e=>e.code==="Space", not:typesText, prevent:true,
+  { key:"Space", hint:"play / pause (the armed band when one is armed)", music:"too", match:e=>e.code==="Space", not:typesText, prevent:true,
     run:()=>exec("play.toggle") },
+  { key:"b", hint:()=>MM.mode?"back to cutting":"music mode: move beds, set level and length", music:"too", match:e=>plain(e)&&e.key==="b", not:takesLetters,
+    run:e=>{ if(!e.repeat) exec("music.mode"); } },
+  { key:"u", hint:()=>"music "+(A("#musicOn").classList.contains("on")?"off":"on")+(PB.rate>1?" above 1\u00d7":""), music:"too", match:e=>plain(e)&&e.key==="u", not:takesLetters,
+    run:e=>{ if(!e.repeat) exec("music.toggle"); } },
+  // A letter that elsewhere is the A/B preview's, over a row of the panel (widgets/preview-ab.ts); not in this mode.
+  { key:"S", hint:"split the clip at the playhead", music:"only", when:()=>EDIT&&!SY.frozen, match:e=>!e.metaKey&&!e.ctrlKey&&!e.altKey&&(e.key==="s"||e.key==="S"), not:takesLetters,
+    run:e=>{ if(!e.repeat) exec("music.split"); } },
   { key:"r", hint:"toggle raw-edit layers", match:e=>e.key==="r"||e.key==="R", not:takesLetters,
     run:()=>exec("layers.toggleRaw") },
   // g: cycle the spectrogram through the source lanes (off → lane 0 → lane 1 → … → off).
@@ -771,12 +794,12 @@ const KEYMAP: KeyBinding[] = [
   { key:"esc", hint:"put the edge back, or let go of it", when:()=>!!SEL.edge, match:e=>e.code==="Escape"&&!!SEL.edge, run:()=>exec("edge.clear") },
   { key:"esc", hint:"deselect the clicked clip", when:()=>!!V.pick, match:e=>e.code==="Escape"&&!!V.pick, run:()=>{ V.pick=null; exec("fold.repaint"); } },
   { key:"esc", hint:"unfocus the source lane", when:()=>PB.srcFocus, match:e=>e.code==="Escape"&&PB.srcFocus, run:()=>exec("focus.comp") },
-  { key:"esc", hint:"disarm the audition range", when:()=>!!PB.audRange, match:e=>e.code==="Escape"&&!!PB.audRange, run:()=>exec("aud.disarm") },
+  { key:"esc", hint:"disarm the audition range", music:"too", when:()=>!!PB.audRange, match:e=>e.code==="Escape"&&!!PB.audRange, run:()=>exec("aud.disarm") },
 ];
 // A focused button clicks on Space's KEYUP, not keydown, so preventing keydown alone still
 // fired it: Space paused, then the button (say #play) clicked and started it again.
 window.addEventListener("keyup",e=>{ if(e.code==="Space"&&!typesText(focusOf(e))) e.preventDefault(); });
-window.addEventListener("keydown",e=>{ dispatchKey(KEYMAP,e); });
+window.addEventListener("keydown",e=>{ dispatchKey(rowsIn(KEYMAP,MM.mode),e); });
 
 // comp picker
 const pick=A("#pickComp");
@@ -845,7 +868,7 @@ document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ const key=
   th.onclick=()=>{ if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.buildChips(); problems.renderProbs(); }; });   // the chips too: Done says how it is sorted
 // #undoBtn/#redoBtn wiring + the boot edit-badge/depths moved into the edits controller's mount.
 
-window.addEventListener("resize",()=>{relayout();drawSrc();placeLaneResizers();});
+window.addEventListener("resize",()=>{relayout();drawSrc();placeLaneResizers();musicLane.redraw();});
 const placeLaneResizers=mountLaneResizers({ PF, relayout, drawSrc, laneCount:()=>{ const f=sourceLane.frame(); return !f?1:f.kind==="lanes"?f.lanes.NT:f.NT; } });
 // test hook — exposes the canvas layout so the Playwright suite can compute an edge's
 // screen pixel for a real drag (read-only snapshot; harmless in normal use).
@@ -853,6 +876,7 @@ window.__fst=function(){ return {comp:V.comp, scrollX:V.scrollX, pxps:V.pxps, to
   // audition-range state (additive — docs/audition-design.md): the Playwright bounded-stop
   // + re-arm specs read these alongside the frozen fields above.
   playing:sounds(PB.going,"comp"), headC:PB.headC,
+  music:{mode:MM.mode, heard:{...MM.heard}, frame:musicLane.frame(), beds:V.beds},
   // reality-playback routing (additive): which comp-audio
   // path is live; the Gate 3 specs assert client-path playback + fallback routing on it.
   reality:transport.realityState(),

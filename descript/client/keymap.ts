@@ -38,6 +38,9 @@ export interface KeyBinding {
   /** Focus that keeps the key for itself; the press then falls through to later rows. */
   not?(t: FocusTarget | null): boolean;
   prevent?: boolean;
+  /** What it does in Music mode: the same ("too"), or it is a key of that mode alone ("only"). A row without
+   *  this is a key of cutting, and Music mode does not have it. */
+  music?: "too" | "only";
   run(e: KeyboardEvent): void;
   /** keys panel: short human description. Rows WITHOUT a hint don't appear in the panel.
    *  A function is resolved on every panel refresh, so a key whose meaning depends on what
@@ -48,6 +51,9 @@ export interface KeyBinding {
    *  through match/not. */
   when?(): boolean;
 }
+
+/** The rows there are, in Music mode and out of it. */
+export const rowsIn = (rows: readonly KeyBinding[], music: boolean): KeyBinding[] => rows.filter((b) => (music ? !!b.music : b.music !== "only"));
 
 /** Run the first row that matches and is not held off by focus. */
 export function dispatchKey(rows: readonly KeyBinding[], e: KeyboardEvent): KeyBinding | null {

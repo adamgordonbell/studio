@@ -83,6 +83,14 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   #hint.bad::before{content:"⚠ "}
   kbd{background:#222631;border:1px solid #333949;border-radius:3px;padding:0 4px}
   .panel{position:relative}
+  /* Music mode: the lanes that cut are out of sight and out of reach, and as wide as they were */
+  #musicpanel{display:none} .musicmode #musicpanel{display:block}
+  .musicmode #foldpanel,.musicmode #srcpanel{position:absolute;left:0;right:0;top:0;visibility:hidden;pointer-events:none;z-index:-1}
+  .musicmode #thrgrp,.musicmode #collapse,.musicmode .zooms,.musicmode #rmsBtn,.musicmode #selbar{display:none!important}
+  /* what an edit says stands in the lane's own heading: a longer bar would push the lane down under the pointer */
+  .musicmode #bar{position:relative} .musicmode #hint{position:absolute;right:14px;top:calc(100% + 7px);z-index:2}
+  #musicMode.on{background:#b86a1c;border-color:#e0913b}
+  #musicOn.on{background:#1b1f29;border-color:#e0913b;color:#ffc98a}
   .laneresize{position:absolute;right:14px;width:12px;cursor:ns-resize;z-index:5;border-radius:3px;
     background:linear-gradient(to bottom,transparent calc(100% - 26px),rgba(124,135,155,.35) calc(100% - 26px));opacity:.55}
   .laneresize::after{content:"";position:absolute;left:3px;right:3px;bottom:8px;height:6px;
@@ -245,19 +253,24 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
     <button id="musicOn">&#9835; on</button>
     <input id="goto" type="text" placeholder="m:ss" autocomplete="off" title="go to time, e.g. 45:39 or 2735"><button id="gotoBtn">go</button>
   </span>
+  <button id="musicMode" title="music mode (b): move beds, set their level and length, and push the speech apart over them. Nothing in it cuts speech">&#9835; music mode</button>
   <span class="grp" style="margin-left:auto">
     <span id="editbadge" style="display:none">&#9998; EDITING</span>
     <span id="hint"></span>
   </span>
 </div>
-<div class="panel">
+<div class="panel" id="foldpanel">
   <div class="ph"><b id="hdr"></b><span id="foldlab" style="color:var(--accent)">folded edit &middot; cuts re-inserted</span><span id="stat"></span></div>
   <canvas id="fold" height="260"></canvas>
   <div id="busy"><span class="spinner"></span><span id="busymsg">loading&hellip;</span></div>
 </div>
-<div class="panel">
+<div class="panel" id="srcpanel">
   <div class="ph"><b>SOURCE CONTEXT</b><span id="srcname">&mdash;</span><span id="srcfoc"></span></div>
   <canvas id="src" height="150"></canvas>
+</div>
+<div class="panel" id="musicpanel">
+  <div class="ph"><b>MUSIC</b><span id="musicstat"></span></div>
+  <canvas id="music" height="400"></canvas>
 </div>
 <div id="problems" class="on">
   <div id="probhead"><span id="probtitle">problems</span><span id="typefilter"></span><button id="removeAllBtn" style="display:none"></button></div>
@@ -294,7 +307,7 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
       </span></span>
     <button id="collapse" title="collapse removed gaps — show only what plays (kept + silence), like Descript playback">collapse</button>
     <span class="divider"></span>
-    <span class="seg">
+    <span class="seg zooms">
       <button class="zoom" data-z="10" title="zoom out">&#9472;</button><button class="zoom on" data-z="32" title="zoom medium">&#8801;</button><button class="zoom" data-z="90" title="zoom in">&#8803;</button>
     </span>
     <span id="zoomval" class="lab" title="horizontal zoom — top lane / source lane (px per second)">top 32 &middot; src 32 px/s</span>

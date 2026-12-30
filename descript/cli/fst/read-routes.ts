@@ -41,7 +41,7 @@ type ReadPath = "/doc" | "/lint" | "/history" | "/marks" | "/marks.json" | "/voc
 
 /** What a composition's panel says of a rule that lacked something: another composition's draft, or its music, is not its business. */
 function notRunHere(rule: LiveRule, missing: readonly Missing[], comp: string): string[] {
-  const here = missing.flatMap((m) => (m.layer === "drafts" ? missingFor([m], comp) : m.layer === "music" ? missingFor([m], comp).filter((x) => x.of.length) : [m]));
+  const here = missing.flatMap((m) => (m.layer === "drafts" ? missingFor([m], comp) : m.layer === "music" || m.layer === "levels" ? missingFor([m], comp).filter((x) => x.of.length) : [m]));
   return here.length ? [notRunText(rule, here)] : [];
 }
 

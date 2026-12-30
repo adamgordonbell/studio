@@ -16,7 +16,8 @@
  * <bed>    its handle from `list` (4 letters or more of it), which stays with it as it moves, or its number there.
  * <place>  a composition time (77.2, 1:17.2), word:<w>#<n> where the n-th <w> starts, end:<w>#<n> where it ends.
  *
- * list    each bed: its bars, level, volume line, where it lands, the pauses it plays over, and how much it repeats itself:
+ * list    each bed: its bars, level, volume line, where it lands, the pauses it plays over, how loud it is alone and under
+ *         talk beside the voice, as heard, with what is too loud, too quiet or jumps, and how much it repeats itself:
  *         a letter for each bar, the same for bars that sound the same. The same bar more than 3 times running, or
  *         fewer than 5 different ones in some 16, is said with its place; fst lists it too. It needs the tempo in the
  *         file's name.
@@ -49,7 +50,7 @@
  *     "over":   [ { "take": "lead", "bar": 4, "on": 2, "bars": 6, "level": -4, "fadeIn": 0.5 } ],
  *     "talk":   [ { "word": "word:so#1", "bar": 2 }, { "word": "word:then#2", "after": 1.2 } ],
  *     "next":   { "word": "word:today#1", "after": 4.6 },
- *     "level":  { "alone": -5.5, "under": -10, "quiet": 1.3, "ramp": 0.45 },
+ *     "level":  { "alone": -5.5, "under": -10, "quiet": 1.3, "ramp": 0.45 }, "match": true,
  *     "ring":   { "dieFrom": 0.9, "goneBy": 4.3 } }
  *
  *   bpm      of every take. Needed, with in and pieces.
@@ -57,10 +58,13 @@
  *            A piece, or the bed, says "take": a name from here or an absolute path; the bed's is for the pieces without
  *            one. Any format ffmpeg reads. Each file is uploaded once, whole.
  *   in       where the music starts: a time, word:<w>#<n> (its first sound) or end:<w>#<n> (its last). inGap: s after it.
- *   pieces   one after the other: from bar "bar" of the take, "bars" long. "gain": dB beside the other pieces. "on": the
- *            bar of the bed it starts on, to leave a silence before it. The last can be "toEnd": it plays its bars, its
+ *   pieces   one after the other: from bar "bar" of the take, "bars" long. "gain": dB beside the other pieces, on top of
+ *            match. "on": the bar of the bed it starts on, to leave a silence before it. The last can be "toEnd": it plays its bars, its
  *            last note lands on the bar after them, and rings to the end of the file. ("bars" left out: it lands at
  *            once.) Without toEnd the music stops dead on that bar.
+ *   match    true unless said: the takes of the bed are brought to the loudness of the first, by the bars of each that
+ *            play. A take of which only the last note plays is left as it is. false: each as loud as its file. Bars unlike
+ *            the rest of their take are named with a gain for them, and not changed.
  *   over     layers on top, a lead or a pad: from bar "bar" (0) of the take, coming in on bar "on" of the bed, for "bars"
  *            or "toEnd". "level": dB beside the pieces, as heard, however loud the files are (0). fadeIn, fadeOut: s. They
  *            go up, down and out with the bed, and move, level and remove take them along; length refuses such a bed.
@@ -70,7 +74,8 @@
  *   next     the first line after the music, the same way; "after" is from the last word to it. Leave it out where the
  *            music plays to the end: the composition is then made to last until the music is gone.
  *   level    beside the voice around the bed: "alone" where the talk is silent for "quiet" s or more, "under" the talk,
- *            going from one to the other in "ramp" s, down by the time the voice starts.
+ *            going from one to the other in "ramp" s, down by the time the voice starts. Left out, it goes by the music:
+ *            lib/fst/music-limits.ts.
  *   ring     s after the last note lands: it starts to fade, and is gone. Without it, it rings as the file does.
  *   beds     [ {...}, {...} ]: more beds, in order. What stands beside "beds" goes for each that does not say it itself.
  *
@@ -85,6 +90,7 @@
  */
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { musicLevels } from "../lib/audio/music-levels.js";
 import { musicSounds } from "../lib/audio/music-sounds.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import { cname } from "../lib/pick-comp.js";
@@ -157,7 +163,7 @@ export async function main(): Promise<void> {
   if (verb === "list") {
     store.discard(projectId);
     const only = { ...project, compositions: project.compositions.filter((c) => cname(c) === comp) };
-    const beds = musicListing(project, comp, await musicSounds(only, (g) => downloadMediaAudio(jwt, projectId, g)));
+    const fetch = (g: string): Promise<string> => downloadMediaAudio(jwt, projectId, g), beds = musicListing(project, comp, await musicSounds(only, fetch), await musicLevels(only, fetch));
     if (asJson()) process.stdout.write(`${JSON.stringify({ project: { id: projectId, name: projectInfo.name }, composition: comp, beds }, (_, v: unknown) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v))}\n`);
     else console.log(`\n"${comp}": ${beds.length} bed${beds.length === 1 ? "" : "s"}\n${musicLines(beds).join("\n")}`);
     return;

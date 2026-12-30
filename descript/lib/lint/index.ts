@@ -40,6 +40,7 @@ import { tauRoomNoiseRule } from "./rules/tau-room-noise.js";
 import { compVideoCardNoSourceRule } from "./rules/comp-video-card-no-source.js";
 import { compDraftMissingRule } from "./rules/comp-draft-missing.js";
 import { compMusicGapRule } from "./rules/comp-music-gap.js";
+import { compMusicLevelRule } from "./rules/comp-music-level.js";
 import { compMusicRepeatsRule } from "./rules/comp-music-repeats.js";
 import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
 
@@ -84,6 +85,7 @@ export const allRules: Rule[] = [
   compDraftMissingRule,
   seqTranscriptDriftRule,
   compMusicRepeatsRule,
+  compMusicLevelRule,
   compMusicGapRule,
 ];
 
@@ -268,7 +270,7 @@ export function anyRuleReads(layer: LayerName, rules: Rule[] = allRules): boolea
 }
 
 /** Is the layer worked out from the document alone? A new layer has to say. */
-const FROM_DOC: Record<LayerName, boolean> = { project: true, clocks: true, tracks: false, mix: false, labels: false, drafts: false, transcripts: false, music: false };
+const FROM_DOC: Record<LayerName, boolean> = { project: true, clocks: true, tracks: false, mix: false, labels: false, drafts: false, transcripts: false, music: false, levels: false };
 
 /** A rule that reads only the document and what is derived from it — safe to re-run on an
  *  edited document without re-resolving audio. */

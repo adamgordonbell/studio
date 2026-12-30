@@ -11,7 +11,8 @@
  *   context  — everything besides the document: the scope, the project id, the supplied layers
  *              (each track's and each mix entry's envelope, by content), the label files the
  *              rules and the spread planner read (size + mtime of each), the draft/transcript
- *              overrides. A different context drops every entry.
+ *              overrides. A different context drops every entry. Not the music levels: every edit near a
+ *              bed changes them, and the rule that reads them declares nothing and so always runs.
  *   base     — the document without its compositions, by content. Nor its `validity`, which no rule
  *              can read (lint/inputs.ts LintDocument) and the first edit after a load clears.
  *   comp     — each composition, by content.

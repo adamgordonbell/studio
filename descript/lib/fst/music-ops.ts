@@ -19,6 +19,7 @@ import { formatTimeHundredths, parseTime } from "../utils.js";
 import { buildMusicCopy, buildMusicEdits, type MusicChange } from "./music-edits.js";
 import { landingBy, landsLater, bedAlong, lineEnds, ON_LINE_S } from "./music-landing.js";
 import { barOf, bedLine, decibels, landingOf, mainLevel, musicBeds, pinsOf, stepsOf, type MusicBed } from "./music-view.js";
+import { levelKey, levelLines, type BedLevels, type MusicLevels, type Unmeasured } from "./music-levels.js";
 import { varietyLines, varietyOf, type MusicSounds, type Unheard, type Variety } from "./music-variety.js";
 import { buildSplitEdits, splitSpot } from "./space-edits.js";
 import { heardWords, ROOM_MAX_S, voiceClips, type VoiceClip } from "./voice-lane.js";
@@ -115,6 +116,8 @@ export interface BedSaid {
   spaces: SpaceSaid[];
   /** how much it repeats itself, or why that is not known */
   variety: Variety | Unheard;
+  /** how loud it is beside the voice, or why that is not known */
+  heard: BedLevels | Unmeasured;
   layers: { file: string; start: CompT; end: CompT; offset: number; gain: number; fadeIn: number; fadeOut: number }[];
 }
 
@@ -132,7 +135,7 @@ const spacesUnder = (rc: ResolvedComposition, bed: Pick<MusicBed, "start" | "end
 const firstWord = (words: readonly CompWord[], rc: ResolvedComposition, clip: VoiceClip): CompWord | undefined => words.find((w) => rc.taus[w.tauIndex].id === clip.tauId);
 
 /** `sounds`: the notes in its recordings (lib/audio/music-sounds.ts), without which its variety is not known. */
-export function musicListing(project: ResolvedProject, comp: string, sounds: MusicSounds = new Map()): BedSaid[] {
+export function musicListing(project: ResolvedProject, comp: string, sounds: MusicSounds = new Map(), levels: MusicLevels = new Map()): BedSaid[] {
   const rc = requireComposition(project.compositions, comp), words = compWords(project, rc), ends = lineEnds(heardWords(project, rc));
   return musicBeds(project.doc, rc).map((bed, i): BedSaid => {
     const land = landingBy(bed, ends), bar = barOf(bed.layers[bed.loop.from].file);
@@ -143,6 +146,7 @@ export function musicListing(project: ResolvedProject, comp: string, sounds: Mus
       lands: land && { at: land.t, off: land.off, line: land.line },
       spaces: spacesUnder(rc, bed).map((c) => ({ at: plus(c.start, -c.space), seconds: c.space, before: firstWord(words, rc, c)?.word.bare ?? "" })),
       variety: varietyOf(bed, sounds),
+      heard: levels.get(levelKey(rc.composition.id, bed)) ?? { not: "its sound is not at hand" },
       layers: bed.layers.map((l) => ({ file: l.file, start: l.start, end: l.end, offset: l.offset, gain: l.gain, fadeIn: l.fadeIn, fadeOut: l.fadeOut })),
     };
   });
@@ -164,6 +168,7 @@ export function musicLines(beds: readonly BedSaid[]): string[] {
       ...b.layers.map((l) => `     layer   ${at(l.start)}–${at(l.end)}  ${l.file}`),
       ...(new Set(b.line.map((p) => p.level)).size > 1 ? [`     volume  ${bends.map((p) => `${at(p.at)} ${db(p.level)}`).join(", ")}`] : []),
       ...(b.lands ? [`     lands   ${at(b.lands.at)}, ${b.lands.off === null ? "with nobody stopping near it" : `${Math.abs(b.lands.off).toFixed(2)} s ${b.lands.off < 0 ? "before" : "after"} the end of “${tail(b.lands.line)}”`}`] : ["     lands   not known: neither a tempo nor a landing in the ending's file name"]),
+      ...levelLines(b.heard).map((l) => `     ${l}`),
       ...varietyLines(b.variety).map((l) => `     ${l}`),
       ...b.spaces.map((s) => `     space   ${at(s.at)}, ${s.seconds.toFixed(2)} s before “${s.before}”`),
     ];

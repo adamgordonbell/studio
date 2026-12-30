@@ -10,11 +10,13 @@ import type { FstBackend } from "../fst-backend.js";
 import type { Labels } from "./labels.js";
 import type { View } from "./session.js";
 import type { AudioFetcher, EnergyMap } from "../../lib/audio/audio-energy.js";
+import { musicLevels, type LevelsMemo } from "../../lib/audio/music-levels.js";
 import { musicRefs, musicSounds } from "../../lib/audio/music-sounds.js";
 import { resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../../lib/audio/resolve-energy.js";
 import { draftManifestFiles } from "../../lib/build/draft-registry.js";
 import { stampFindings } from "../../lib/fst/finding-stamp.js";
 import { lintCacheKey, readLintCache, writeLintCache } from "../../lib/fst/lint-cache.js";
+import { unmeasured, type MusicLevels } from "../../lib/fst/music-levels.js";
 import type { MusicSounds } from "../../lib/fst/music-variety.js";
 import { PerHead, type Head } from "../../lib/fst/per-head.js";
 import { fileStamp } from "../../lib/fst/reply-cache.js";
@@ -62,6 +64,7 @@ interface Values {
   mix: Kept<EnergyMap>;
   tracks: Kept<TrackEnergy[]>;
   music: Kept<MusicSounds>;
+  levels: Kept<MusicLevels>;
   found: Kept<Found>;
   /** per rule, what it found and exactly what it read (lib/lint/reuse.ts) */
   reuse: LintReuse;
@@ -86,6 +89,7 @@ export function lintPlane(o: {
     if (had) return had;
     const fetcher: AudioFetcher = (guid) => o.backend.audio(view.session.projectId, guid);
     const keep = <T>(make: (head: At) => Promise<T>): Kept<T> => new PerHead(() => view.session.doc, () => view.project, make);
+    const mixed: LevelsMemo = new Map();
     const v: Values = {
       mix: keep(({ project }) => {
         const refs = new Set(project.compositions.flatMap((c) => c.taus.flatMap((t) => (t.audioSegment?.mediaRefId ? [t.audioSegment.mediaRefId] : []))));
@@ -93,6 +97,7 @@ export function lintPlane(o: {
       }),
       tracks: keep(({ project }) => resolveTrackEnergyAsync(project, { fetcher })),
       music: keep(({ project }) => musicSounds(project, fetcher)),
+      levels: keep(({ project }) => musicLevels(project, fetcher, mixed)),
       found: keep((head) => lint(view, v, head)),
       reuse: new LintReuse(),
       drafts: "",
@@ -124,9 +129,9 @@ export function lintPlane(o: {
     const mix = await v.mix.of(head);
     const t1 = Date.now();
     const tracks = await v.tracks.of(head);
-    const music = await v.music.of(head);
+    const music = await v.music.of(head), levels = await v.levels.of(head);
     const t2 = Date.now();
-    const supplied = { mix, tracks, music, labelsDir, projectId, scope: project.scope };
+    const supplied = { mix, tracks, music, levels, labelsDir, projectId, scope: project.scope };
     const result = await runLintYielding(doc, liveRules, { ...supplied, project }, { reuse: v.reuse });
     logLint(result, { energy: t1 - t0, tracks: t2 - t1, rules: Date.now() - t2 });
     // what a full lint has to agree with, taken before the stamps below go into the same objects
@@ -134,7 +139,7 @@ export function lintPlane(o: {
     const all: Found = { issues: stamped(result.issuesByRule, project), notRun: [...result.notRun] };
     if (isHead()) {
       // a recording that could not be had is asked for again, not remembered as missing
-      if (cacheKey && musicRefs(project).every((r) => music.has(r))) writeLintCache(projectId, cacheKey, all);
+      if (cacheKey && musicRefs(project).every((r) => music.has(r)) && ![...levels.values()].some((x) => unmeasured(x) && x.failed)) writeLintCache(projectId, cacheKey, all);
       ready(view);
       if (reused) setTimeout(() => void recheck(view, v, head, reused, supplied, cacheKey).catch((e: Error) => console.error(`   lint check failed: ${e.message}`)), RECHECK_DELAY_MS);
     }

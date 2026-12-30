@@ -270,7 +270,7 @@ export async function prepareOriginal(file: string, sr = 48000): Promise<Prepare
   return { path: out, converted: { ...info, how } };
 }
 
-async function probeAudio(file: string): Promise<{ sampleRate: number; channels: number }> {
+export async function probeAudio(file: string): Promise<{ sampleRate: number; channels: number }> {
   const out = await run("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate,channels", "-of", "json", file]);
   const s = (JSON.parse(out).streams ?? [])[0];
   if (!s) throw new Error(`${file}: no audio stream`);

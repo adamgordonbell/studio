@@ -15,6 +15,7 @@ export const RULE_NAMES = [
   "comp-components-unordered",
   "comp-draft-missing",
   "comp-music-gap",
+  "comp-music-level",
   "comp-music-repeats",
   "comp-video-card-no-source",
   "doc-duplicate-id",

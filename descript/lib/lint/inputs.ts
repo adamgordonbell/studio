@@ -19,6 +19,8 @@
  *   labels    per speaker: the word labeling file, on TRACK time     a source (read on demand)
  *   drafts    per composition: the draft it was built from           a source (read on demand)
  *   transcripts  per sequence: the transcript file its text matches  a source (read on demand)
+ *   music     per media ref: the notes in it                         a source
+ *   levels    per music bed: how loud it is beside the voice         a source
  *
  * Derived layers can always be built. A source layer is present only when the caller supplied
  * it, or a file is there to read. A rule that `needs` one there is none of is not run; one there is for
@@ -33,6 +35,7 @@
 import type { Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScope } from "../types.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import { noBars, unhadIn, type MusicSounds } from "../fst/music-variety.js";
+import { levelKey, unmeasured, type MusicLevels } from "../fst/music-levels.js";
 import { musicBeds } from "../fst/music-view.js";
 import type { TrackEnergy } from "../audio/resolve-energy.js";
 import type { TrackName } from "../id-types.js";
@@ -88,6 +91,8 @@ export interface LintLayers {
   transcripts: SeqTranscripts;
   /** the notes in the recordings the music plays; empty where none were supplied */
   music: MusicSounds;
+  /** how loud each bed is beside the voice; empty where not supplied */
+  levels: MusicLevels;
 }
 export type LayerName = keyof LintLayers;
 
@@ -109,6 +114,8 @@ export interface LintSources {
   mix?: EnergyMap;
   /** lib/audio/music-sounds.ts */
   music?: MusicSounds;
+  /** lib/audio/music-levels.ts */
+  levels?: MusicLevels;
   /** where the labeling files are; default is the project's own folder */
   labelsDir?: string;
   /** composition name → draft file, overriding the recorded pairing */
@@ -211,6 +218,14 @@ const LACKS: { readonly [L in LayerName]?: (src: LintSources, inp: AllInputs) =>
     const of = [...new Map(beds.flatMap(({ name, why }) => (why === null ? [] : [[name, { name, why }] as const]))).values()];
     return of.length ? [{ layer: "music", all: beds.every((b) => b.why !== null), of }] : [];
   },
+  levels: (_, inp) => {
+    const beds = inp.project.compositions.flatMap((rc) => musicBeds(inp.project.doc, rc).map((b) => {
+      const x = inp.levels.get(levelKey(rc.composition.id, b));
+      return { name: cname(rc), why: !x ? "its sound is not at hand" : unmeasured(x) ? x.not : null };
+    }));
+    const of = [...new Map(beds.flatMap(({ name, why }) => (why === null ? [] : [[name, { name, why }] as const]))).values()];
+    return of.length ? [{ layer: "levels", all: beds.every((b) => b.why !== null), of }] : [];
+  },
 };
 
 /** What of `needs` this run has not got. Empty: the rule can look everywhere. */
@@ -232,7 +247,7 @@ export const missingFor = (missing: readonly Missing[] = [], name: string): Miss
   missing.filter((m) => m.all || m.of.some((o) => o.name === name)).map((m) => ({ ...m, of: m.of.filter((o) => o.name === name) }));
 
 const LAYER_SAID: { readonly [L in LayerName]?: string } = {
-  tracks: "track audio", mix: "mix audio", labels: "usable word labels (`just descript label` makes them)", drafts: "recorded draft", transcripts: "recorded transcript", music: "bars to compare",
+  tracks: "track audio", mix: "mix audio", labels: "usable word labels (`just descript label` makes them)", drafts: "recorded draft", transcripts: "recorded transcript", music: "bars to compare", levels: "music levels",
 };
 const NAMED = 4; // how many it names
 /** What was missing, as a person reads it: "no recorded draft for a, b". */
@@ -328,6 +343,7 @@ export function lintInputs(src: LintSources): AllInputs {
     drafts,
     transcripts,
     music: src.music ?? new Map(),
+    levels: src.levels ?? new Map(),
   };
   return inp;
 }
@@ -439,6 +455,7 @@ export function compositionView(inp: AllInputs, comp: Composition): AllInputs {
     drafts: inp.drafts,
     transcripts: inp.transcripts,
     music: inp.music,
+    levels: inp.levels,
     // the base is the same with one composition as with all of them: the same stages
     ...(inp.stage ? { stage: inp.stage } : {}),
   };

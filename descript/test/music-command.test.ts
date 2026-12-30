@@ -13,6 +13,7 @@ vi.mock("../cli/editor-or-direct.js", () => ({ editorHolding: holding }));
 vi.mock("../lib/fst/resolved.js", async (orig) => ({ ...(await orig<typeof import("../lib/fst/resolved.js")>()), addResolved }));
 vi.mock("../cli/shared.js", async (orig) => ({ ...(await orig<typeof import("../cli/shared.js")>()), resolveProjectId: async () => ({ jwt: "", projectId: "p" }) }));
 vi.mock("../lib/audio/music-sounds.js", () => ({ musicSounds: async () => new Map() }));
+vi.mock("../lib/audio/music-levels.js", () => ({ musicLevels: async () => new Map() }));
 vi.stubEnv("FST_CHAIN_DIR", "");
 
 import { main } from "../cli/music.js";

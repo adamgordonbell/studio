@@ -56,6 +56,7 @@ import { compositionOrExit, resolveProjectId, transcriptSequence } from "./share
 import { createBackup } from "../lib/transport/fetch.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { leftOutLines, resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
+import { musicLevels } from "../lib/audio/music-levels.js";
 import { musicSounds } from "../lib/audio/music-sounds.js";
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
@@ -235,6 +236,7 @@ export async function main(): Promise<void> {
   let audio: EnergyMap | undefined;
   let tracks: TrackEnergy[] | undefined;
   const music = anyRuleReads("music", rules) ? await musicSounds(resolveProject(doc), (g) => downloadMediaAudio(jwt, projectId, g)) : undefined;
+  const levels = anyRuleReads("levels", rules) ? await musicLevels(resolveProject(doc), (g) => downloadMediaAudio(jwt, projectId, g)) : undefined;
   if (anyRuleReads("mix", rules) || anyRuleReads("tracks", rules)) {
     const project = resolveProject(doc);
     const refIds = new Set<string>();
@@ -267,7 +269,7 @@ export async function main(): Promise<void> {
   }
 
   console.log(`\n3. Running ${rules.length} rule(s)...`);
-  const full = runLint(doc, rules, { whole: rawDoc, mix: audio, tracks, music, projectId, ...paired });
+  const full = runLint(doc, rules, { whole: rawDoc, mix: audio, tracks, music, levels, projectId, ...paired });
   const result = typed ? onlyAsked(full, typed) : full;
 
   for (const line of lintReportLines(result, rules, rawDoc)) console.log(line);

@@ -938,7 +938,10 @@ function applyHash(){ const h=new URLSearchParams(location.hash.replace(/^#/,"")
       for(const o of pick.options){ o.selected=(o.value===hc); }
       return switchComp().then(go); }
     return Promise.resolve().then(go); };
-  if(hp&&hp!==SY.page.project&&PROJECTS.some(p=>p.id===hp)) return loadProjectById(hp).then(applyComp);
+  if(hp&&hp!==SY.page.project&&PROJECTS.some(p=>p.id===hp)){ const asked=location.hash;
+    // the load writes its own default comp in the address: put back the link, which says the comp (and time) to be shown
+    return loadProjectById(hp).then(()=>{ if(SY.page.project===hp&&(!hc||hasComp(hc))) history.replaceState(null,"",asked); return applyComp(); }); }
+  if(hp&&hp!==SY.page.project) showHint("the link's project is not in this editor's list yet: reload the page in a minute",true);
   return applyComp(); }
 window.addEventListener("hashchange",()=>{ applyHash().catch(e=>{ A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:e); }); });
 // ── /events ─────────────────────────────────────────────────────────

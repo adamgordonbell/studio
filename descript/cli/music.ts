@@ -50,7 +50,7 @@
  *     "over":   [ { "take": "lead", "bar": 4, "on": 2, "bars": 6, "level": -4, "fadeIn": 0.5 } ],
  *     "talk":   [ { "word": "word:so#1", "bar": 2 }, { "word": "word:then#2", "after": 1.2 } ],
  *     "next":   { "word": "word:today#1", "after": 4.6 },
- *     "level":  { "alone": -5.5, "under": -10, "quiet": 1.3, "ramp": 0.45 }, "match": true,
+ *     "level":  { "alone": -5.5, "under": -10.5, "quiet": 1.3, "ramp": 0.45 }, "match": true,
  *     "ring":   { "dieFrom": 0.9, "goneBy": 4.3 } }
  *
  *   bpm      of every take. Needed, with in and pieces.

@@ -33,7 +33,7 @@ const layer = (start: number, end: number, more: Partial<MusicLayer> = {}): Musi
 });
 const bedOf = (...layers: MusicLayer[]): MusicBed => ({ id: "b", layers, line: layers.length, start: layers[0].start, end: layers[layers.length - 1].end, loop: { from: 0, to: 0, ref: "r", step: null, restart: asRef(0), limit: asRef(60) }, ending: null });
 /** the voice at −20 dB but in `silent`; the music at what `music` says of each second */
-function heard(seconds: number, silent: [number, number][], music: (t: number) => number, hz = 1000): { from: CompT; voice: Float32Array; music: Float32Array } {
+function heard(seconds: number, silent: [number, number][], music: (t: number) => number, hz = 80): { from: CompT; voice: Float32Array; music: Float32Array } {
   const voice = new Float32Array(seconds * SR), out = new Float32Array(seconds * SR), step = SR / 10;
   for (let k = 0; k < seconds * 10; k++) {
     const t = k / 10, v = silent.some(([a, b]) => t >= a && t < b) ? 1e-4 : amp(-20), m = amp(music(t));
@@ -60,7 +60,11 @@ describe("a bed over talk with a pause", () => {
     expect(f).toMatchObject({ which: "under loud", start: 105 });
     expect(f.says).toMatch(/^too loud under the talk: [45]\.\d dB under the voice at worst, in 3 stretches from here on/);
   });
-  it("bass is told from music with a middle", () => { expect([levels(-25, -30, 80).kind, levels(-25, -30, 1500).kind]).toEqual(["bass", "full"]); });
+  it("bass is told from music with a middle", () => { expect([80, 200, 330, 1500].map((hz) => levels(-25, -30, hz).kind)).toEqual(["bass", "bass", "full", "full"]); });
+  it("music with a middle is held lower under the talk than bass", () => {
+    expect([kinds(levels(-25, -28.5, 80)), kinds(levels(-25, -28.5, 1500))]).toEqual([[], ["under loud"]]);
+    expect([kinds(levels(-25, -35, 80)), kinds(levels(-25, -35, 1500))]).toEqual([["under quiet"], []]);
+  });
   it("a last note ringing and a slow start are not held to the level", () => {
     const ring = bedOf(layer(105, 125), layer(125, 135, { file: "end lands 2s.wav", caret: "d" })), quietAfter = heard(40, [[27, 40]], (t) => (t < 27 ? -30 : -60));
     expect(levelFaults(known(levelsIn({ ...ring, ending: 1 }, quietAfter)))).toEqual([]);

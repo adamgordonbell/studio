@@ -18,7 +18,7 @@
  *
  * list    each bed: its bars, level, volume line, where it lands, the pauses it plays over, and how much it repeats itself:
  *         a letter for each bar, the same for bars that sound the same. The same bar more than 3 times running, or
- *         fewer than 4 different ones in some 16, is said with its place; fst lists it too. It needs the tempo in the
+ *         fewer than 5 different ones in some 16, is said with its place; fst lists it too. It needs the tempo in the
  *         file's name.
  * add     builds the beds of a score: which bars of a take play, which bar each line of the talk starts on, how far the
  *         music stands under the voice (the format is below). The pauses before those lines

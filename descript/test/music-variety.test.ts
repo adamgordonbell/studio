@@ -65,9 +65,9 @@ describe("too much of one bar", () => {
     expect(varietySaid(v)).toBe("6 different bars of 10, longest run 5 (bars 4–8)");
     expect(dull(await heard("AAAABBBBCDEF")), "each run").toHaveLength(2);
   });
-  it("is fewer than 4 different in some 16, or fewer than 3 in all of a bed of 8 to 15", async () => {
-    expect(dull(await heard("ABCABCABCABCABCADE"))).toMatchObject([{ kind: "few", from: 1, to: 16 }]);
-    expect(dull(await heard("ABCDABCDABCDABCD"))).toEqual([]);
+  it("is fewer than 5 different in some 16, or fewer than 3 in all of a bed of 8 to 15", async () => {
+    expect(dull(await heard("ABCDABCDABCDABCDEF"))).toMatchObject([{ kind: "few", from: 1, to: 16 }]);
+    expect(dull(await heard("ABCDEABCDEABCDEA"))).toEqual([]);
     expect(dull(await heard("ABABABAB"))).toMatchObject([{ kind: "few", from: 1, to: 8 }]);
     expect(dull(await heard("ABCABCABC"))).toEqual([]);
     expect(dull(await heard("ABABABA")), "too short to say").toEqual([]);

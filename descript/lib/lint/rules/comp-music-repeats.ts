@@ -1,7 +1,7 @@
 /**
  * Rule: comp-music-repeats (needs the music's recordings)
  *
- * A bed that plays one bar over and over: the same bar more than 3 times running, or fewer than 4 different bars in
+ * A bed that plays one bar over and over: the same bar more than 3 times running, or fewer than 5 different bars in
  * some 16 running (in a bed of 8 to 15 bars, fewer than 3 in all of it). How two bars are told to be the same, and
  * where the limits come from: lib/fst/music-variety.ts.
  *
@@ -27,7 +27,7 @@ export type CompMusicRepeatsPayload = {
 
 export const compMusicRepeatsRule = defineRule({
   name: "comp-music-repeats",
-  description: "A music bed plays the same bar more than 3 times running, or has fewer than 4 different bars in some 16. It may bore: listen, and give it other bars.",
+  description: "A music bed plays the same bar more than 3 times running, or has fewer than 5 different bars in some 16. It may bore: listen, and give it other bars.",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["project", "music"],
 

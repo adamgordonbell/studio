@@ -21,7 +21,7 @@ const ALIKE = 0.85;
 /** The same bar may be heard this many times running. */
 const MOST_RUNNING = 3;
 /** In any WINDOW bars running, at least this many are different; in a bed of SHORT bars or more, but not that many, SHORT_LEAST. */
-const WINDOW = 16, LEAST = 4, SHORT = 8, SHORT_LEAST = 3;
+const WINDOW = 16, LEAST = 5, SHORT = 8, SHORT_LEAST = 3;
 
 /** By recording. One that is not in it could not be had. */
 export type MusicSounds = ReadonlyMap<string, NoteFrames>;

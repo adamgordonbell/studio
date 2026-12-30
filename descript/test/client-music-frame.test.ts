@@ -49,6 +49,9 @@ describe("drags", () => {
     expect(go(33).snap).toBeNull();
     expect(go(92, true)).toEqual({ by: expect.closeTo(1.84, 6) as number, snap: null });
     expect(go(-500)).toEqual({ by: -1, snap: null });
+    // three words in, two bars of space are not a bar line
+    const mid = shiftBy(clips[1], asComp(16.9), 203, cam, g, false, 2);
+    expect(mid).toMatchObject({ by: 4, snap: { at: 20.9, says: expect.stringContaining("2 bars more") as string } });
   });
   it("whole bars take along a bed that landed on a later line; other shifts, and beds that did not, are left", () => {
     expect(bedAlong([ONE], words, clips[1], 4)?.id).toBe("b10");

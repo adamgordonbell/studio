@@ -132,3 +132,24 @@ A volume keyframe's `offset` is a time in the WAV, not in the clip: the clip's o
 ```
 
 The app writes a wall-clock `sortTiebreaker`. Ours comes from the shared component-order pass, because ids and values in the apply path must be deterministic. Every id is `deterministicId` seeded from the anchor, nudge, ref, span and plan position, so re-applying the same layer is refused.
+
+## In the editor
+
+fst (`descript fst`) plays the beds at 1x with their gain, volume line and fades, past the last word if they go on; `u` turns them off. Above 1x they are off until `u` turns them on. `b` goes into Music mode and out of it: the lanes that cut are hidden and their keys do nothing.
+
+| gesture | does | command |
+|---|---|---|
+| drag a bed's middle | moves it. Its start, or the note it lands on, snaps to the start or end of a word; ⌥ for anywhere | `move` |
+| drag the volume line | the level of the whole bed, in tenths of a dB | `level` |
+| drag an end | whole bars more or less, looping the recording; the ending is left whole | `length` |
+| `S`, then drag the clip after the split | opens, adjusts or takes out the space before that clip, with all after it. Beds begun earlier play on | `split`, `space` |
+
+Each drag is one `edit.music` (`lib/fst/music-edits.ts`) and one undo. The clip's first word snaps to the bars and beats of the music it is over. Where that music lands on a later line, whole bars of space snap too, and the bed gets as much longer in the same edit.
+
+What a document does not say, and where it comes from (`lib/fst/music-view.ts`):
+
+- **Which layers are one bed**: those that hang on the same word, and those that meet end to end or fade into each other.
+- **How long a bar is**: `<n>bpm` in the file's name, four beats to a bar. Without it, one pass of a loop laid more than once. Without either, an end moves freely, as far as the recording goes.
+- **The note the ending lands on**: `lands <s>s` in the ending's file name, else one bar into an ending whose name has a tempo. Without either there is no mark.
+
+Layers of a bed that say words (a pinned speech patch) are neither drawn nor played here. The code: `client/widgets/music.ts` (the lane), `client/music-frame.ts` (what is where, and how far a drag goes), `client/music-audio.ts` and `client/music-schedule.ts` (the sound).

@@ -92,12 +92,16 @@ export function landingBy(bed: MusicBed, ends: readonly { t: CompT }[]): Landing
 }
 const onLine = (l: Landing | null): boolean => l !== null && l.off !== null && Math.abs(l.off) <= ON_LINE_S;
 
-/** The bed to make longer by as much as a clip is shifted: one that lands on a line that the shift takes along, when
- *  it is shifted by whole bars. Any other shift leaves it, and its landing off its line. */
+/** The bed over a clip that lands on a line the clip takes along when it is shifted, and how long its bars are. */
+export function landsLater(beds: readonly MusicBed[], words: readonly HeardWord[], clip: Pick<VoiceClip, "start">): { bed: MusicBed; bar: PlayDur } | null {
+  const bed = bedOver(beds, clip.start), land = bed && landingBy(bed, lineEnds(words)), bar = bed && lengthRange(bed).step;
+  return bed && land && bar && bed.loop.step?.of === "bar" && onLine(land) && land.t > clip.start ? { bed, bar } : null;
+}
+/** The bed to make longer by as much as a clip is shifted, so that it still lands on its line: when that is whole
+ *  bars. Any other shift leaves it, and its landing off its line. */
 export function bedAlong(beds: readonly MusicBed[], words: readonly HeardWord[], clip: Pick<VoiceClip, "start">, by: PlayDur): MusicBed | null {
-  const bed = bedOver(beds, clip.start), land = bed && landingBy(bed, lineEnds(words)), step = bed && lengthRange(bed).step;
-  if (!bed || !land || !step || bed.loop.step?.of !== "bar" || Math.abs(by) < step / 2) return null;
-  return onLine(land) && land.t > clip.start && Math.abs(by - Math.round(by / step) * step) <= 0.006 && by >= lengthRange(bed).least - 1e-3 ? bed : null;
+  const on = landsLater(beds, words, clip);
+  return on && Math.abs(by) >= on.bar / 2 && Math.abs(by - Math.round(by / on.bar) * on.bar) <= 0.006 && by >= lengthRange(on.bed).least - 1e-3 ? on.bed : null;
 }
 
 // ─── Drags ─────────────────────────────────────────────────────────────────
@@ -124,16 +128,22 @@ export function moveBy(bed: MusicBed, px: number, cam: Camera, at: { words: read
   return found ? { by: found.by, snap: found.snap } : { by, snap: null };
 }
 
-/** How far a clip goes: its first word to a bar of the music there, or a beat of it. */
-export function shiftBy(clip: VoiceClip, first: CompT, px: number, cam: Camera, grid: readonly GridLine[], free: boolean): { by: PlayDur; snap: Snap | null } {
+/** How far a clip goes: its first word to a bar of the music there, or a beat of it; or by whole bars, `whole` long,
+ *  where that lets a bed still land on its line. */
+export function shiftBy(clip: VoiceClip, first: CompT, px: number, cam: Camera, grid: readonly GridLine[], free: boolean, whole: PlayDur | null = null): { by: PlayDur; snap: Snap | null } {
   const by = px / cam.pxps;
-  let best: { line: GridLine; near: number } | null = null;
-  if (!free) for (const line of grid) {
-    const near = (Math.abs(first + by - line.t) * cam.pxps) / (line.bar ? SNAP_PX : BEAT_PX);
-    if (near <= 1 && (!best || near < best.near)) best = { line, near };
+  let best: { to: PlayDur; says: string; near: number } | null = null;
+  const look = (to: PlayDur, says: string, reach: number): void => {
+    const near = (Math.abs(by - to) * cam.pxps) / reach;
+    if (near <= 1 && (!best || near < best.near)) best = { to, says, near };
+  };
+  if (!free) {
+    for (const line of grid) look(line.t - first, line.bar ? "on the bar" : "on the beat", line.bar ? SNAP_PX : BEAT_PX);
+    const n = whole === null ? 0 : Math.round(by / whole);
+    if (whole !== null && n !== 0) look(n * whole, `${Math.abs(n)} bar${Math.abs(n) === 1 ? "" : "s"} ${n > 0 ? "more" : "less"}: the bed still lands on its line`, SNAP_PX);
   }
-  const to = best ? best.line.t - first : by, got = clipShift(clip, to);
-  return { by: got, snap: best && Math.abs(got - to) <= 0.006 ? { at: best.line.t, says: best.line.bar ? "on the bar" : "on the beat" } : null };
+  const to = (best as { to: PlayDur; says: string } | null), got = clipShift(clip, to?.to ?? by);
+  return { by: got, snap: to && Math.abs(got - to.to) <= 0.006 ? { at: plus(first, to.to), says: to.says } : null };
 }
 
 /** How much longer a bed gets with an edge dragged: whole bars where they are known, to the hundredth elsewhere. */

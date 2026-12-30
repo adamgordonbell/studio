@@ -14,7 +14,7 @@ import { DPR } from "../paint.js";
 import { createTilePainter } from "../tile-painter.js";
 import type { MusicAudio } from "../music-audio.js";
 import { playEnd } from "../music-schedule.js";
-import { bedAlong, bedOver, clampCam, gridOf, lengthBy, levelBy, moveBy, musicFrame, musicHitAt, shiftBy, timeAt, type Held, type MusicFrame, type MusicTarget } from "../music-frame.js";
+import { bedAlong, bedOver, clampCam, gridOf, landsLater, lengthBy, levelBy, moveBy, musicFrame, musicHitAt, shiftBy, timeAt, type Held, type MusicFrame, type MusicTarget } from "../music-frame.js";
 import { musicTip, paintMusic, TEXT_FONT } from "../music-paint.js";
 import { holds, srcOf } from "../../lib/coordinate-clock.js";
 import { later, plus, type CompT } from "../../lib/clock-types.js";
@@ -160,7 +160,7 @@ export function createMusic({ startAt, pauseComp, audio, back, EDIT }: MusicDeps
       case "clip": {
         if (on.clip.first) return null;
         const bed = bedOver(V.beds, on.clip.start), grid = held?.on === "clip" ? held.grid : bed ? gridOf(bed) : [], first = words.find((w) => w.tauId === on.clip.tauId)?.start ?? on.clip.start;
-        const { by, snap } = shiftBy(on.clip, first, dx, M, grid, free), along = bedAlong(V.beds, words, on.clip, by);
+        const { by, snap } = shiftBy(on.clip, first, dx, M, grid, free, landsLater(V.beds, words, on.clip)?.bar ?? null), along = bedAlong(V.beds, words, on.clip, by);
         const goes = held?.on === "clip" && held.by === by ? held.goes : along && after(along, { do: "length", by, edge: "end" });
         return { on: "clip", clip: on.clip, by, grid, snap, goes };
       }

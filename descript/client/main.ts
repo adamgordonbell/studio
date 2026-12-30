@@ -560,7 +560,7 @@ const MUSIC_HOW_TO: readonly (readonly [string, string])[] = [
   ["Set its level:","drag the white line up or down. All of the bed goes, and keeps its shape."],
   ["Make it longer:","drag either end. It goes by whole bars, and the ending stays whole."],
   ["Push the speech apart:","S splits at the playhead, or at the edge of the word it is in. Then drag the clip after it: right for space, left to take it out. All after it goes along."],
-  ["Under music:","the clip's first word snaps to the bars (lines) and beats (dots). Move it by whole bars and a bed that landed on a line gets longer by as much, so that it still does."],
+  ["Under music:","the clip's first word snaps to the bars (lines) and beats (dots). It snaps to whole bars of space too, where a bed lands on a later line: the bed gets as much longer, and still lands."],
   ["Where it lands:","\u25c6 is on the end of a spoken line, \u25c7 is off it, and says by how much."],
   ["Get around:","scroll to move, pinch to zoom, or drag along the strip on top."],
   ["Changed your mind:","Esc while dragging, \u2318Z after. A drag is one undo."],

@@ -439,7 +439,8 @@ function loadSegs(quiet=false, touched: Touched=null){
     A("#hdr").textContent=d.sections.length?"":V.projName+" \u00b7 "+d.comp;   // its sections stand there instead (widgets/sections.ts)
     const kept=V.segs.filter(s=>s.type==="kept").length, cuts=V.segs.filter(s=>s.type==="visible-cut").length;
     A("#stat").textContent=(d.sections.length?"":" \u00b7 ")+kept+" kept / "+cuts+" visible-cut / "+V.segs.length+" segs";
-    relayout(); drawSrc(); clearBusy(); bootMark("first-draw");
+    relayout(); drawSrc(); if(MM.mode) musicLane.draw();   // relayout draws the cutting lane only
+    clearBusy(); bootMark("first-draw");
     // Row list truth WITHOUT waiting for the server relint (~1.4s): re-render now from
     // the previous LINT minus the rows just applied (pendingCleared — we know they're
     // gone). Stale rows' compTimes can be off by the cut length until /lint lands.

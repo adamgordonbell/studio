@@ -290,6 +290,30 @@ test("a bed goes with a drag of its middle, to a word, and ⌥ is anywhere; a cl
   await undo(page, before);
 });
 
+/** Where the picture has a bed, at the moment the bed is no longer at `from`. */
+const drawnOnce = (page: Page, nth: number, from: number): Promise<{ is: number; drawn: number }> => page.evaluate(([nth, from]) => new Promise((done) => {
+  const t = setInterval(() => {
+    const m = (window as unknown as Win).__fst().music, bed = m.beds[nth];
+    if (Math.abs(bed.start - from) < 0.01) return;
+    clearInterval(t);
+    done({ is: bed.start, drawn: m.frame!.music.beds.find((b) => b.bed.id === bed.id)!.bed.start });
+  }, 1);
+}), [nth, from]);
+
+test("a move and its undo are in the picture as soon as they are made: the next drag goes from there", async ({ page }) => {
+  await mode(page);
+  await lookAt(page, 40);
+  const start = (await beds(page))[1].start, at = await middle(page, 1);
+  const moved = drawnOnce(page, 1, start);
+  await drag(page, at.x, at.y, 100);
+  const there = await moved;
+  expect(there.drawn).toBeCloseTo(there.is, 3);
+  const undone = drawnOnce(page, 1, there.is);
+  await page.keyboard.press("ControlOrMeta+z");
+  const back = await undone;
+  expect([back.is, back.drawn]).toEqual([start, start]);
+});
+
 test("the volume line sets the level of all of a bed", async ({ page }) => {
   await mode(page);
   const before = await all(page), { box } = await middle(page, 0), c = await canvas(page), line = box.line[0];

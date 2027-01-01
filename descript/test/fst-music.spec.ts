@@ -9,7 +9,9 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
 
-test.use({ music: true, channel: "chrome", launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] } });
+// Chrome starts Google's updater 20 s in, and it holds Chrome's output open after Chrome is gone: Playwright waits
+// for that, and a run whose tests all passed ends 5 minutes later with an error.
+test.use({ music: true, channel: "chrome", launchOptions: { args: ["--autoplay-policy=no-user-gesture-required", "--disable-updater-scheduler"] } });
 
 const SETTLE = 15_000, UNDO = 40_000, RING = 1_500;
 
